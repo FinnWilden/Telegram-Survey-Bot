@@ -22,18 +22,11 @@ from enum import Enum
 
 class SurveyType(Enum):
     """
-    Enum for the different survey types.
+    Enum for the different survey types: the sections 'start', 'daily' and 'end' of 'surveys'.
+
+    SUBSCRIBE stands for the start surveys and is also the message type of the subscription
+    questions (wake-up time, condition, time zone).
     """
     SUBSCRIBE = 1
     DAILY = 2
     END = 3
-
-class EndUrlDistribution(Enum):
-    """
-    Enum for the different end distribution strategies.
-    """
-    NONE = 0
-    DAY = 1
-    TIME = 2
-    MIXED = 3
-    RANDOM = 4

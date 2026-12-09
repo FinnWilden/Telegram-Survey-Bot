@@ -30,6 +30,17 @@ from datetime import datetime
 from pathlib import Path
 
 from bot_utils.db_handler import DbHandler
+from bot_utils.message_types import (
+    DAILY,
+    END,
+    MESSAGE,
+    REMINDER,
+    START,
+    counts_by_kind,
+    counts_by_survey,
+    split_message_type,
+    survey_link_count,
+)
 
 
 EXPORT_FOLDER = Path("export")
@@ -42,14 +53,12 @@ DELIVERIES_FILE = "deliveries.csv"
 CSV_DELIMITER = ";"
 CSV_ENCODING = "utf-8-sig"
 
-SURVEY_LINK_TYPES = ("SUBSCRIBE", "DAILY", "END")
-
-MESSAGE_TYPES = {
-    "SUBSCRIBE": "start link",
-    "DAILY": "daily link",
-    "END": "end link",
-    "END_REMINDER": "end reminder",
-    "MESSAGE": "bot message",
+MESSAGE_KINDS = {
+    START: "start link",
+    DAILY: "daily link",
+    END: "end link",
+    REMINDER: "reminder",
+    MESSAGE: "bot message",
 }
 
 PARTICIPANT_COLUMNS = [
@@ -65,7 +74,7 @@ PARTICIPANT_COLUMNS = [
     "last_message",
 ]
 
-DELIVERY_COLUMNS = ["sent_at", "telegram_id", "participant_number", "type"]
+DELIVERY_COLUMNS = ["sent_at", "telegram_id", "participant_number", "type", "survey"]
 
 
 def format_time(value: str | None) -> str:
@@ -148,21 +157,33 @@ class OverviewExporter:
         return self._csv(PARTICIPANT_COLUMNS, rows)
 
     def _deliveries_csv(self, deliveries: list[dict]) -> str:
-        rows = [
-            [
+        rows = []
+        for d in deliveries:
+            kind, survey_name = split_message_type(d["message_type"])
+            rows.append([
                 format_time(d["sent_at"]),
                 d["chat_id"],
                 blank(d["participant_number"]),
-                MESSAGE_TYPES.get(d["message_type"], d["message_type"]),
-            ]
-            for d in deliveries
-        ]
+                MESSAGE_KINDS.get(kind, kind),
+                blank(survey_name),
+            ])
         return self._csv(DELIVERY_COLUMNS, rows)
+
+    @staticmethod
+    def _link_lines(counts: dict[str, int], kind: str, label: str, total: int) -> list[str]:
+        """
+        The count of one kind of links and, below it, the count per survey.
+        """
+        lines = [f"    {label + ':':<18} {total}"]
+        lines += [f"      {name + ':':<16} {count}" for name, count in counts_by_survey(counts, kind).items()]
+        return lines
 
     def _overview_text(self, now: datetime) -> str:
         summary = self.db_handler.get_dashboard_summary()
         counts = summary["message_counts"]
-        other = sum(count for message_type, count in counts.items() if message_type not in SURVEY_LINK_TYPES)
+        by_kind = counts_by_kind(counts)
+        survey_links = survey_link_count(counts)
+        other = sum(counts.values()) - survey_links
 
         lines = [
             "Telegram Survey Bot - Übersicht",
@@ -178,10 +199,10 @@ class OverviewExporter:
             "",
             "NACHRICHTEN",
             f"  Gesamt:              {sum(counts.values())}",
-            f"  Umfrage-Links:       {sum(counts.get(t, 0) for t in SURVEY_LINK_TYPES)}",
-            f"    Start-Links:       {counts.get('SUBSCRIBE', 0)}",
-            f"    Tages-Links:       {counts.get('DAILY', 0)}",
-            f"    End-Links:         {counts.get('END', 0)}",
+            f"  Umfrage-Links:       {survey_links}",
+            *self._link_lines(counts, START, "Start-Links", by_kind.get(START, 0)),
+            *self._link_lines(counts, DAILY, "Tages-Links", by_kind.get(DAILY, 0)),
+            *self._link_lines(counts, END, "End-Links", by_kind.get(END, 0)),
             f"  Andere Nachrichten:  {other}",
         ]
         if self.participant_number_digits is not None:
@@ -197,7 +218,7 @@ class OverviewExporter:
             f"  {PARTICIPANTS_FILE}  alle Teilnehmenden mit ihren Angaben und ihrem Status",
             "                      (active = Termine stehen aus, finished = alle Termine vorbei,",
             "                       unsubscribed = abgemeldet)",
-            f"  {DELIVERIES_FILE}    jede verschickte Nachricht mit Zeit und Typ",
+            f"  {DELIVERIES_FILE}    jede verschickte Nachricht mit Zeit, Typ und Umfrage",
             "",
             "Hinweis: Excel zeigt Teilnehmernummern ohne führende Nullen an (04711 wird zu 4711).",
             "In der Datei selbst und in den Umfrage-Links steht die Nummer vollständig.",

@@ -7,7 +7,6 @@ import logging
 import sqlite3
 from datetime import datetime
 from io import StringIO
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -40,7 +39,7 @@ def row_count(db_file, table):
 def filled_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db_module, "DB_FILE", tmp_path / "db" / "userIdDb.db")
     db_handler = DbHandler()
-    db_handler.insert_new_subscriber_entries(101, [datetime(2099, 1, 1, 9, 0)], bot.SurveyType.DAILY, 1)
+    db_handler.insert_survey_dates(101, bot.SurveyType.DAILY, "daily", [datetime(2099, 1, 1, 9, 0)], 1)
     db_handler.register_participant(101, 1, "07:30")
     db_handler.assign_participant_number(101, 5)
     db_handler.insert_time_offset(101, 3600)
@@ -134,9 +133,8 @@ def _row_connection(connect):
 # ----------------------------------------------------------------------------
 
 
-@pytest.fixture
-def running_study(tmp_path, config_dict, monkeypatch):
-    study = make_study(tmp_path, config_dict, monkeypatch)
+def make_running_study(tmp_path, config_dict, monkeypatch, **settings):
+    study = make_study(tmp_path, config_dict, monkeypatch, **settings)
     scheduler = BackgroundScheduler()  # not started: jobs stay pending and can be inspected
     monkeypatch.setattr(bot, "scheduler", scheduler)
     study.schedule_util = ScheduleUtil(scheduler, study.config_handler.config, study.db_handler)
@@ -150,6 +148,11 @@ def running_study(tmp_path, config_dict, monkeypatch):
         scheduler.add_job(Mock(), "interval", seconds=60, id=job_id)
     study.scheduler = scheduler
     return study
+
+
+@pytest.fixture
+def running_study(tmp_path, config_dict, monkeypatch):
+    return make_running_study(tmp_path, config_dict, monkeypatch)
 
 
 @pytest.mark.asyncio
@@ -240,7 +243,7 @@ async def test_links_of_the_closed_survey_are_still_deleted_as_planned(running_s
 def make_dashboard(tmp_path, monkeypatch, new_survey=None, width=140, height=40):
     monkeypatch.setattr(db_module, "DB_FILE", tmp_path / "dashboard.db")
     db_handler = DbHandler()
-    db_handler.insert_new_subscriber_entries(101, [datetime(2099, 1, 1, 9, 0)], bot.SurveyType.DAILY, 0)
+    db_handler.insert_survey_dates(101, bot.SurveyType.DAILY, "daily", [datetime(2099, 1, 1, 9, 0)], 0)
     db_handler.register_participant(101, 0)
     console = Console(file=StringIO(), width=width, height=height, record=True)
     return ConsoleDashboard(db_handler, console, new_survey=new_survey), console
@@ -317,29 +320,22 @@ def test_without_new_survey_function_the_key_does_nothing(tmp_path, monkeypatch)
 # ----------------------------------------------------------------------------
 
 
-async def answer_no_to_reminder(study, chat_id, reminder_date_str, question_message_id=999):
-    async def answer():
-        return None
+END_REMINDER = {"end": {"reminder": {"enabled": True, "delayHours": 1, "message": "Done?"}}}
 
-    update = study.update(chat_id)
-    update.callback_query = SimpleNamespace(
-        data=f"{bot.ER_NO}+{reminder_date_str}",
-        message=SimpleNamespace(message_id=question_message_id),
-        answer=answer,
-    )
-    await bot.handle_end_survey_reminder_callback(update, study.context())
+
+async def answer_no_to_reminder(study, chat_id, reminder_date_str, question_message_id=999):
+    await study.answer_reminder(chat_id, reminder_date_str, "end", message_id=question_message_id)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("close_survey", ["new survey", "unsubscribe"])
 async def test_no_to_a_reminder_of_a_closed_survey_only_removes_the_question(
-    running_study, monkeypatch, caplog, close_survey
+    tmp_path, config_dict, monkeypatch, caplog, close_survey
 ):
-    study = running_study
-    monkeypatch.setattr(study.config_handler.config, "endSurveyReminderEnabled", True)
+    study = make_running_study(tmp_path, config_dict, monkeypatch, survey_settings=END_REMINDER)
     await study.subscribe(101)
     await study.send_end()
-    reminder_date_str = next(date.strftime("%Y-%m-%d-%H:%M") for date in study.db_handler.query_end_reminders())
+    [(reminder_date_str, _)] = study.reminders()
 
     if close_survey == "new survey":
         bot.start_new_survey()
@@ -357,12 +353,11 @@ async def test_no_to_a_reminder_of_a_closed_survey_only_removes_the_question(
 
 
 @pytest.mark.asyncio
-async def test_no_to_a_current_reminder_still_sends_the_end_link(running_study, monkeypatch):
-    study = running_study
-    monkeypatch.setattr(study.config_handler.config, "endSurveyReminderEnabled", True)
+async def test_no_to_a_current_reminder_still_sends_the_end_link(tmp_path, config_dict, monkeypatch):
+    study = make_running_study(tmp_path, config_dict, monkeypatch, survey_settings=END_REMINDER)
     await study.subscribe(101)
     await study.send_end()
-    reminder_date_str = next(date.strftime("%Y-%m-%d-%H:%M") for date in study.db_handler.query_end_reminders())
+    [(reminder_date_str, _)] = study.reminders()
     study.telegram.clear()
 
     await answer_no_to_reminder(study, 101, reminder_date_str)

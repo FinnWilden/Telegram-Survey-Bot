@@ -19,10 +19,11 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, time
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
 
-from bot_utils.bot_enums import EndUrlDistribution
+from bot_utils.bot_enums import SurveyType
 
 
 # Placeholder that every survey url must contain when 'useParticipantNumbers' is
@@ -34,71 +35,585 @@ DEFAULT_PARTICIPANT_NUMBER_DIGITS = 5
 # SQLite integers hold at most 19 digits; 18 keeps every number of that length storable.
 MAX_PARTICIPANT_NUMBER_DIGITS = 18
 
+# Survey names are part of the reminder buttons' callback data, which Telegram limits to
+# 64 bytes, and appear in log messages, job ids and the export files.
+MAX_SURVEY_NAME_LENGTH = 40
+SURVEY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,%d}$" % MAX_SURVEY_NAME_LENGTH)
+
+# Section of 'surveys' -> survey type
+SURVEY_SECTIONS = {
+    "start": SurveyType.SUBSCRIBE,
+    "daily": SurveyType.DAILY,
+    "end": SurveyType.END,
+}
+
+# Message types of survey links are "<prefix>:<survey name>", e.g. "DAILY:morning"; reminders
+# are "REMINDER:<survey name>". See bot_utils/message_types.py.
+LINK_TYPE_PREFIXES = {
+    SurveyType.SUBSCRIBE: "START",
+    SurveyType.DAILY: "DAILY",
+    SurveyType.END: "END",
+}
+REMINDER_TYPE_PREFIX = "REMINDER"
+
+SURVEY_KEYS = ("name", "url", "message", "schedule", "linkDeletion", "reminder", "surveyCommand")
+SCHEDULE_KEYS = (
+    "useDayCalculation",
+    "surveyDays",
+    "dates",
+    "useTimeCalculation",
+    "times",
+    "delayMinutesAfterWakeup",
+    "surveysPerDay",
+    "delayMinutesBetweenSurveys",
+    "randomTimeShiftMinutes",
+)
+LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
+REMINDER_KEYS = ("enabled", "delayHours", "message")
+
+# Settings of the config format before the 'surveys' section existed. A config that still
+# contains one of them is rejected with an explanation (see startup_errors.old_config_format).
+OLD_TOP_LEVEL_SETTINGS = (
+    "urls",
+    "daily_dates",
+    "daily_times",
+    "end_dates",
+    "end_times",
+    "useDayCalculation",
+    "dayCalculationSettings",
+    "useTimeCalculation",
+    "timeCalculationSettings",
+    "randomTimeShiftSettings",
+    "endSurveyReminderEnabled",
+    "endSurveyReminderDelayHours",
+    "surveyCommandEnabled",
+)
+OLD_LINK_DELETION_SETTINGS = (
+    "start_DeleteLinkAtSubscriptionDeadline",
+    "start_DeleteLinkTimer",
+    "start_DeleteDelayMinutes",
+    "daily_DeleteLinkAtNewLink",
+    "daily_DeleteLinkTimer",
+    "daily_DeleteDelayMinutes",
+    "end_DeleteLinkAtNewLink",
+    "end_DeleteLinkTimer",
+    "end_DeleteDelayMinutes",
+)
+OLD_TEXT_SETTINGS = (
+    "subscribe",
+    "daily_reminder",
+    "end_reminder",
+    "endSurveyReminder",
+    "endSurveyReminderYes",
+    "endSurveyReminderNo",
+)
+
+TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+class ConfigValidationException(Exception):
+    """
+    Exception for config validation errors.
+    """
+    message_list: list[str]
+
+    def __init__(self, message_list: list[str]) -> None:
+        """
+        Constructor.
+
+        :param message_list: list with error messages
+        """
+        self.message_list = message_list
+        super().__init__("\n".join(message_list))
+
+
+def find_old_format_settings(data: dict) -> list[str]:
+    """
+    The settings of the old config format (before the 'surveys' section) that the config contains.
+    """
+    found = [key for key in OLD_TOP_LEVEL_SETTINGS if key in data]
+    for section, old_keys in (("linkDeletionSettings", OLD_LINK_DELETION_SETTINGS), ("texts", OLD_TEXT_SETTINGS)):
+        values = data.get(section)
+        if isinstance(values, dict):
+            found += [f"{section}.{key}" for key in old_keys if key in values]
+    return found
+
+
+# -----------------------------------------------------------------------------
+# Surveys
+# -----------------------------------------------------------------------------
+
 
 @dataclass
-class DayCalculationSettings:
-    daily_SurveyDays: list[int]
-    end_SurveyDays: list[int]
+class SurveySchedule:
+    """
+    When a daily or end survey is sent.
+
+    Days: 'surveyDays' after the subscription (useDayCalculation) or fixed 'dates'.
+    Times: after the participant's wake-up time (useTimeCalculation) or fixed 'times',
+    which are the same on every day.
+    """
+    useDayCalculation: bool
+    useTimeCalculation: bool
+    surveyDays: list[int] = field(default_factory=list)
+    dates: list[datetime] = field(default_factory=list)
+    times: list[time] = field(default_factory=list)
+    delayMinutesAfterWakeup: int = 0
+    surveysPerDay: int = 1
+    delayMinutesBetweenSurveys: int = 0
+    randomTimeShiftMinutes: int = 0
 
 
 @dataclass
-class TimeCalculationSettings:
-    daily_DelayMinutesAfterWakeup: int
-    daily_SurveysPerDay: int
-    daily_DelayMinutesBetweenSurveys: int
-    end_DelayMinutesAfterWakeup: int
-    end_SurveysPerDay: int
-    end_DelayMinutesBetweenSurveys: int
+class SurveyLinkDeletion:
+    """
+    When the links of a survey are deleted again. Without any of them, the links stay in the chat.
+    """
+    deleteAtNewLink: bool = False               # daily and end surveys: at the next link of this survey
+    deleteAtSubscriptionDeadline: bool = False  # start surveys: at the subscription deadline
+    deleteTimer: bool = False
+    deleteDelayMinutes: int = 0
+
+    @property
+    def any(self) -> bool:
+        return self.deleteAtNewLink or self.deleteAtSubscriptionDeadline or self.deleteTimer
+
+
+@dataclass
+class SurveyReminder:
+    """
+    The question "Have you already filled out the survey?" with Yes/No buttons, sent
+    'delayHours' after the link. "No" sends the link again.
+    """
+    enabled: bool = False
+    delayHours: int = 0
+    message: str = ""
+
+
+@dataclass
+class Survey:
+    """
+    One start, daily or end survey of the 'surveys' section.
+    """
+    name: str
+    survey_type: SurveyType
+    url: list[str]                       # one url per condition, or one url for all conditions
+    message: str
+    schedule: SurveySchedule | None = None   # None for start surveys
+    linkDeletion: SurveyLinkDeletion = field(default_factory=SurveyLinkDeletion)
+    reminder: SurveyReminder = field(default_factory=SurveyReminder)
+    surveyCommand: bool = False
+
+    @property
+    def section(self) -> str:
+        return "surveys." + next(name for name, kind in SURVEY_SECTIONS.items() if kind == self.survey_type)
+
+    @property
+    def link_type(self) -> str:
+        """
+        Message type of this survey's links in the database, e.g. "DAILY:morning".
+        """
+        return f"{LINK_TYPE_PREFIXES[self.survey_type]}:{self.name}"
+
+    @property
+    def reminder_type(self) -> str:
+        """
+        Message type of this survey's reminder questions in the database, e.g. "REMINDER:final".
+        """
+        return f"{REMINDER_TYPE_PREFIX}:{self.name}"
+
+    def describe(self) -> str:
+        """
+        E.g. "daily survey 'morning'", for log messages.
+        """
+        kind = {SurveyType.SUBSCRIBE: "start", SurveyType.DAILY: "daily", SurveyType.END: "end"}[self.survey_type]
+        return f"{kind} survey '{self.name}'"
+
+    def url_for(self, condition: int) -> str:
+        """
+        The url of a condition. A single url is used for every condition.
+        """
+        return self.url[condition] if len(self.url) > 1 else self.url[0]
+
+
+@dataclass
+class Surveys:
+    """
+    All surveys of the config, in the order in which they are written.
+    """
+    start: list[Survey] = field(default_factory=list)
+    daily: list[Survey] = field(default_factory=list)
+    end: list[Survey] = field(default_factory=list)
+
+    def all(self) -> list[Survey]:
+        return [*self.start, *self.daily, *self.end]
+
+    def scheduled(self) -> list[Survey]:
+        """
+        The daily and end surveys, which are sent at their scheduled dates.
+        """
+        return [*self.daily, *self.end]
+
+    def get(self, name: str) -> Survey | None:
+        return next((survey for survey in self.all() if survey.name == name), None)
+
+    @property
+    def condition_count(self) -> int:
+        return max((len(survey.url) for survey in self.all()), default=1)
+
+    @property
+    def survey_command(self) -> Survey | None:
+        """
+        The daily survey whose link /survey sends, or None when the command is off.
+        """
+        return next((survey for survey in self.daily if survey.surveyCommand), None)
+
+    @property
+    def uses_wakeup_time(self) -> bool:
+        """
+        True when the participants are asked for their wake-up time at subscription.
+        """
+        return any(survey.schedule.useTimeCalculation for survey in self.scheduled() if survey.schedule)
+
+    @property
+    def has_reminders(self) -> bool:
+        return any(survey.reminder.enabled for survey in self.all())
+
+    @property
+    def link_types(self) -> list[str]:
+        return [survey.link_type for survey in self.all()]
+
+
+def parse_surveys(data: object) -> Surveys:
+    """
+    Read the 'surveys' section of the config.
+
+    :raises ConfigValidationException: with every problem found, each naming the survey
+    """
+    if not isinstance(data, dict):
+        raise ConfigValidationException([
+            "'surveys' must contain the sections 'start', 'daily' and 'end', each with a list of surveys "
+            "(see config/config.yml that comes with the bot)."
+        ])
+
+    errors: list[str] = []
+    for key in data:
+        if key not in SURVEY_SECTIONS:
+            errors.append(f"'surveys' contains the unknown section '{key}'. Allowed are 'start', 'daily' and 'end'.")
+
+    sections: dict[str, list[Survey]] = {}
+    for section, survey_type in SURVEY_SECTIONS.items():
+        entries = data.get(section)
+        if entries is None:
+            entries = []
+        if not isinstance(entries, list):
+            errors.append(f"'surveys.{section}' must be a list of surveys, each starting with '- name: ...'.")
+            entries = []
+        parsed = [
+            _SurveyParser(entry, section, survey_type, position, errors).parse()
+            for position, entry in enumerate(entries, start=1)
+        ]
+        sections[section] = [survey for survey in parsed if survey is not None]
+
+    if errors:
+        raise ConfigValidationException(errors)
+    return Surveys(**sections)
+
+
+class _SurveyParser:
+    """
+    Reads one survey entry and collects every problem with a hint how to fix it.
+    """
+
+    def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[str]) -> None:
+        self.entry = entry
+        self.section = section
+        self.survey_type = survey_type
+        self.errors = errors
+        self.failed = False
+        self.label = f"Survey {position} in 'surveys.{section}'"
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]:
+            self.label = f"Survey '{entry['name']}' in 'surveys.{section}'"
+
+    def error(self, text: str) -> None:
+        self.errors.append(f"{self.label}: {text}")
+        self.failed = True
+
+    def parse(self) -> Survey | None:
+        entry = self.entry
+        if not isinstance(entry, dict):
+            self.error("must consist of settings such as 'name', 'url' and 'message' (see the example config).")
+            return None
+
+        self._unknown_keys(entry, SURVEY_KEYS, "")
+        survey = Survey(
+            name=self._name(entry),
+            survey_type=self.survey_type,
+            url=self._url(entry),
+            message=self._text(entry, "message", ""),
+            schedule=self._schedule(entry.get("schedule")),
+            linkDeletion=self._link_deletion(entry.get("linkDeletion")),
+            reminder=self._reminder(entry.get("reminder")),
+            surveyCommand=self._survey_command(entry),
+        )
+        return None if self.failed else survey
+
+    # -- single settings --------------------------------------------------
+
+    def _unknown_keys(self, data: dict, allowed: tuple[str, ...], where: str) -> None:
+        for key in data:
+            if key not in allowed:
+                self.error(f"unknown setting '{where}{key}'. Check the spelling (names are case-sensitive) "
+                           "and the indentation.")
+
+    def _bool(self, data: dict, key: str, where: str, default: bool | None = None) -> bool | None:
+        if key not in data:
+            if default is None:
+                self.error(f"'{where}{key}' is missing (true or false).")
+            return default
+        value = data[key]
+        if not isinstance(value, bool):
+            self.error(f"'{where}{key}' must be true or false.")
+            return default
+        return value
+
+    def _int(self, data: dict, key: str, where: str, minimum: int, default: int | None = None,
+             hint: str = "") -> int:
+        if key not in data:
+            if default is None:
+                self.error(f"'{where}{key}' is missing.{hint}")
+                return minimum
+            return default
+        value = data[key]
+        if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+            limit = "greater than 0" if minimum == 1 else f"at least {minimum}"
+            self.error(f"'{where}{key}' must be a whole number {limit}.{hint}")
+            return minimum
+        return value
+
+    def _text(self, data: dict, key: str, where: str, required: bool = True) -> str:
+        value = data.get(key)
+        if value is None:
+            if required:
+                self.error(f"'{where}{key}' is missing. It is the text sent to the participants.")
+            return ""
+        if not isinstance(value, str) or (required and not value.strip()):
+            self.error(f"'{where}{key}' must be a text in quotes.")
+            return ""
+        return value
+
+    def _not_used(self, data: dict, key: str, needed: str) -> None:
+        if key in data:
+            self.error(f"'schedule.{key}' is only used with '{needed}'. Remove it or change that setting.")
+
+    def _name(self, entry: dict) -> str:
+        name = entry.get("name")
+        if name is None:
+            self.error("'name' is missing. Every survey needs a unique name, e.g. name: \"morning\".")
+            return ""
+        if not isinstance(name, str) or not SURVEY_NAME_PATTERN.match(name):
+            self.error(f"'name' must be at most {MAX_SURVEY_NAME_LENGTH} characters long and may only contain "
+                       "letters (a-z, A-Z), digits, '-' and '_', e.g. name: \"morning\".")
+            return str(name)
+        return name
+
+    def _url(self, entry: dict) -> list[str]:
+        url = entry.get("url")
+        if url is None:
+            self.error("'url' is missing. It is the link to the survey, e.g. url: \"https://...\".")
+            return []
+        urls = [url] if isinstance(url, str) else url
+        if not isinstance(urls, list) or not urls or not all(isinstance(item, str) and item.strip() for item in urls):
+            self.error("'url' must be a link in quotes, or a list with one link per condition.")
+            return []
+        return urls
+
+    def _survey_command(self, entry: dict) -> bool:
+        value = self._bool(entry, "surveyCommand", "", default=False)
+        if value and self.survey_type != SurveyType.DAILY:
+            self.error("'surveyCommand' is only available for daily surveys.")
+        return bool(value)
+
+    # -- schedule ---------------------------------------------------------
+
+    def _schedule(self, value: object) -> SurveySchedule | None:
+        if self.survey_type == SurveyType.SUBSCRIBE:
+            if value is not None:
+                self.error("start surveys are sent right after subscribing and have no 'schedule'. Remove it, "
+                           "or move the survey to 'surveys.daily' or 'surveys.end'.")
+            return None
+        if value is None:
+            self.error("'schedule' is missing. Daily and end surveys need a schedule that says when they are sent.")
+            return None
+        if not isinstance(value, dict):
+            self.error("'schedule' must consist of settings such as 'useDayCalculation' and 'useTimeCalculation'.")
+            return None
+
+        where = "schedule."
+        self._unknown_keys(value, SCHEDULE_KEYS, where)
+        use_day = self._bool(value, "useDayCalculation", where)
+        use_time = self._bool(value, "useTimeCalculation", where)
+        schedule = SurveySchedule(useDayCalculation=bool(use_day), useTimeCalculation=bool(use_time))
+
+        if use_day is True:
+            schedule.surveyDays = self._day_list(value)
+            self._not_used(value, "dates", "useDayCalculation: false")
+        elif use_day is False:
+            schedule.dates = self._date_list(value)
+            self._not_used(value, "surveyDays", "useDayCalculation: true")
+
+        if use_time is True:
+            schedule.delayMinutesAfterWakeup = self._int(
+                value, "delayMinutesAfterWakeup", where, minimum=1,
+                hint=" With 'useTimeCalculation: true' it says how many minutes after the wake-up time "
+                     "the (first) survey of the day is sent.",
+            )
+            schedule.surveysPerDay = self._int(value, "surveysPerDay", where, minimum=1, default=1)
+            several = schedule.surveysPerDay > 1
+            schedule.delayMinutesBetweenSurveys = self._int(
+                value, "delayMinutesBetweenSurveys", where,
+                minimum=1 if several else 0,
+                default=None if several else 0,
+                hint=" It is needed when 'surveysPerDay' is more than 1." if several else "",
+            )
+            self._not_used(value, "times", "useTimeCalculation: false")
+        elif use_time is False:
+            schedule.times = self._time_list(value)
+            for key in ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys"):
+                self._not_used(value, key, "useTimeCalculation: true")
+
+        schedule.randomTimeShiftMinutes = self._int(value, "randomTimeShiftMinutes", where, minimum=0, default=0)
+        return schedule
+
+    def _list(self, data: dict, key: str, example: str) -> list:
+        value = data.get(key)
+        if value is None:
+            self.error(f"'schedule.{key}' is missing, e.g. {key}: {example}.")
+            return []
+        if not isinstance(value, list) or not value:
+            self.error(f"'schedule.{key}' must be a list with at least one entry, e.g. {key}: {example}.")
+            return []
+        return value
+
+    def _no_duplicates(self, key: str, values: list, shown: list[str]) -> None:
+        duplicates = sorted({shown[index] for index, item in enumerate(values) if values.index(item) != index})
+        if duplicates:
+            self.error(f"'schedule.{key}' contains {', '.join(duplicates)} more than once.")
+
+    def _day_list(self, data: dict) -> list[int]:
+        days = self._list(data, "surveyDays", "[1, 2, 3]")
+        if not all(isinstance(day, int) and not isinstance(day, bool) and day >= 0 for day in days):
+            self.error("'schedule.surveyDays' must contain whole numbers of at least 0 "
+                       "(0 = day of subscription, 1 = the day after, ...).")
+            return []
+        self._no_duplicates("surveyDays", days, [str(day) for day in days])
+        return days
+
+    def _date_list(self, data: dict) -> list[datetime]:
+        dates: list[datetime] = []
+        for value in self._list(data, "dates", '["2027-03-25"]'):
+            if isinstance(value, datetime):
+                dates.append(value.replace(hour=0, minute=0, second=0, microsecond=0))
+            elif isinstance(value, date):
+                dates.append(datetime(value.year, value.month, value.day))
+            else:
+                try:
+                    dates.append(datetime.strptime(str(value), "%Y-%m-%d"))
+                except ValueError:
+                    self.error(f"'schedule.dates' contains '{value}', which is not a date in the format "
+                               "\"YYYY-MM-DD\", e.g. \"2027-03-25\".")
+                    return []
+        self._no_duplicates("dates", dates, [day.strftime("%Y-%m-%d") for day in dates])
+        return dates
+
+    def _time_list(self, data: dict) -> list[time]:
+        times: list[time] = []
+        for value in self._list(data, "times", '["10:00", "18:30"]'):
+            match = TIME_PATTERN.match(value) if isinstance(value, str) else None
+            if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+                self.error(f"'schedule.times' contains {value!r}, which is not a time in the format \"HH:MM\". "
+                           "Write every time in quotes, e.g. \"18:30\".")
+                return []
+            times.append(time(int(match.group(1)), int(match.group(2))))
+        self._no_duplicates("times", times, [moment.strftime("%H:%M") for moment in times])
+        return sorted(times)
+
+    # -- link deletion and reminder ----------------------------------------
+
+    def _link_deletion(self, value: object) -> SurveyLinkDeletion:
+        deletion = SurveyLinkDeletion()
+        if value is None:
+            return deletion
+        if not isinstance(value, dict):
+            self.error("'linkDeletion' must consist of settings such as 'deleteTimer' and 'deleteDelayMinutes'.")
+            return deletion
+
+        where = "linkDeletion."
+        self._unknown_keys(value, LINK_DELETION_KEYS, where)
+        if self.survey_type == SurveyType.SUBSCRIBE:
+            if "deleteAtNewLink" in value:
+                self.error("'linkDeletion.deleteAtNewLink' is only available for daily and end surveys, "
+                           "because a start survey is sent only once.")
+            deletion.deleteAtSubscriptionDeadline = bool(
+                self._bool(value, "deleteAtSubscriptionDeadline", where, default=False))
+        else:
+            if "deleteAtSubscriptionDeadline" in value:
+                self.error("'linkDeletion.deleteAtSubscriptionDeadline' is only available for start surveys.")
+            deletion.deleteAtNewLink = bool(self._bool(value, "deleteAtNewLink", where, default=False))
+
+        deletion.deleteTimer = bool(self._bool(value, "deleteTimer", where, default=False))
+        deletion.deleteDelayMinutes = self._int(
+            value, "deleteDelayMinutes", where,
+            minimum=1 if deletion.deleteTimer else 0,
+            default=None if deletion.deleteTimer else 0,
+            hint=" It says how many minutes after sending the link is deleted." if deletion.deleteTimer else "",
+        )
+        return deletion
+
+    def _reminder(self, value: object) -> SurveyReminder:
+        reminder = SurveyReminder()
+        if value is None:
+            return reminder
+        if not isinstance(value, dict):
+            self.error("'reminder' must consist of the settings 'enabled', 'delayHours' and 'message'.")
+            return reminder
+
+        where = "reminder."
+        self._unknown_keys(value, REMINDER_KEYS, where)
+        reminder.enabled = bool(self._bool(value, "enabled", where))
+        reminder.delayHours = self._int(
+            value, "delayHours", where,
+            minimum=1 if reminder.enabled else 0,
+            default=None if reminder.enabled else 0,
+            hint=" It says how many hours after the link the reminder is sent." if reminder.enabled else "",
+        )
+        reminder.message = self._text(value, "message", where, required=reminder.enabled)
+        return reminder
+
+
+# -----------------------------------------------------------------------------
+# Other settings
+# -----------------------------------------------------------------------------
 
 
 @dataclass
 class LinkDeletionSettings:
-    deleteSubscriptionSetupMessages: bool
-    start_DeleteLinkAtSubscriptionDeadline: bool
-    start_DeleteLinkTimer: bool
-    start_DeleteDelayMinutes: int
-    daily_DeleteLinkAtNewLink: bool
-    daily_DeleteLinkTimer: bool
-    daily_DeleteDelayMinutes: int
-    end_DeleteLinkAtNewLink: bool
-    end_DeleteLinkTimer: bool
-    end_DeleteDelayMinutes: int
+    """
+    Deletion settings that do not belong to a single survey. Each survey has its own
+    'linkDeletion' settings.
+    """
+    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
+    # once the subscription is complete.
+    deleteSubscriptionSetupMessages: bool = False
     # Before any survey link is sent, delete all survey links of that participant that are
-    # still shown (start, daily and end links), so only the newest link is ever visible.
+    # still shown, so only the newest link is ever visible. Start links sent together at the
+    # subscription all stay.
     deleteOldLinksBeforeNewLink: bool = False
-
-
-@dataclass
-class RandomTimeShiftSettings:
-    daily_RandomTimeShiftMinutes: int
-    end_RandomTimeShiftMinutes: int
-
-
-@dataclass
-class Urls:
-    start_url: list[str]
-    daily_url: list[str]
-    end_url: list[list[str] | str]
-    end_url_distribution: EndUrlDistribution | str
-
-    def __post_init__(self) -> None:
-        if isinstance(self.end_url_distribution, str):
-            self.end_url_distribution = EndUrlDistribution[self.end_url_distribution]
-
-        # A plain url is the usual form: one end link per condition. A list is only
-        # needed when a condition has a different end link per end day or time.
-        self.end_url = [
-            [condition_links] if isinstance(condition_links, str) else condition_links
-            for condition_links in self.end_url
-        ]
-
-from dataclasses import dataclass
 
 
 @dataclass
 class Texts:
     welcome: str
-    subscribe: str
     subscribe_early: str
     subscribe_late: str
     subscribe_already: str
@@ -107,13 +622,10 @@ class Texts:
     subscribe_condition: str
     subscribe_timezone: str
     unsubscribe: str
-    daily_reminder: str
-    end_reminder: str
     survey_reply: str
     survey_not_subscribed: str
-    endSurveyReminder: str
-    endSurveyReminderYes: str
-    endSurveyReminderNo: str
+    reminderYes: str
+    reminderNo: str
 
 
 @dataclass
@@ -128,25 +640,13 @@ class Config:
     api_token: str
     subscription_start_date: datetime | str
     subscription_deadline: datetime | str
-    daily_dates: list[datetime | str]
-    daily_times: list[list[time | str]]
-    end_dates: list[datetime | str]
-    end_times: list[list[time | str]]
     useTimeZoneCalculation: bool
-    useDayCalculation: bool
-    dayCalculationSettings: DayCalculationSettings | dict
-    useTimeCalculation: bool
-    timeCalculationSettings: TimeCalculationSettings | dict
-    linkDeletionSettings: LinkDeletionSettings | dict
-    randomTimeShiftSettings: RandomTimeShiftSettings | dict
-    endSurveyReminderEnabled: bool
-    endSurveyReminderDelayHours: int
     participantsEnterCondition: bool
     uniqueConditions: bool
-    urls: Urls | dict
-    surveyCommandEnabled: bool
+    surveys: Surveys | dict
     texts: Texts | dict
     help: Help | dict
+    linkDeletionSettings: LinkDeletionSettings | dict = field(default_factory=LinkDeletionSettings)
     useParticipantNumbers: bool = False
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
 
@@ -157,49 +657,23 @@ class Config:
         if isinstance(self.subscription_deadline, str):
             self.subscription_deadline = datetime.strptime(self.subscription_deadline, "%Y-%m-%d %H:%M")
 
-        self.daily_dates = [
-            datetime.fromisoformat(date_str) if isinstance(date_str, str) else date_str
-            for date_str in self.daily_dates
-        ]
-
-        self.daily_times = [
-            [
-                time.fromisoformat(time_str) if isinstance(time_str, str) else time_str
-                for time_str in time_list
-            ]
-            for time_list in self.daily_times
-        ]
-
-        self.end_dates = [
-            datetime.fromisoformat(date_str) if isinstance(date_str, str) else date_str
-            for date_str in self.end_dates
-        ]
-
-        self.end_times = [
-            [
-                time.fromisoformat(time_str) if isinstance(time_str, str) else time_str
-                for time_str in time_list
-            ]
-            for time_list in self.end_times
-        ]
-
-        if isinstance(self.dayCalculationSettings, dict):
-            self.dayCalculationSettings = DayCalculationSettings(**self.dayCalculationSettings)
-
-        if isinstance(self.timeCalculationSettings, dict):
-            self.timeCalculationSettings = TimeCalculationSettings(**self.timeCalculationSettings)
+        if not isinstance(self.surveys, Surveys):
+            self.surveys = parse_surveys(self.surveys)
 
         if isinstance(self.linkDeletionSettings, dict):
             self.linkDeletionSettings = LinkDeletionSettings(**self.linkDeletionSettings)
-
-        if isinstance(self.randomTimeShiftSettings, dict):
-            self.randomTimeShiftSettings = RandomTimeShiftSettings(**self.randomTimeShiftSettings)
-
-        if isinstance(self.urls, dict):
-            self.urls = Urls(**self.urls)
+        elif self.linkDeletionSettings is None:
+            self.linkDeletionSettings = LinkDeletionSettings()
 
         if isinstance(self.texts, dict):
             self.texts = Texts(**self.texts)
 
         if isinstance(self.help, dict):
             self.help = Help(**self.help)
+
+    @property
+    def asks_wakeup_time(self) -> bool:
+        """
+        True when participants are asked for their wake-up time when subscribing.
+        """
+        return self.surveys.uses_wakeup_time

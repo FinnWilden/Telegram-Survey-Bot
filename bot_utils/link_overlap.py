@@ -20,37 +20,34 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 Finds survey links that are still shown in the chat when the next survey link arrives,
 because their deletion settings only remove them later.
 
-The links of one example participant are calculated from the config. With
-useTimeCalculation, the participant subscribes at the wake-up time they enter, which is
-how a test run works and the earliest a participant usually subscribes. Without it, the
-subscription time is not known in advance, so the start link is not checked.
+The links of one example participant are calculated from the config. When the bot asks for
+the wake-up time (a survey uses useTimeCalculation), the participant subscribes at the
+wake-up time they enter, which is how a test run works and the earliest a participant
+usually subscribes. Otherwise the subscription time is not known in advance, so the start
+links are not checked.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from bot_utils.bot_utils import TimeSettings
-from bot_utils.config import Config
+from bot_utils.bot_enums import SurveyType
+from bot_utils.config import Config, Survey
 from bot_utils.time_util import TimeUtil
 
 EXAMPLE_WAKEUP_TIME = time(8, 0)
 
-START = "start link"
-DAILY = "daily link"
-END = "end link"
-
 
 @dataclass(frozen=True)
 class LinkOverlap:
-    link: str
-    next_link: str
+    link: str                    # the survey of the first link, e.g. "daily survey 'morning'"
+    next_link: str               # the survey of the next link
     next_link_after: timedelta   # time between the two links
     deleted_after: timedelta     # when the first link is deleted, counted from its sending
 
     def describe(self) -> str:
         return (
-            f"{self.link} -> {self.next_link}: the {self.link} is deleted {_minutes(self.deleted_after)} "
+            f"{self.link} -> {self.next_link}: the link is deleted {_minutes(self.deleted_after)} "
             f"after sending, the next link comes after {_minutes(self.next_link_after)}"
         )
 
@@ -64,82 +61,74 @@ def _minutes(value: timedelta) -> str:
     return f"{minutes} min"
 
 
-def _survey_times(config: Config, today: datetime, daily: bool) -> list[datetime]:
-    if config.useDayCalculation:
-        days = (config.dayCalculationSettings.daily_SurveyDays if daily
-                else config.dayCalculationSettings.end_SurveyDays)
-        dates = [today + timedelta(days=day) for day in days]
-    else:
-        dates = list(config.daily_dates if daily else config.end_dates)
-
-    if config.useTimeCalculation:
-        settings = config.timeCalculationSettings
-        times = TimeSettings(
-            EXAMPLE_WAKEUP_TIME,
-            settings.daily_DelayMinutesAfterWakeup if daily else settings.end_DelayMinutesAfterWakeup,
-            settings.daily_SurveysPerDay if daily else settings.end_SurveysPerDay,
-            settings.daily_DelayMinutesBetweenSurveys if daily else settings.end_DelayMinutesBetweenSurveys,
-        )
-        return TimeUtil.generate_date_time_list(dates, times)
-
-    return TimeUtil.generate_date_time_list(dates, config.daily_times if daily else config.end_times)
-
-
-def example_links(config: Config, today: datetime | None = None) -> list[tuple[datetime, str]]:
+def example_links(config: Config, today: datetime | None = None) -> list[tuple[datetime, Survey]]:
     """
-    The survey links of the example participant in sending order, as (time, kind).
+    The survey links of the example participant in sending order, as (time, survey).
     """
     today = (today or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
-    links = [(moment, DAILY) for moment in _survey_times(config, today, daily=True)]
-    links += [(moment, END) for moment in _survey_times(config, today, daily=False)]
-    if config.useTimeCalculation:
-        links.append((TimeUtil.get_date_time(today, EXAMPLE_WAKEUP_TIME), START))
-    order = {START: 0, DAILY: 1, END: 2}
-    return sorted(links, key=lambda link: (link[0], order[link[1]]))
+    links: list[tuple[datetime, Survey]] = []
+    for survey in config.surveys.scheduled():
+        links += [
+            (moment, survey)
+            for moment in TimeUtil.survey_date_times(survey.schedule, EXAMPLE_WAKEUP_TIME, today=today)
+        ]
+    if config.asks_wakeup_time:
+        subscribed_at = TimeUtil.get_date_time(today, EXAMPLE_WAKEUP_TIME)
+        links += [(subscribed_at, survey) for survey in config.surveys.start]
+
+    order = {survey.name: position for position, survey in enumerate(config.surveys.all())}
+    return sorted(links, key=lambda link: (link[0], order[link[1].name]))
 
 
-def _deletion_time(config: Config, links: list[tuple[datetime, str]], index: int) -> datetime | None:
+def _deletion_time(config: Config, links: list[tuple[datetime, Survey]], index: int) -> datetime | None:
     """
     When the link at index is deleted according to the settings, or None if never.
     """
-    sent_at, kind = links[index]
-    settings = config.linkDeletionSettings
+    sent_at, survey = links[index]
+    deletion = survey.linkDeletion
     candidates: list[datetime] = []
 
-    prefix = {START: "start", DAILY: "daily", END: "end"}[kind]
-    if getattr(settings, f"{prefix}_DeleteLinkTimer"):
-        candidates.append(sent_at + timedelta(minutes=getattr(settings, f"{prefix}_DeleteDelayMinutes")))
-    if kind == START and settings.start_DeleteLinkAtSubscriptionDeadline:
+    if deletion.deleteTimer:
+        candidates.append(sent_at + timedelta(minutes=deletion.deleteDelayMinutes))
+    if deletion.deleteAtSubscriptionDeadline:
         candidates.append(max(sent_at, config.subscription_deadline))
-    if kind != START and getattr(settings, f"{prefix}_DeleteLinkAtNewLink"):
-        candidates += [moment for moment, other in links[index + 1:] if other == kind][:1]
+    if deletion.deleteAtNewLink:
+        candidates += [moment for moment, other in links[index + 1:] if other.name == survey.name][:1]
 
     return min(candidates) if candidates else None
 
 
 def find_link_overlaps(config: Config, today: datetime | None = None) -> list[LinkOverlap]:
     """
-    Every kind of link that is deleted only after the next link arrived, once per pair of
-    link kinds with the largest overlap. Empty when deleteOldLinksBeforeNewLink is on, because
+    Every survey whose link is deleted only after the next link arrived, once per pair of
+    surveys with the largest overlap. Empty when deleteOldLinksBeforeNewLink is on, because
     then each link is deleted right before the next one is sent.
 
     Links that are never deleted are not reported: keeping them is a choice, not an overlap.
+    Start links that are sent together at the subscription are not reported either.
     """
     if config.linkDeletionSettings.deleteOldLinksBeforeNewLink:
         return []
 
     links = example_links(config, today)
     overlaps: dict[tuple[str, str], LinkOverlap] = {}
-    for index in range(len(links) - 1):
-        sent_at, kind = links[index]
-        next_at, next_kind = links[index + 1]
+    for index, (sent_at, survey) in enumerate(links):
+        # start links sent together are not followed by each other, but by the next other link
+        following = [
+            link for link in links[index + 1:]
+            if not survey.survey_type == link[1].survey_type == SurveyType.SUBSCRIBE
+        ]
+        if not following:
+            continue
+        next_at, next_survey = following[0]
         deleted_at = _deletion_time(config, links, index)
         if deleted_at is None or deleted_at <= next_at:
             continue
 
-        overlap = LinkOverlap(kind, next_kind, next_at - sent_at, deleted_at - sent_at)
-        known = overlaps.get((kind, next_kind))
+        overlap = LinkOverlap(survey.describe(), next_survey.describe(), next_at - sent_at, deleted_at - sent_at)
+        key = (survey.name, next_survey.name)
+        known = overlaps.get(key)
         if known is None or overlap.deleted_after - overlap.next_link_after > known.deleted_after - known.next_link_after:
-            overlaps[(kind, next_kind)] = overlap
+            overlaps[key] = overlap
 
     return list(overlaps.values())

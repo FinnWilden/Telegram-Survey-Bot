@@ -45,9 +45,14 @@ TrackedMessage = tuple[int, int, "datetime | None"]
 # for larger ranges random numbers are drawn until a free one is found.
 FREE_NUMBER_ENUMERATION_LIMIT = 100_000
 
-# Type of the subscriber entries of scheduled end survey reminders. Before this type
-# existed, reminders were stored as END and were rescheduled as end surveys on restart.
-END_REMINDER_TYPE = "END_REMINDER"
+# Type of the subscriber entries of scheduled reminders ("Have you already filled out the
+# survey?"); their 'survey' column names the survey the reminder belongs to.
+REMINDER_TYPE = "REMINDER"
+
+# Types of the subscriber entries of planned survey dates
+SURVEY_DATE_TYPES = (SurveyType.DAILY.name, SurveyType.END.name)
+
+SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"
 
 # Tables that keep their rows when a new survey is started: the messages the bot still has
 # to delete, so links of the closed survey disappear as planned.
@@ -109,6 +114,7 @@ class DbHandler:
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
             self.create_table(connection, CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID)
             self._migrate_participants_table(connection)
+            self._migrate_subscribers_table(connection)
             self._add_missing_columns(connection, "messages", MESSAGE_MIGRATION_COLUMNS)
             connection.execute(BACKFILL_PARTICIPANTS)
             connection.execute(BACKFILL_PARTICIPANT_CONDITIONS)
@@ -123,6 +129,18 @@ class DbHandler:
         for column, statement in columns.items():
             if column not in existing_columns:
                 connection.execute(statement)
+
+    @staticmethod
+    def _migrate_subscribers_table(connection: sqlite3.Connection) -> None:
+        """
+        Rebuild the subscribers table of a database from before named surveys, which has no
+        'survey' column. Its entries keep their dates but belong to no survey any more.
+        """
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(subscribers)")}
+        if "survey" in columns:
+            return
+        for statement in MIGRATE_SUBSCRIBERS_TO_SURVEYS:
+            connection.execute(statement)
 
     @staticmethod
     def _migrate_participants_table(connection: sqlite3.Connection) -> None:
@@ -161,79 +179,58 @@ class DbHandler:
             self.logger.exception("Could not create database table")
             raise
 
-    def insert_end_reminder_entries(
+    def insert_reminder_entries(
         self,
-        subscriber_information: list[tuple[int, int, int]],
+        survey_name: str,
+        recipients: list[tuple[int, int]],
         date_str: str,
     ) -> None:
         """
-        Inserts the entries of a scheduled end survey reminder.
+        Inserts the entries of a scheduled reminder of a survey.
 
-        They use their own type, so a restart reschedules them as reminders and not as end
-        surveys. Condition and end index are kept for the reminder's "No" button, which
-        sends the end survey link again.
+        They use their own type, so a restart reschedules them as reminders. The condition is
+        kept for the reminder's "No" button, which sends the survey link again.
 
-        :param subscriber_information: list of (chat id, condition, end index)
+        :param survey_name: The name of the survey the reminder belongs to
+        :param recipients: list of (chat id, condition)
         :param date_str: The reminder date ("%Y-%m-%d-%H:%M")
         :return: None
         """
         with self.create_connection() as connection:
-            cursor = connection.cursor()
-
-            for chat_id, condition, end_index in subscriber_information:
-                cursor.execute(
-                    INSERT_SUBSCRIBER,
-                    (chat_id, date_str, END_REMINDER_TYPE, condition, end_index),
-                )
-
+            connection.executemany(
+                INSERT_SUBSCRIBER,
+                [(chat_id, date_str, REMINDER_TYPE, survey_name, condition) for chat_id, condition in recipients],
+            )
             connection.commit()
 
-    def insert_new_subscriber_entries(
+    def insert_survey_dates(
         self,
         chat_id: int,
-        date_list: list[datetime],
         survey_type: SurveyType,
+        survey_name: str,
+        date_list: list[datetime],
         condition: int,
-        end_distribution_list: list[int] | None = None,
     ) -> None:
         """
-        Inserts subscriber entries.
+        Inserts the planned dates of a daily or end survey for a participant.
 
         :param chat_id: The chat id of the new subscriber
-        :param date_list: The Datetime list
-        :param survey_type: The survey type
+        :param survey_type: DAILY or END
+        :param survey_name: The name of the survey in the config
+        :param date_list: The dates and times of the survey
         :param condition: The condition number
-        :param end_distribution_list: The end distribution list (optional)
         :return: None
         """
         self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY)
 
+        rows = []
+        for date in date_list:
+            date_str = date.strftime(SURVEY_DATE_FORMAT)
+            self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY_DATA.format(chat_id, date_str, survey_name, condition))
+            rows.append((chat_id, date_str, survey_type.name, survey_name, condition))
+
         with self.create_connection() as connection:
-            cursor = connection.cursor()
-
-            for i, date in enumerate(date_list):
-                end_distribution = -1
-
-                if survey_type == SurveyType.END and end_distribution_list is not None:
-                    end_distribution = end_distribution_list[i]
-
-                date_str = date.strftime("%Y-%m-%d-%H:%M")
-
-                self.logger.debug(
-                    DB_INSERT_SUBSCRIBER_ENTRY_DATA.format(
-                        chat_id,
-                        date_str,
-                        survey_type.name,
-                        condition,
-                        end_distribution,
-                    )
-                )
-
-                cursor.execute(
-                    INSERT_SUBSCRIBER,
-                    (chat_id, date_str, survey_type.name, condition, end_distribution),
-                )
-
+            connection.executemany(INSERT_SUBSCRIBER, rows)
             connection.commit()
 
     def update_subscriber_condition(self, chat_id: int, condition: int) -> None:
@@ -263,57 +260,55 @@ class DbHandler:
             cursor.execute(SELECT_SUBSCRIBER_CHAT_ID, (chat_id,))
             return cursor.fetchone() is not None
 
-    def query_subscribers_by_date_type(
+    def query_subscribers_by_date_survey(
         self,
         date_str: str,
-        type_str: str,
-    ) -> list[tuple[int, int, int]]:
+        survey_type: SurveyType,
+        survey_name: str,
+    ) -> list[tuple[int, int]]:
         """
-        Query all subscribers to a specific date string and survey type.
+        Query all participants who get a survey at a specific date.
 
-        :param date_str: The date string
-        :param type_str: The type string
-        :return: list with Triples (chat id, condition, end index)
+        :param date_str: The date string ("%Y-%m-%d-%H:%M")
+        :param survey_type: DAILY or END
+        :param survey_name: The name of the survey
+        :return: list of (chat id, condition)
         """
         with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_SUBSCRIBER_DATE_TYPE, (date_str, type_str))
-            return cursor.fetchall()
+            rows = connection.execute(
+                SELECT_SUBSCRIBER_DATE_SURVEY, (date_str, survey_type.name, survey_name)
+            ).fetchall()
+        return [(row["chat_id"], row["condition"]) for row in rows]
 
-    def query_subscribers_emergency_start(self) -> list[tuple[datetime, SurveyType]]:
+    def query_survey_dates(self) -> list[tuple[datetime, str]]:
         """
-        Query all currently scheduled survey dates to reschedule them.
-        End survey reminders are not included; see query_end_reminders().
+        Query all planned survey dates to reschedule them after a restart.
+        Reminders are not included; see query_reminders().
 
-        :return: scheduled survey dates as list of tuples (datetime, SurveyType)
+        :return: list of (date, survey name), each pair once
         """
         with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_SUBSCRIBER_EMERGENCY)
-            rows = cursor.fetchall()
+            rows = connection.execute(SELECT_SUBSCRIBER_EMERGENCY).fetchall()
 
         return [
-            (
-                datetime.strptime(date_str, "%Y-%m-%d-%H:%M"),
-                SurveyType[type_str],
-            )
-            for date_str, type_str in rows
-            if type_str in SurveyType.__members__
+            (datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"])
+            for row in rows
+            if row["type"] in SURVEY_DATE_TYPES
         ]
 
-    def query_end_reminders(self) -> dict[datetime, list[int]]:
+    def query_reminders(self) -> dict[tuple[datetime, str], list[int]]:
         """
-        Query all scheduled end survey reminders to reschedule them.
+        Query all planned reminders to reschedule them after a restart.
 
-        :return: reminder date -> chat ids of the participants to remind at that date
+        :return: (reminder date, survey name) -> chat ids of the participants to remind
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_SUBSCRIBERS_BY_TYPE, (END_REMINDER_TYPE,)).fetchall()
+            rows = connection.execute(SELECT_SUBSCRIBERS_BY_TYPE, (REMINDER_TYPE,)).fetchall()
 
-        reminders: dict[datetime, list[int]] = {}
+        reminders: dict[tuple[datetime, str], list[int]] = {}
         for row in rows:
-            reminder_date = datetime.strptime(row["date"], "%Y-%m-%d-%H:%M")
-            reminders.setdefault(reminder_date, []).append(row["chat_id"])
+            key = (datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"])
+            reminders.setdefault(key, []).append(row["chat_id"])
         return reminders
 
     def delete_all_subscribers(self) -> None:
@@ -446,29 +441,27 @@ class DbHandler:
 
         return [row["condition"] for row in rows]
 
-    def get_condition_and_end_index(
-        self,
-        chat_id: int,
-        date_str: str,
-    ) -> tuple[int, int]:
+    def get_reminder_condition(self, chat_id: int, date_str: str, survey_name: str) -> int:
         """
-        Returns the condition and the end index of a given chat id and date string.
+        Returns the condition stored with a planned reminder, for the reminder's "No" button.
 
         :param chat_id: The chat id
-        :param date_str: The date string
-        :return: tuple (condition, end index)
+        :param date_str: The reminder date string
+        :param survey_name: The name of the survey the reminder belongs to
+        :raises LookupError: when the reminder no longer belongs to a running survey
+        :return: The condition (int)
         """
         with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_SUBSCRIBER_ID_DATE, (chat_id, date_str))
-            row = cursor.fetchone()
+            row = connection.execute(
+                SELECT_SUBSCRIBER_CONDITION_AT, (chat_id, date_str, REMINDER_TYPE, survey_name)
+            ).fetchone()
 
         if row is None:
             raise LookupError(
-                f"No subscriber entry found for chat_id={chat_id}, date={date_str}"
+                f"No reminder entry found for chat_id={chat_id}, date={date_str}, survey={survey_name}"
             )
 
-        return row["condition"], row["end_index"]
+        return row["condition"]
 
     def remove_subscriber(self, chat_id: int) -> None:
         """
@@ -494,7 +487,7 @@ class DbHandler:
         """
         The current time in the format of the stored survey dates.
         """
-        return datetime.now().strftime("%Y-%m-%d-%H:%M")
+        return datetime.now().strftime(SURVEY_DATE_FORMAT)
 
     @staticmethod
     def _participant_status(is_active: bool, has_open_survey_dates: bool) -> str:
@@ -719,7 +712,7 @@ class DbHandler:
 
         :param chat_id: The chat id
         :param message_id: The message id
-        :param message_type: The survey type or another message type, e.g. START_LINK
+        :param message_type: The message type, e.g. the link type of a survey ("DAILY:morning")
         :param delete_at: When to delete it; None = only when the next link of this type is sent
         :param sent_at: When it was sent (default: now)
         :return: None

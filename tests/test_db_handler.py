@@ -7,7 +7,7 @@ import pytest
 
 import bot_utils.db_handler as db_module
 from bot_utils.bot_enums import SurveyType
-from bot_utils.db_handler import END_REMINDER_TYPE, DbHandler
+from bot_utils.db_handler import REMINDER_TYPE, DbHandler
 
 
 @pytest.fixture
@@ -33,35 +33,21 @@ def test_initializes_database_tables(db_handler):
     assert {"subscribers", "messages", "offsets", "conditions"} <= table_names
 
 
-def test_insert_new_subscriber_entries_and_is_already_subscribed(db_handler):
-    chat_id = 123
-    dates = [
-        datetime(2026, 5, 15, 9, 0),
-        datetime(2026, 5, 16, 9, 0),
-    ]
+def add_dates(db_handler, chat_id, dates, condition=0, survey_type=SurveyType.DAILY, survey_name="daily"):
+    db_handler.insert_survey_dates(chat_id, survey_type, survey_name, list(dates), condition)
 
-    db_handler.insert_new_subscriber_entries(
-        chat_id=chat_id,
-        date_list=dates,
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
 
-    assert db_handler.is_already_subscribed(chat_id) is True
+def test_insert_survey_dates_and_is_already_subscribed(db_handler):
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0), datetime(2026, 5, 16, 9, 0)], condition=2)
+
+    assert db_handler.is_already_subscribed(123) is True
     assert db_handler.is_already_subscribed(999) is False
 
 
 def test_get_condition(db_handler):
-    chat_id = 123
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2)
 
-    db_handler.insert_new_subscriber_entries(
-        chat_id=chat_id,
-        date_list=[datetime(2026, 5, 15, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
-
-    assert db_handler.get_condition(chat_id) == 2
+    assert db_handler.get_condition(123) == 2
 
 
 def test_get_condition_raises_for_unknown_subscriber(db_handler):
@@ -70,86 +56,70 @@ def test_get_condition_raises_for_unknown_subscriber(db_handler):
 
 
 def test_update_subscriber_condition(db_handler):
-    chat_id = 123
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=1)
 
-    db_handler.insert_new_subscriber_entries(
-        chat_id=chat_id,
-        date_list=[datetime(2026, 5, 15, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=1,
-    )
+    db_handler.update_subscriber_condition(123, 3)
 
-    db_handler.update_subscriber_condition(chat_id, 3)
-
-    assert db_handler.get_condition(chat_id) == 3
+    assert db_handler.get_condition(123) == 3
 
 
-def test_query_subscribers_by_date_type(db_handler):
-    chat_id = 123
-    date = datetime(2026, 5, 15, 9, 0)
-    date_str = "2026-05-15-09:00"
+def test_query_subscribers_by_date_survey(db_handler):
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2, survey_name="morning")
+    add_dates(db_handler, 456, [datetime(2026, 5, 15, 9, 0)], condition=1, survey_name="morning")
+    add_dates(db_handler, 789, [datetime(2026, 5, 15, 9, 0)], condition=1, survey_name="evening")
 
-    db_handler.insert_new_subscriber_entries(
-        chat_id=chat_id,
-        date_list=[date],
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
-
-    rows = db_handler.query_subscribers_by_date_type(
-        date_str,
-        SurveyType.DAILY.name,
-    )
-
-    assert len(rows) == 1
-    assert rows[0]["chat_id"] == chat_id
-    assert rows[0]["condition"] == 2
-    assert rows[0]["end_index"] == -1
+    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.DAILY, "morning") == [
+        (123, 2),
+        (456, 1),
+    ]
+    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.END, "morning") == []
 
 
-def test_insert_end_reminder_entries(db_handler):
+def test_two_surveys_at_the_same_time_are_both_stored(db_handler):
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], survey_name="morning")
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], survey_name="mood")
+
+    assert sorted(db_handler.query_survey_dates()) == [
+        (datetime(2026, 5, 15, 9, 0), "mood"),
+        (datetime(2026, 5, 15, 9, 0), "morning"),
+    ]
+
+
+def test_same_survey_date_is_stored_once(db_handler):
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0), datetime(2026, 5, 15, 9, 0)])
+
+    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.DAILY, "daily") == [(123, 0)]
+
+
+def test_insert_reminder_entries(db_handler):
     date_str = "2026-05-15-18:00"
 
-    db_handler.insert_end_reminder_entries(
-        subscriber_information=[
-            (111, 0, 5),
-            (222, 1, 6),
-        ],
-        date_str=date_str,
-    )
+    db_handler.insert_reminder_entries("final", [(111, 0), (222, 1)], date_str)
 
-    rows = db_handler.query_subscribers_by_date_type(date_str, END_REMINDER_TYPE)
-
-    assert [(row["chat_id"], row["condition"], row["end_index"]) for row in rows] == [
-        (111, 0, 5),
-        (222, 1, 6),
-    ]
-    # reminders are not end surveys: an END broadcast at that time must not find them
-    assert db_handler.query_subscribers_by_date_type(date_str, SurveyType.END.name) == []
+    assert db_handler.get_reminder_condition(111, date_str, "final") == 0
+    assert db_handler.get_reminder_condition(222, date_str, "final") == 1
+    # reminders are not survey dates: a broadcast of the survey at that time must not find them
+    assert db_handler.query_subscribers_by_date_survey(date_str, SurveyType.END, "final") == []
 
 
-def test_query_subscribers_emergency_start(db_handler):
-    db_handler.insert_new_subscriber_entries(
-        chat_id=123,
-        date_list=[datetime(2026, 5, 15, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
+def test_get_reminder_condition_raises_for_unknown_entry(db_handler):
+    db_handler.insert_reminder_entries("final", [(123, 0)], "2026-05-15-18:00")
 
-    result = db_handler.query_subscribers_emergency_start()
+    with pytest.raises(LookupError):
+        db_handler.get_reminder_condition(999, "2026-05-15-18:00", "final")
+    with pytest.raises(LookupError):
+        db_handler.get_reminder_condition(123, "2026-05-15-18:00", "other")
 
-    assert result == [
-        (datetime(2026, 5, 15, 9, 0), SurveyType.DAILY),
-    ]
+
+def test_query_survey_dates(db_handler):
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2)
+    add_dates(db_handler, 456, [datetime(2026, 5, 15, 9, 0)], condition=2)
+
+    assert db_handler.query_survey_dates() == [(datetime(2026, 5, 15, 9, 0), "daily")]
 
 
 def test_delete_all_subscribers(db_handler):
-    db_handler.insert_new_subscriber_entries(
-        chat_id=123,
-        date_list=[datetime(2026, 5, 15, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
+    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2)
 
     db_handler.delete_all_subscribers()
 
@@ -174,42 +144,47 @@ def test_get_used_conditions(db_handler):
     assert sorted(db_handler.get_used_conditions()) == [0, 2]
 
 
-def test_get_condition_and_end_index(db_handler):
-    chat_id = 123
-    date_str = "2026-05-15-18:00"
-
-    db_handler.insert_end_reminder_entries(
-        subscriber_information=[(chat_id, 2, 7)],
-        date_str=date_str,
-    )
-
-    assert db_handler.get_condition_and_end_index(chat_id, date_str) == (2, 7)
-
-
-def test_get_condition_and_end_index_raises_for_unknown_entry(db_handler):
-    with pytest.raises(LookupError):
-        db_handler.get_condition_and_end_index(999, "2026-05-15-18:00")
-
-
 def test_remove_subscriber_removes_subscriber_messages_and_condition(db_handler):
     chat_id = 123
 
-    db_handler.insert_new_subscriber_entries(
-        chat_id=chat_id,
-        date_list=[datetime(2026, 5, 15, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=2,
-    )
-    db_handler.insert_message_id(chat_id, 555, SurveyType.DAILY)
+    add_dates(db_handler, chat_id, [datetime(2026, 5, 15, 9, 0)], condition=2)
+    db_handler.insert_message_id(chat_id, 555, "DAILY:daily")
     db_handler.set_condition(chat_id, 2)
 
     db_handler.remove_subscriber(chat_id)
 
     assert db_handler.is_already_subscribed(chat_id) is False
-    assert db_handler.get_tracked_messages([chat_id], SurveyType.DAILY) == []
+    assert db_handler.get_tracked_messages([chat_id], "DAILY:daily") == []
 
     with pytest.raises(LookupError):
         db_handler.get_used_condition(chat_id)
+
+
+def test_subscribers_table_from_before_named_surveys_is_migrated(tmp_path, monkeypatch):
+    db_file = tmp_path / "old.db"
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "CREATE TABLE subscribers (chat_id INTEGER NOT NULL, date TEXT NOT NULL, type TEXT NOT NULL, "
+            "condition INTEGER NOT NULL, end_index INTEGER NOT NULL, PRIMARY KEY (chat_id, date, type))"
+        )
+        connection.execute("INSERT INTO subscribers VALUES (1, '2099-01-01-09:00', 'DAILY', 1, -1)")
+        connection.execute("INSERT INTO subscribers VALUES (1, '2099-01-02-10:00', 'END_REMINDER', 1, 0)")
+    monkeypatch.setattr(db_module, "DB_FILE", db_file)
+
+    migrated = DbHandler()
+
+    # the old dates belong to no survey of the config any more, but the participant stays subscribed
+    assert migrated.query_survey_dates() == [(datetime(2099, 1, 1, 9, 0), "")]
+    assert migrated.query_reminders() == {(datetime(2099, 1, 2, 10, 0), ""): [1]}
+    assert migrated.is_already_subscribed(1) is True
+    assert migrated.get_condition(1) == 1
+    migrated.insert_survey_dates(1, SurveyType.DAILY, "morning", [datetime(2099, 1, 1, 9, 0)], 1)
+    assert sorted(migrated.query_survey_dates()) == [
+        (datetime(2099, 1, 1, 9, 0), ""),
+        (datetime(2099, 1, 1, 9, 0), "morning"),
+    ]
+    # a second start does not migrate again
+    assert len(DbHandler().query_survey_dates()) == 2
 
 
 def test_insert_and_get_time_offset(db_handler):
@@ -233,7 +208,7 @@ def test_participant_history_and_outbound_messages_are_persistent(db_handler, mo
     monkeypatch.setattr(db_handler, "_timestamp_now", lambda: next(timestamps))
 
     db_handler.insert_time_offset(123, -3600)
-    db_handler.insert_new_subscriber_entries(123, [datetime(2099, 1, 1, 9, 0)], SurveyType.DAILY, 1)
+    add_dates(db_handler, 123, [datetime(2099, 1, 1, 9, 0)], condition=1)
     db_handler.register_participant(123, 2)
     db_handler.record_outbound_message(123, 10, "SUBSCRIBE")
     db_handler.register_participant(123, 1, "07:30")
@@ -287,12 +262,7 @@ def test_participant_history_and_outbound_messages_are_persistent(db_handler, mo
 
 
 def test_backfills_existing_subscriber_without_inventing_registration_time(db_handler):
-    db_handler.insert_new_subscriber_entries(
-        chat_id=456,
-        date_list=[datetime(2026, 11, 12, 9, 0)],
-        survey_type=SurveyType.DAILY,
-        condition=0,
-    )
+    add_dates(db_handler, 456, [datetime(2026, 11, 12, 9, 0)], condition=0)
 
     with db_handler.create_connection() as connection:
         connection.execute("DELETE FROM participants WHERE chat_id=?", (456,))
@@ -462,7 +432,7 @@ def test_participant_overview_contains_participant_number(db_handler):
 
 
 def subscribe(db_handler, chat_id, *dates):
-    db_handler.insert_new_subscriber_entries(chat_id, list(dates), SurveyType.DAILY, 0)
+    add_dates(db_handler, chat_id, dates)
     db_handler.register_participant(chat_id, 0)
 
 
@@ -484,9 +454,9 @@ def test_participant_whose_dates_are_all_over_is_finished_but_still_subscribed(d
     assert db_handler.is_already_subscribed(1) is True
 
 
-def test_pending_end_reminder_keeps_a_participant_active(db_handler):
+def test_pending_reminder_keeps_a_participant_active(db_handler):
     subscribe(db_handler, 1, datetime(2020, 1, 1, 9, 0))
-    db_handler.insert_end_reminder_entries([(1, 0, 0)], "2099-01-01-10:00")
+    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
 
     assert status_of(db_handler, 1) == "active"
 
@@ -523,34 +493,37 @@ def test_summary_counts_active_finished_and_unsubscribed(db_handler):
 
 
 # ---------------------------------------------------------------------------
-# End survey reminders after a restart
+# Reminders after a restart
 # ---------------------------------------------------------------------------
 
 
-def test_emergency_start_query_does_not_return_reminders_as_surveys(db_handler):
-    db_handler.insert_new_subscriber_entries(1, [datetime(2099, 1, 1, 9, 0)], SurveyType.END, 0)
-    db_handler.insert_end_reminder_entries([(1, 0, 0)], "2099-01-01-10:00")
+def test_survey_date_query_does_not_return_reminders_as_surveys(db_handler):
+    add_dates(db_handler, 1, [datetime(2099, 1, 1, 9, 0)], survey_type=SurveyType.END, survey_name="final")
+    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
 
-    assert db_handler.query_subscribers_emergency_start() == [(datetime(2099, 1, 1, 9, 0), SurveyType.END)]
+    assert db_handler.query_survey_dates() == [(datetime(2099, 1, 1, 9, 0), "final")]
 
 
-def test_query_end_reminders_groups_participants_by_date(db_handler):
-    db_handler.insert_end_reminder_entries([(2, 0, 0), (1, 0, 0)], "2099-01-01-10:00")
-    db_handler.insert_end_reminder_entries([(3, 1, 0)], "2099-01-01-11:30")
-    db_handler.insert_new_subscriber_entries(4, [datetime(2099, 1, 1, 10, 0)], SurveyType.END, 0)
+def test_query_reminders_groups_participants_by_date_and_survey(db_handler):
+    db_handler.insert_reminder_entries("final", [(2, 0), (1, 0)], "2099-01-01-10:00")
+    db_handler.insert_reminder_entries("start", [(5, 0)], "2099-01-01-10:00")
+    db_handler.insert_reminder_entries("final", [(3, 1)], "2099-01-01-11:30")
+    add_dates(db_handler, 4, [datetime(2099, 1, 1, 10, 0)], survey_type=SurveyType.END, survey_name="final")
 
-    assert db_handler.query_end_reminders() == {
-        datetime(2099, 1, 1, 10, 0): [1, 2],
-        datetime(2099, 1, 1, 11, 30): [3],
+    assert db_handler.query_reminders() == {
+        (datetime(2099, 1, 1, 10, 0), "final"): [1, 2],
+        (datetime(2099, 1, 1, 10, 0), "start"): [5],
+        (datetime(2099, 1, 1, 11, 30), "final"): [3],
     }
+    assert REMINDER_TYPE == "REMINDER"
 
 
 def test_unsubscribe_removes_pending_reminders(db_handler):
-    db_handler.insert_end_reminder_entries([(1, 0, 0)], "2099-01-01-10:00")
+    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
 
     db_handler.remove_subscriber(1)
 
-    assert db_handler.query_end_reminders() == {}
+    assert db_handler.query_reminders() == {}
 
 
 # ---------------------------------------------------------------------------

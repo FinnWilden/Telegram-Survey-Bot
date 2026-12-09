@@ -32,24 +32,27 @@
 #     Nur in diesem Zeitraum nimmt der Bot Anmeldungen an. Er ist auf
 #     22.11.2026 bis 31.05.2027 eingestellt. Format: "JJJJ-MM-TT HH:MM".
 #
-#  c) urls (optional)
-#     Ersetze die example.com-Links durch die Links deiner Umfragen (z. B.
-#     SoSci Survey, LimeSurvey, Qualtrics). {participant} muss in jedem Link
-#     stehen bleiben; der Bot setzt dort die Teilnehmernummer der Person ein,
-#     z. B. https://example.com/start?id=04711. Lässt du example.com stehen,
-#     öffnet der Link nur eine Beispielseite, aber die Nummer ist in der
-#     Adresszeile sichtbar. Das reicht, um den Ablauf zu prüfen.
+#  c) url der Umfragen (optional)
+#     Ersetze unter surveys die example.com-Links durch die Links deiner
+#     Umfragen (z. B. SoSci Survey, LimeSurvey, Qualtrics). {participant} muss
+#     in jedem Link stehen bleiben; der Bot setzt dort die Teilnehmernummer der
+#     Person ein, z. B. https://example.com/start?id=04711. Lässt du
+#     example.com stehen, öffnet der Link nur eine Beispielseite, aber die
+#     Nummer ist in der Adresszeile sichtbar. Das reicht, um den Ablauf zu
+#     prüfen.
 #
-#  d) texts (optional)
-#     Alle Nachrichten an die Teilnehmenden kannst du unten frei anpassen.
+#  d) Texte (optional)
+#     Die Nachricht, die mit einem Link kommt, steht bei der jeweiligen Umfrage
+#     (message), alle anderen Nachrichten stehen unter texts. Du kannst sie
+#     frei anpassen.
 #
 # -----------------------------------------------------------------------------
 #  2. BOT STARTEN
 # -----------------------------------------------------------------------------
 #
 #  Diese Datei braucht die Quellcode-Version vom main-Branch (oder ein Release
-#  nach v2.0.0). v2.0.0 kennt die Teilnehmernummern noch nicht und startet
-#  mit dieser Datei nicht.
+#  nach v2.0.0). Ältere Versionen kennen den Abschnitt surveys noch nicht und
+#  starten mit dieser Datei nicht.
 #
 #  Öffne eine Kommandozeile im Projektordner (dem Ordner mit bot.py) und
 #  starte den Bot mit deiner Kopie als Argument:
@@ -87,13 +90,15 @@
 #     Uhrzeit eingeben, z. B. 14:05. Alle weiteren Nachrichten werden von
 #     dieser Uhrzeit aus berechnet.
 #
-#  Danach passiert automatisch (Beispiel mit Eingabe 14:05):
+#  Danach passiert automatisch (Beispiel mit Eingabe 14:05). Der Testlauf hat
+#  vier Umfragen: start, morning, daytime (zweimal derselbe Link) und end.
 #    sofort         Start-Link; die Frage nach der Aufwachzeit verschwindet
-#    14:08          1. Tages-Link
-#    14:10          2. Tages-Link, der 1. Tages-Link verschwindet
-#    14:12          3. Tages-Link, der 2. Tages-Link verschwindet
+#    14:08          morning-Link
+#    14:10          1. daytime-Link
+#    14:12          2. daytime-Link, der 1. daytime-Link verschwindet
 #    14:15          End-Link
-#    14:22          der 3. Tages-Link verschwindet (10 Minuten nach Versand)
+#    14:18          der morning-Link verschwindet (10 Minuten nach Versand)
+#    14:22          der 2. daytime-Link verschwindet (10 Minuten nach Versand)
 #    14:25          der Start-Link verschwindet (20 Minuten nach Versand)
 #    14:30          der End-Link verschwindet (15 Minuten nach Versand)
 #    15:15          Erinnerung "Hast du die End-Umfrage schon ausgefüllt?"
@@ -101,34 +106,36 @@
 #                   15 Minuten), "Ja" schließt ab.
 #
 #  Gelöscht wird bis zu 30 Sekunden nach der angegebenen Zeit. Ein Link per
-#  /survey verschwindet nach 10 Minuten oder beim nächsten Tages-Link, die
-#  Antwort "Du bist bereits angemeldet" nach einer Minute.
+#  /survey ist ein daytime-Link: Er verschwindet nach 10 Minuten oder beim
+#  nächsten daytime-Link. Die Antwort "Du bist bereits angemeldet"
+#  verschwindet nach einer Minute.
 #
-#  Der Start-Link und der 3. Tages-Link sind also noch zu sehen, wenn schon
-#  der nächste Link da ist. Darauf weist der Bot beim Start mit einer Warnung
-#  "Survey links overlap" hin. Soll immer nur der neueste Link zu sehen sein,
-#  setze unten deleteOldLinksBeforeNewLink: true. Dann verschwindet jeder Link
-#  direkt vor dem nächsten: der Start-Link um 14:08, der 3. Tages-Link um 14:15
-#  (der End-Link wie oben um 14:30).
+#  Der Start-Link, der morning-Link und der 2. daytime-Link sind also noch zu
+#  sehen, wenn schon der nächste Link da ist. Darauf weist der Bot beim Start
+#  mit einer Warnung "Survey links overlap" hin. Soll immer nur der neueste
+#  Link zu sehen sein, setze unten deleteOldLinksBeforeNewLink: true. Dann
+#  verschwindet jeder Link direkt vor dem nächsten: der Start-Link um 14:08,
+#  der morning-Link um 14:10, der 1. daytime-Link um 14:12, der 2. daytime-
+#  Link um 14:15 (der End-Link wie oben um 14:30).
 #
 #  Optional, Löschen nach einem Neustart testen: Beende den Bot nach dem
 #  End-Link (z. B. um 14:16) mit Strg + C und starte ihn nach 14:31
 #  wieder. Auf die Frage nach offenen Terminen mit y antworten (die
 #  Erinnerung steht noch aus). Direkt nach dem Start verschwinden der
-#  3. Tages-Link, der Start-Link und der End-Link, weil sie in der Pause
-#  fällig wurden.
+#  morning-Link, der 2. daytime-Link, der Start-Link und der End-Link, weil
+#  sie in der Pause fällig wurden.
 #
 #  Hinweis: Telegram erlaubt Bots das Löschen nur bis 48 Stunden nach dem
 #  Versand. Ältere Links bleiben stehen; der Bot meldet das im Log.
 #
 #  Jederzeit möglich:
-#    /survey       schickt sofort einen Tages-Link
+#    /survey       schickt sofort einen daytime-Link
 #    /unsubscribe  meldet ab, danach kommen keine Nachrichten mehr
 #    /help         zeigt die Befehle
 #
 #  Wichtig: Wer eine Uhrzeit eingibt, die schon mehr als ein paar Minuten
-#  vorbei ist, bekommt die Tages- und End-Links nicht, weil deren Termine dann
-#  in der Vergangenheit liegen. In dem Fall: /unsubscribe, dann erneut
+#  vorbei ist, bekommt die morning-, daytime- und End-Links nicht, weil deren
+#  Termine dann in der Vergangenheit liegen. In dem Fall: /unsubscribe, dann erneut
 #  /subscribe und die aktuelle Uhrzeit eingeben.
 #
 #  Alle Teilnehmenden und der Rechner mit dem Bot sollten in derselben
@@ -177,86 +184,91 @@
 
 api_token: "YOUR_TELEGRAM_BOT_TOKEN"
 
-surveyCommandEnabled: true          # /survey liefert jederzeit einen Tages-Link
 participantsEnterCondition: false   # Kondition wird vom Bot vergeben, nicht abgefragt
 uniqueConditions: false             # beliebig viele Personen pro Kondition
 
 subscription_start_date: "2026-11-22 00:00"
 subscription_deadline: "2027-05-31 23:59"
 
-# Feste Studientage werden nicht gebraucht, weil useDayCalculation aktiv ist.
-daily_dates: []
-daily_times: []
-end_dates: []
-end_times: []
-
 useTimeZoneCalculation: false
-
-# Tag 0 = Tag der Anmeldung: alle Umfragen kommen noch am selben Tag.
-useDayCalculation: true
-dayCalculationSettings:
-  daily_SurveyDays: [0]
-  end_SurveyDays: [0]
-
-# Uhrzeiten ab der eingegebenen Aufwachzeit (hier: aktuelle Uhrzeit).
-useTimeCalculation: true
-timeCalculationSettings:
-  daily_DelayMinutesAfterWakeup: 3     # 1. Tages-Link 3 Minuten nach der Eingabe
-  daily_SurveysPerDay: 3               # 3 Tages-Links ...
-  daily_DelayMinutesBetweenSurveys: 2  # ... im Abstand von 2 Minuten
-
-  end_DelayMinutesAfterWakeup: 10      # End-Link 10 Minuten nach der Eingabe
-  end_SurveysPerDay: 1
-  end_DelayMinutesBetweenSurveys: 1
-
-# Kurze Löschzeiten, damit jede Lösch-Einstellung im Testlauf sichtbar wird
-# (Zeitplan siehe Abschnitt 3 oben). Für die echte Studie längere Zeiten wählen.
-linkDeletionSettings:
-  deleteSubscriptionSetupMessages: true       # Frage nach der Aufwachzeit nach der Antwort löschen
-
-  start_DeleteLinkAtSubscriptionDeadline: false   # Anmeldeschluss liegt für einen Test zu weit weg
-  start_DeleteLinkTimer: true
-  start_DeleteDelayMinutes: 20                # Start-Link 20 Minuten nach Versand löschen
-
-  daily_DeleteLinkAtNewLink: true             # neuer Tages-Link löscht den vorherigen
-  daily_DeleteLinkTimer: true
-  daily_DeleteDelayMinutes: 10                # Tages-Link spätestens 10 Minuten nach Versand löschen
-
-  end_DeleteLinkAtNewLink: false
-  end_DeleteLinkTimer: true
-  end_DeleteDelayMinutes: 15                  # End-Link 15 Minuten nach Versand löschen
-
-  deleteOldLinksBeforeNewLink: false          # true: vor jedem neuen Link alle alten löschen
-
-# Keine zufällige Verschiebung, damit die Zeiten oben genau stimmen.
-randomTimeShiftSettings:
-  daily_RandomTimeShiftMinutes: 0
-  end_RandomTimeShiftMinutes: 0
-
-endSurveyReminderEnabled: true
-endSurveyReminderDelayHours: 1         # Erinnerung 1 Stunde nach dem End-Link
 
 # Jede Person bekommt eine zufällige, feste 5-stellige Nummer (z. B. 04711),
 # die in allen ihren Links an der Stelle von {participant} steht.
 useParticipantNumbers: true
 participantNumberDigits: 5
 
-urls:
-  start_url:
-    - "https://example.com/start?id={participant}"
+# Wann ein Link gelöscht wird, steht bei der jeweiligen Umfrage (linkDeletion).
+# Die Zeiten sind kurz, damit jede Lösch-Einstellung im Testlauf sichtbar wird
+# (Zeitplan siehe Abschnitt 3 oben). Für die echte Studie längere Zeiten wählen.
+linkDeletionSettings:
+  deleteSubscriptionSetupMessages: true       # Frage nach der Aufwachzeit nach der Antwort löschen
+  deleteOldLinksBeforeNewLink: false          # true: vor jedem neuen Link alle alten löschen
 
-  daily_url:
-    - "https://example.com/daily?id={participant}"
+# Alle Umfragen kommen am Tag der Anmeldung (surveyDays: [0]), ein paar Minuten
+# nach der eingegebenen Aufwachzeit (hier: aktuelle Uhrzeit). Ohne
+# randomTimeShiftMinutes, damit die Zeiten oben genau stimmen.
+surveys:
 
-  end_url:
-    - "https://example.com/end?id={participant}"
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "Danke, du bist angemeldet! Bitte fülle zuerst die Start-Umfrage aus. In den nächsten Minuten bekommst du weitere Umfrage-Links."
+      linkDeletion:
+        deleteAtSubscriptionDeadline: false   # Anmeldeschluss liegt für einen Test zu weit weg
+        deleteTimer: true
+        deleteDelayMinutes: 20                # Start-Link 20 Minuten nach Versand löschen
 
-  end_url_distribution: "NONE"
+  daily:
+    # eigene Umfrage mit eigenem Link
+    - name: "morning"
+      url: "https://example.com/morning?id={participant}"
+      message: "Guten Morgen! Zeit für die Morgen-Umfrage."
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]                       # Tag 0 = Tag der Anmeldung
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 3            # 3 Minuten nach der Eingabe
+      linkDeletion:
+        deleteTimer: true
+        deleteDelayMinutes: 10                # 10 Minuten nach Versand löschen
+
+    # zweimal am Tag derselbe Link
+    - name: "daytime"
+      url: "https://example.com/daytime?id={participant}"
+      message: "Zeit für eine kurze Tages-Umfrage!"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 5            # 1. Link 5 Minuten nach der Eingabe ...
+        surveysPerDay: 2                      # ... 2 Links ...
+        delayMinutesBetweenSurveys: 2         # ... im Abstand von 2 Minuten
+      linkDeletion:
+        deleteAtNewLink: true                 # der nächste daytime-Link löscht den vorherigen
+        deleteTimer: true
+        deleteDelayMinutes: 10                # spätestens 10 Minuten nach Versand löschen
+      surveyCommand: true                     # /survey liefert jederzeit einen daytime-Link
+
+  end:
+    - name: "end"
+      url: "https://example.com/end?id={participant}"
+      message: "Zeit für die End-Umfrage!"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 10           # End-Link 10 Minuten nach der Eingabe
+      linkDeletion:
+        deleteTimer: true
+        deleteDelayMinutes: 15                # End-Link 15 Minuten nach Versand löschen
+      reminder:
+        enabled: true
+        delayHours: 1                         # Erinnerung 1 Stunde nach dem End-Link
+        message: "Hast du die End-Umfrage schon ausgefüllt?"
 
 texts:
   welcome: "Willkommen beim Test des Umfrage-Bots! Sende /subscribe, um teilzunehmen."
 
-  subscribe: "Danke, du bist angemeldet! Bitte fülle zuerst die Start-Umfrage aus. In den nächsten Minuten bekommst du weitere Umfrage-Links."
   subscribe_early: "Die Anmeldung ist noch nicht geöffnet."
   subscribe_late: "Die Anmeldung ist bereits geschlossen."
   subscribe_already: "Du bist bereits angemeldet."
@@ -268,15 +280,11 @@ texts:
 
   unsubscribe: "Du bist abgemeldet und bekommst keine Umfragen mehr."
 
-  daily_reminder: "Zeit für eine kurze Tages-Umfrage!"
-  end_reminder: "Zeit für die End-Umfrage!"
-
   survey_reply: "Hier ist dein Link zur Tages-Umfrage."
   survey_not_subscribed: "Du bist noch nicht angemeldet. Bitte sende zuerst /subscribe."
 
-  endSurveyReminder: "Hast du die End-Umfrage schon ausgefüllt?"
-  endSurveyReminderYes: "Ja"
-  endSurveyReminderNo: "Nein"
+  reminderYes: "Ja"     # Knöpfe jeder Erinnerung
+  reminderNo: "Nein"
 
 help:
   helpEnabled: true

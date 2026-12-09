@@ -15,7 +15,7 @@ def test_dashboard_renders_persistent_counts_and_participant_details(tmp_path, m
     monkeypatch.setattr(db_module, "DB_FILE", tmp_path / "dashboard.db")
     db_handler = DbHandler()
     db_handler.insert_time_offset(123, 5400)
-    db_handler.insert_new_subscriber_entries(123, [datetime(2099, 1, 1, 9, 0)], SurveyType.DAILY, 2)
+    db_handler.insert_survey_dates(123, SurveyType.DAILY, "daily", [datetime(2099, 1, 1, 9, 0)], 2)
     db_handler.register_participant(123, 2, "07:15")
     db_handler.record_outbound_message(123, 10, "SUBSCRIBE")
     db_handler.record_outbound_message(123, 11, "DAILY")
@@ -128,7 +128,7 @@ def test_dashboard_shows_active_finished_and_unsubscribed(tmp_path, monkeypatch)
     monkeypatch.setattr(db_module, "DB_FILE", tmp_path / "dashboard.db")
     db_handler = DbHandler()
     for chat_id, date in ((1, datetime(2099, 1, 1, 9, 0)), (2, datetime(2020, 1, 1, 9, 0)), (3, datetime(2099, 1, 1, 9, 0))):
-        db_handler.insert_new_subscriber_entries(chat_id, [date], SurveyType.DAILY, 0)
+        db_handler.insert_survey_dates(chat_id, SurveyType.DAILY, "daily", [date], 0)
         db_handler.register_participant(chat_id, 0)
     db_handler.remove_subscriber(3)
 

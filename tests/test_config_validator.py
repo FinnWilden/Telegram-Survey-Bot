@@ -1,7 +1,42 @@
+from datetime import date, datetime, time
+
 import pytest
 
-from bot_utils.config import Config
+from conftest import survey_entry
+
+from bot_utils.bot_enums import SurveyType
+from bot_utils.config import Config, find_old_format_settings
 from bot_utils.config_validator import ConfigValidator, ConfigValidationException
+
+
+def surveys(start=None, daily=None, end=None):
+    return {
+        "start": start if start is not None else [survey_entry("start", "start")],
+        "daily": daily if daily is not None else [survey_entry("daily")],
+        "end": end if end is not None else [survey_entry("end", "end")],
+    }
+
+
+def config_with(config_dict, **survey_sections):
+    return Config(**config_dict(surveys=surveys(**survey_sections)))
+
+
+def parse_errors(config_dict, **survey_sections) -> list[str]:
+    with pytest.raises(ConfigValidationException) as exc_info:
+        config_with(config_dict, **survey_sections)
+    return exc_info.value.message_list
+
+
+def validation_errors(config) -> list[str]:
+    with pytest.raises(ConfigValidationException) as exc_info:
+        ConfigValidator.validate_config(config)
+    return exc_info.value.message_list
+
+
+# ---------------------------------------------------------------------------
+# General settings
+# ---------------------------------------------------------------------------
+
 
 def test_valid_config_has_no_errors(config_dict):
     config = Config(**config_dict())
@@ -17,208 +52,403 @@ def test_validate_config_raises_exception_for_invalid_config(config_dict):
         )
     )
 
-    with pytest.raises(ConfigValidationException) as exc_info:
-        ConfigValidator.validate_config(config)
-
-    assert "subscription start date is after subscription deadline" in exc_info.value.message_list
-
-
-def test_subscription_start_after_deadline_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            subscription_start_date="2026-05-21 08:00",
-            subscription_deadline="2026-05-20 20:00",
-        )
-    )
-
-    errors = ConfigValidator.validate_dates_and_times(config)
-
-    assert "subscription start date is after subscription deadline" in errors
-
-
-def test_daily_dates_and_daily_times_length_mismatch_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            daily_dates=["2026-05-16", "2026-05-17"],
-            daily_times=[["09:00"]],
-        )
-    )
-
-    errors = ConfigValidator.validate_dates_and_times(config)
-
-    assert "Not enough time lists in 'daily_times' to match number of dates in 'daily_dates'." in errors
-
-
-def test_end_dates_and_end_times_length_mismatch_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            end_dates=["2026-05-18", "2026-05-19"],
-            end_times=[["18:00"]],
-        )
-    )
-
-    errors = ConfigValidator.validate_dates_and_times(config)
-
-    assert "Not enough time lists in 'end_times' to match number of dates in 'end_dates'." in errors
+    assert "subscription start date is after subscription deadline" in validation_errors(config)
 
 
 def test_unique_conditions_and_participants_enter_condition_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            uniqueConditions=True,
-            participantsEnterCondition=True,
-        )
-    )
+    config = Config(**config_dict(uniqueConditions=True, participantsEnterCondition=True))
 
-    errors = ConfigValidator.validate_dates_and_times(config)
+    errors = ConfigValidator.validate_general_settings(config)
 
     assert "You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time." in errors
 
 
-def test_invalid_start_link_deletion_delay_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            linkDeletionSettings={
-                "deleteSubscriptionSetupMessages": False,
-                "start_DeleteLinkAtSubscriptionDeadline": False,
-                "start_DeleteLinkTimer": True,
-                "start_DeleteDelayMinutes": 0,
-                "daily_DeleteLinkAtNewLink": False,
-                "daily_DeleteLinkTimer": False,
-                "daily_DeleteDelayMinutes": 10,
-                "end_DeleteLinkAtNewLink": False,
-                "end_DeleteLinkTimer": False,
-                "end_DeleteDelayMinutes": 10,
-            },
-        )
+def test_link_deletion_settings_are_optional(config_dict):
+    data = config_dict()
+    del data["linkDeletionSettings"]
+
+    config = Config(**data)
+
+    assert config.linkDeletionSettings.deleteOldLinksBeforeNewLink is False
+    assert config.linkDeletionSettings.deleteSubscriptionSetupMessages is False
+
+
+# ---------------------------------------------------------------------------
+# Reading the surveys
+# ---------------------------------------------------------------------------
+
+
+def test_surveys_are_read_in_config_order(config_dict):
+    config = config_with(
+        config_dict,
+        daily=[survey_entry("morning"), survey_entry("evening")],
+        end=[survey_entry("final", "end"), survey_entry("followUp", "end")],
     )
 
-    errors = ConfigValidator.validate_link_deletion_settings(config)
+    assert [survey.name for survey in config.surveys.all()] == ["start", "morning", "evening", "final", "followUp"]
+    assert [survey.survey_type for survey in config.surveys.daily] == [SurveyType.DAILY, SurveyType.DAILY]
+    assert config.surveys.get("final").survey_type == SurveyType.END
+    assert config.surveys.get("missing") is None
 
-    assert "'linkDeletionSettings.start_DeleteDelayMinutes' must be greater than 0" in errors
+
+def test_single_url_is_one_url_for_all_conditions(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("daily", url="https://example.com/x")])
+
+    survey = config.surveys.get("daily")
+    assert survey.url == ["https://example.com/x"]
+    assert survey.url_for(0) == survey.url_for(1) == "https://example.com/x"
 
 
-def test_invalid_end_survey_reminder_delay_is_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            endSurveyReminderEnabled=True,
-            endSurveyReminderDelayHours=0,
-        )
+def test_url_list_gives_one_url_per_condition(config_dict):
+    config = Config(**config_dict())
+
+    survey = config.surveys.get("daily")
+    assert config.surveys.condition_count == 2
+    assert survey.url_for(0) == "https://example.com/daily-a"
+    assert survey.url_for(1) == "https://example.com/daily-b"
+
+
+def test_link_and_reminder_types_contain_the_survey_name(config_dict):
+    config = Config(**config_dict())
+
+    assert config.surveys.get("start").link_type == "START:start"
+    assert config.surveys.get("daily").link_type == "DAILY:daily"
+    assert config.surveys.get("end").link_type == "END:end"
+    assert config.surveys.get("end").reminder_type == "REMINDER:end"
+    assert config.surveys.get("daily").describe() == "daily survey 'daily'"
+
+
+def test_fixed_schedule_is_read(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("daily", schedule={
+        "useDayCalculation": False,
+        "dates": ["2026-05-17", date(2026, 5, 16)],
+        "useTimeCalculation": False,
+        "times": ["18:30", "9:05"],
+        "randomTimeShiftMinutes": 5,
+    })])
+
+    schedule = config.surveys.get("daily").schedule
+    assert schedule.dates == [datetime(2026, 5, 17), datetime(2026, 5, 16)]
+    assert schedule.times == [time(9, 5), time(18, 30)]
+    assert schedule.randomTimeShiftMinutes == 5
+
+
+def test_wakeup_schedule_is_read_with_defaults(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("daily", schedule={
+        "useDayCalculation": True,
+        "surveyDays": [1, 2],
+        "useTimeCalculation": True,
+        "delayMinutesAfterWakeup": 30,
+    })])
+
+    schedule = config.surveys.get("daily").schedule
+    assert schedule.surveyDays == [1, 2]
+    assert schedule.delayMinutesAfterWakeup == 30
+    assert schedule.surveysPerDay == 1
+    assert schedule.delayMinutesBetweenSurveys == 0
+    assert schedule.randomTimeShiftMinutes == 0
+    assert config.asks_wakeup_time is True
+
+
+def test_wakeup_time_is_only_asked_when_a_survey_uses_it(config_dict):
+    assert Config(**config_dict()).asks_wakeup_time is False
+
+
+def test_optional_settings_have_defaults(config_dict):
+    config = Config(**config_dict())
+
+    survey = config.surveys.get("end")
+    assert survey.linkDeletion.any is False
+    assert survey.reminder.enabled is False
+    assert survey.surveyCommand is False
+    assert config.surveys.has_reminders is False
+
+
+def test_survey_command_survey(config_dict):
+    config = Config(**config_dict())
+
+    assert config.surveys.survey_command.name == "daily"
+
+
+def test_missing_surveys_section_is_reported(config_dict):
+    with pytest.raises(ConfigValidationException) as exc_info:
+        Config(**config_dict(surveys=None))
+
+    assert "'surveys' must contain the sections" in exc_info.value.message_list[0]
+
+
+def test_unknown_section_is_reported(config_dict):
+    data = surveys()
+    data["weekly"] = []
+
+    with pytest.raises(ConfigValidationException) as exc_info:
+        Config(**config_dict(surveys=data))
+
+    assert exc_info.value.message_list == [
+        "'surveys' contains the unknown section 'weekly'. Allowed are 'start', 'daily' and 'end'."
+    ]
+
+
+def test_missing_required_settings_are_reported_per_survey(config_dict):
+    errors = parse_errors(config_dict, daily=[{"url": "https://example.com/x"}, {"name": "evening"}])
+
+    assert "Survey 1 in 'surveys.daily': 'name' is missing. Every survey needs a unique name, e.g. name: \"morning\"." in errors
+    assert any(error.startswith("Survey 1 in 'surveys.daily': 'message' is missing.") for error in errors)
+    assert any(error.startswith("Survey 'evening' in 'surveys.daily': 'url' is missing.") for error in errors)
+    assert any(error.startswith("Survey 'evening' in 'surveys.daily': 'schedule' is missing.") for error in errors)
+
+
+def test_unknown_survey_setting_is_reported(config_dict):
+    errors = parse_errors(config_dict, daily=[survey_entry("daily", urls="https://example.com/x")])
+
+    assert errors == [
+        "Survey 'daily' in 'surveys.daily': unknown setting 'urls'. Check the spelling (names are "
+        "case-sensitive) and the indentation."
+    ]
+
+
+@pytest.mark.parametrize("name", ["morning survey", "Frühstück", "x" * 41, 5])
+def test_invalid_survey_names_are_reported(config_dict, name):
+    entry = survey_entry("daily")
+    entry["name"] = name
+    errors = parse_errors(config_dict, daily=[entry])
+
+    assert len(errors) == 1
+    assert "'name' must be at most 40 characters long" in errors[0]
+
+
+def test_start_survey_must_not_have_a_schedule(config_dict):
+    errors = parse_errors(config_dict, start=[survey_entry("start", "daily")])
+
+    assert errors == [
+        "Survey 'start' in 'surveys.start': start surveys are sent right after subscribing and have no "
+        "'schedule'. Remove it, or move the survey to 'surveys.daily' or 'surveys.end'."
+    ]
+
+
+def test_schedule_settings_of_the_other_mode_are_reported(config_dict):
+    errors = parse_errors(config_dict, daily=[survey_entry("daily", schedule={
+        "useDayCalculation": True,
+        "surveyDays": [1],
+        "dates": ["2026-05-16"],
+        "useTimeCalculation": False,
+        "times": ["09:00"],
+        "surveysPerDay": 2,
+    })])
+
+    assert errors == [
+        "Survey 'daily' in 'surveys.daily': 'schedule.dates' is only used with 'useDayCalculation: false'. "
+        "Remove it or change that setting.",
+        "Survey 'daily' in 'surveys.daily': 'schedule.surveysPerDay' is only used with 'useTimeCalculation: true'. "
+        "Remove it or change that setting.",
+    ]
+
+
+def test_several_surveys_per_day_need_a_delay_between_them(config_dict):
+    errors = parse_errors(config_dict, daily=[survey_entry("daily", schedule={
+        "useDayCalculation": True,
+        "surveyDays": [1],
+        "useTimeCalculation": True,
+        "delayMinutesAfterWakeup": 30,
+        "surveysPerDay": 2,
+    })])
+
+    assert errors == [
+        "Survey 'daily' in 'surveys.daily': 'schedule.delayMinutesBetweenSurveys' is missing. "
+        "It is needed when 'surveysPerDay' is more than 1."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "expected"),
+    [
+        ({"useDayCalculation": True, "surveyDays": [], "useTimeCalculation": False, "times": ["09:00"]},
+         "'schedule.surveyDays' must be a list with at least one entry"),
+        ({"useDayCalculation": True, "surveyDays": [1, -1], "useTimeCalculation": False, "times": ["09:00"]},
+         "'schedule.surveyDays' must contain whole numbers of at least 0"),
+        ({"useDayCalculation": True, "surveyDays": [1, 1], "useTimeCalculation": False, "times": ["09:00"]},
+         "'schedule.surveyDays' contains 1 more than once."),
+        ({"useDayCalculation": False, "dates": ["25.03.2027"], "useTimeCalculation": False, "times": ["09:00"]},
+         "'schedule.dates' contains '25.03.2027', which is not a date"),
+        ({"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": False, "times": [1230]},
+         "'schedule.times' contains 1230, which is not a time in the format \"HH:MM\". Write every time in quotes"),
+        ({"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": False, "times": ["24:00"]},
+         "'schedule.times' contains '24:00'"),
+        ({"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": True,
+          "delayMinutesAfterWakeup": 0}, "'schedule.delayMinutesAfterWakeup' must be a whole number greater than 0."),
+        ({"useDayCalculation": "yes", "surveyDays": [1], "useTimeCalculation": False, "times": ["09:00"]},
+         "'schedule.useDayCalculation' must be true or false."),
+        ({"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": False, "times": ["09:00"],
+          "randomTimeShiftMinutes": -5}, "'schedule.randomTimeShiftMinutes' must be a whole number at least 0."),
+    ],
+)
+def test_invalid_schedule_values_are_reported(config_dict, schedule, expected):
+    errors = parse_errors(config_dict, daily=[survey_entry("daily", schedule=schedule)])
+
+    assert len(errors) == 1
+    assert expected in errors[0]
+
+
+def test_link_deletion_settings_depend_on_the_survey_type(config_dict):
+    errors = parse_errors(
+        config_dict,
+        start=[survey_entry("start", "start", linkDeletion={"deleteAtNewLink": True})],
+        daily=[survey_entry("daily", linkDeletion={"deleteAtSubscriptionDeadline": True})],
     )
 
-    errors = ConfigValidator.validate_link_deletion_settings(config)
+    assert errors == [
+        "Survey 'start' in 'surveys.start': 'linkDeletion.deleteAtNewLink' is only available for daily and end "
+        "surveys, because a start survey is sent only once.",
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteAtSubscriptionDeadline' is only available for "
+        "start surveys.",
+    ]
 
-    assert "'endSurveyReminderDelayHours' must be greater than 0" in errors
+
+def test_link_deletion_timer_needs_a_delay(config_dict):
+    errors = parse_errors(config_dict, daily=[survey_entry("daily", linkDeletion={"deleteTimer": True})])
+
+    assert errors == [
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteDelayMinutes' is missing. "
+        "It says how many minutes after sending the link is deleted."
+    ]
 
 
-def test_different_url_condition_counts_are_invalid(config_dict):
-    config = Config(
-        **config_dict(
-            urls={
-                "start_url": ["https://example.com/start-a", "https://example.com/start-b"],
-                "daily_url": ["https://example.com/daily-a"],
-                "end_url": [["https://example.com/end-a"]],
-                "end_url_distribution": "NONE",
-            },
-        )
+def test_link_deletion_delay_without_timer_is_ignored(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("daily", linkDeletion={
+        "deleteAtNewLink": True, "deleteTimer": False, "deleteDelayMinutes": 0,
+    })])
+
+    deletion = config.surveys.get("daily").linkDeletion
+    assert deletion.deleteAtNewLink is True
+    assert deletion.deleteTimer is False
+    assert deletion.any is True
+
+
+def test_enabled_reminder_needs_delay_and_message(config_dict):
+    errors = parse_errors(config_dict, end=[survey_entry("end", "end", reminder={"enabled": True, "delayHours": 0})])
+
+    assert errors == [
+        "Survey 'end' in 'surveys.end': 'reminder.delayHours' must be a whole number greater than 0. "
+        "It says how many hours after the link the reminder is sent.",
+        "Survey 'end' in 'surveys.end': 'reminder.message' is missing. It is the text sent to the participants.",
+    ]
+
+
+def test_disabled_reminder_needs_nothing_else(config_dict):
+    config = config_with(config_dict, end=[survey_entry("end", "end", reminder={"enabled": False})])
+
+    assert config.surveys.get("end").reminder.enabled is False
+
+
+def test_reminders_are_available_for_every_survey_type(config_dict):
+    reminder = {"enabled": True, "delayHours": 2, "message": "Done?"}
+    config = config_with(
+        config_dict,
+        start=[survey_entry("start", "start", reminder=reminder)],
+        daily=[survey_entry("daily", reminder=reminder)],
     )
 
-    errors = ConfigValidator.validate_urls(config)
+    assert config.surveys.get("start").reminder.delayHours == 2
+    assert config.surveys.get("daily").reminder.message == "Done?"
+    assert config.surveys.has_reminders is True
 
-    assert "Different count of conditions found in urls section." in errors
+
+def test_survey_command_is_only_for_daily_surveys(config_dict):
+    errors = parse_errors(config_dict, end=[survey_entry("end", "end", surveyCommand=True)])
+
+    assert errors == ["Survey 'end' in 'surveys.end': 'surveyCommand' is only available for daily surveys."]
 
 
-def test_end_url_distribution_none_requires_one_end_url_per_condition(config_dict):
-    config = Config(
-        **config_dict(
-            urls={
-                "start_url": ["https://example.com/start"],
-                "daily_url": ["https://example.com/daily"],
-                "end_url": [["https://example.com/end-1", "https://example.com/end-2"]],
-                "end_url_distribution": "NONE",
-            },
-        )
+# ---------------------------------------------------------------------------
+# Checks across surveys
+# ---------------------------------------------------------------------------
+
+
+def test_at_least_one_start_and_one_scheduled_survey_are_needed(config_dict):
+    config = config_with(config_dict, start=[], daily=[], end=[])
+
+    assert ConfigValidator.validate_surveys(config) == [
+        "'surveys.start' needs at least one survey. Its link is sent right after subscribing.",
+        "'surveys' needs at least one daily or end survey in 'surveys.daily' or 'surveys.end'.",
+    ]
+
+
+def test_daily_or_end_surveys_may_be_left_out(config_dict):
+    config = config_with(config_dict, daily=[])
+    data = config_dict(surveys={"start": [survey_entry("start", "start")], "end": [survey_entry("end", "end")]})
+
+    assert ConfigValidator.validate_surveys(config) == []
+    assert Config(**data).surveys.daily == []
+
+
+def test_survey_names_must_be_unique(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("morning")], end=[survey_entry("morning", "end")])
+
+    assert ConfigValidator.validate_surveys(config) == [
+        "The survey name 'morning' is used twice (in 'surveys.daily' and 'surveys.end'). "
+        "Every survey needs its own name."
+    ]
+
+
+def test_only_one_survey_may_answer_the_survey_command(config_dict):
+    config = config_with(
+        config_dict,
+        daily=[survey_entry("morning", surveyCommand=True), survey_entry("evening", surveyCommand=True)],
     )
 
-    errors = ConfigValidator.validate_urls(config)
+    assert ConfigValidator.validate_surveys(config) == [
+        "'surveyCommand: true' is set for several daily surveys (morning, evening). "
+        "/survey can only send the link of one survey."
+    ]
 
-    assert "In distributionmode NONE only one url per condition is allowed" in errors
 
-
-def test_end_url_distribution_time_without_time_calculation_validates_end_time_count(config_dict):
-    config = Config(
-        **config_dict(
-            end_times=[["18:00", "20:00"]],
-            urls={
-                "start_url": ["https://example.com/start"],
-                "daily_url": ["https://example.com/daily"],
-                "end_url": [["https://example.com/end-1"]],
-                "end_url_distribution": "TIME",
-            },
-        )
+def test_url_lists_must_have_the_same_length(config_dict):
+    config = config_with(
+        config_dict,
+        start=[survey_entry("start", "start", url=["https://example.com/s-a", "https://example.com/s-b"])],
+        daily=[survey_entry("daily", url=["https://example.com/d-a", "https://example.com/d-b", "https://example.com/d-c"])],
     )
 
-    errors = ConfigValidator.validate_urls(config)
+    assert ConfigValidator.validate_urls(config) == [
+        "The surveys have different numbers of urls ('start': 2, 'daily': 3). Give every survey either one url "
+        "for all conditions or one url per condition, the same number in every survey."
+    ]
 
-    assert any("while length of 'end_times' are 2" in error for error in errors)
 
-
-def test_end_url_distribution_day_validates_day_count(config_dict):
-    config = Config(
-        **config_dict(
-            end_dates=["2026-05-18", "2026-05-19"],
-            end_times=[["18:00"], ["18:00"]],
-            urls={
-                "start_url": ["https://example.com/start"],
-                "daily_url": ["https://example.com/daily"],
-                "end_url": [["https://example.com/end-1"]],
-                "end_url_distribution": "DAY",
-            },
-        )
+def test_single_urls_can_be_mixed_with_url_lists(config_dict):
+    config = config_with(
+        config_dict,
+        daily=[survey_entry("daily", url=["https://example.com/d-a", "https://example.com/d-b"])],
     )
 
-    errors = ConfigValidator.validate_urls(config)
+    assert ConfigValidator.validate_urls(config) == []
+    assert config.surveys.condition_count == 2
 
-    assert any("while number of days in 'end_dates' are 2" in error for error in errors)
+
+# ---------------------------------------------------------------------------
+# Old config format
+# ---------------------------------------------------------------------------
 
 
-def test_end_url_distribution_mixed_validates_total_url_count(config_dict):
-    config = Config(
-        **config_dict(
-            end_times=[["18:00", "20:00"], ["18:00"]],
-            end_dates=["2026-05-18", "2026-05-19"],
-            urls={
-                "start_url": ["https://example.com/start"],
-                "daily_url": ["https://example.com/daily"],
-                "end_url": [["https://example.com/end-1", "https://example.com/end-2"]],
-                "end_url_distribution": "MIXED",
-            },
-        )
+def test_old_format_settings_are_found(config_dict):
+    data = config_dict(
+        urls={"start_url": []},
+        useTimeCalculation=False,
+        linkDeletionSettings={"deleteSubscriptionSetupMessages": False, "daily_DeleteLinkTimer": True},
+        texts={"welcome": "Hi", "subscribe": "Thanks", "endSurveyReminderYes": "Yes"},
     )
 
-    errors = ConfigValidator.validate_urls(config)
+    assert find_old_format_settings(data) == [
+        "urls",
+        "useTimeCalculation",
+        "linkDeletionSettings.daily_DeleteLinkTimer",
+        "texts.subscribe",
+        "texts.endSurveyReminderYes",
+    ]
 
-    assert any("while number of urls should be 3" in error for error in errors)
 
-
-def test_end_url_distribution_random_requires_same_number_of_links_per_condition(config_dict):
-    config = Config(
-        **config_dict(
-            urls={
-                "start_url": ["https://example.com/start-a", "https://example.com/start-b"],
-                "daily_url": ["https://example.com/daily-a", "https://example.com/daily-b"],
-                "end_url": [
-                    ["https://example.com/end-a-1"],
-                    ["https://example.com/end-b-1", "https://example.com/end-b-2"],
-                ],
-                "end_url_distribution": "RANDOM",
-            },
-        )
-    )
-
-    errors = ConfigValidator.validate_urls(config)
-
-    assert "In distributionmode RANDOM every condition should have the same number of links" in errors
+def test_new_format_has_no_old_settings(config_dict):
+    assert find_old_format_settings(config_dict()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -226,17 +456,16 @@ def test_end_url_distribution_random_requires_same_number_of_links_per_condition
 # ---------------------------------------------------------------------------
 
 
-def placeholder_urls():
-    return {
-        "start_url": ["https://example.com/start?id={participant}"],
-        "daily_url": ["https://example.com/daily/{participant}"],
-        "end_url": ["https://example.com/end?id={participant}&x=1"],
-        "end_url_distribution": "NONE",
-    }
+def placeholder_surveys():
+    return surveys(
+        start=[survey_entry("start", "start", url="https://example.com/start?id={participant}")],
+        daily=[survey_entry("daily", url="https://example.com/daily/{participant}")],
+        end=[survey_entry("end", "end", url="https://example.com/end?id={participant}&x=1")],
+    )
 
 
 def participant_number_config(config_dict, **overrides):
-    values = {"useParticipantNumbers": True, "urls": placeholder_urls()}
+    values = {"useParticipantNumbers": True, "surveys": placeholder_surveys()}
     values.update(overrides)
     return Config(**config_dict(**values))
 
@@ -270,20 +499,19 @@ def test_invalid_digits_are_rejected(config_dict, digits):
 
 
 def test_every_url_must_contain_the_placeholder(config_dict):
-    urls = placeholder_urls()
-    urls["daily_url"] = ["https://example.com/daily?id="]
-    urls["end_url"] = [["https://example.com/end-day1?id={participant}", "https://example.com/end-day2"]]
-    urls["end_url_distribution"] = "RANDOM"
-    config = participant_number_config(config_dict, urls=urls)
+    data = placeholder_surveys()
+    data["daily"] = [survey_entry("daily", url="https://example.com/daily?id=")]
+    data["end"] = [survey_entry("end", "end", url=["https://example.com/end-a?id={participant}", "https://example.com/end-b"])]
+    config = participant_number_config(config_dict, surveys=data)
 
     assert ConfigValidator.validate_participant_numbers(config) == [
         "Url 'https://example.com/daily?id=' must contain '{participant}' because 'useParticipantNumbers' is true.",
-        "Url 'https://example.com/end-day2' must contain '{participant}' because 'useParticipantNumbers' is true.",
+        "Url 'https://example.com/end-b' must contain '{participant}' because 'useParticipantNumbers' is true.",
     ]
 
 
 def test_placeholder_without_participant_numbers_is_invalid(config_dict):
-    config = Config(**config_dict(urls=placeholder_urls()))
+    config = Config(**config_dict(surveys=placeholder_surveys()))
 
     assert ConfigValidator.validate_participant_numbers(config) == [
         "A url contains the placeholder '{participant}', but 'useParticipantNumbers' is false."
@@ -293,40 +521,4 @@ def test_placeholder_without_participant_numbers_is_invalid(config_dict):
 def test_participant_number_errors_are_reported_by_validate_config(config_dict):
     config = participant_number_config(config_dict, participantNumberDigits=0)
 
-    with pytest.raises(ConfigValidationException) as exc_info:
-        ConfigValidator.validate_config(config)
-
-    assert any("participantNumberDigits" in message for message in exc_info.value.message_list)
-
-
-# ---------------------------------------------------------------------------
-# end_url without brackets
-# ---------------------------------------------------------------------------
-
-
-def test_plain_end_urls_are_one_link_per_condition(config_dict):
-    urls = config_dict()["urls"]
-    urls["end_url"] = ["https://example.com/end-a", "https://example.com/end-b"]
-    config = Config(**config_dict(urls=urls))
-
-    assert config.urls.end_url == [["https://example.com/end-a"], ["https://example.com/end-b"]]
-    ConfigValidator.validate_config(config)
-
-
-def test_plain_and_list_end_urls_can_be_mixed(config_dict):
-    urls = config_dict()["urls"]
-    urls["end_url"] = ["https://example.com/end-a", ["https://example.com/end-b"]]
-    config = Config(**config_dict(urls=urls))
-
-    assert config.urls.end_url == [["https://example.com/end-a"], ["https://example.com/end-b"]]
-
-
-def test_plain_end_url_with_several_end_days_is_still_validated(config_dict):
-    urls = config_dict()["urls"]
-    urls["end_url"] = ["https://example.com/end-a", "https://example.com/end-b"]
-    urls["end_url_distribution"] = "DAY"
-    config = Config(**config_dict(urls=urls, end_dates=["2026-05-18", "2026-05-19"], end_times=[["18:00"], ["18:00"]]))
-
-    errors = ConfigValidator.validate_urls(config)
-
-    assert any("number of days in 'end_dates' are 2" in error for error in errors)
+    assert any("participantNumberDigits" in message for message in validation_errors(config))

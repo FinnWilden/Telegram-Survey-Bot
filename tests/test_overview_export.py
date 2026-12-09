@@ -36,7 +36,7 @@ def read_csv(path):
 def add_participant(db_handler, chat_id, survey_date, condition=0, wakeup=None, offset=None, digits=5):
     if offset is not None:
         db_handler.insert_time_offset(chat_id, offset)
-    db_handler.insert_new_subscriber_entries(chat_id, [survey_date], SurveyType.DAILY, condition)
+    db_handler.insert_survey_dates(chat_id, SurveyType.DAILY, "daily", [survey_date], condition)
     number = db_handler.assign_participant_number(chat_id, digits)
     db_handler.register_participant(chat_id, condition, wakeup)
     return number
@@ -85,9 +85,35 @@ def test_deliveries_csv_contains_every_message_oldest_first(tmp_path, db_handler
     rows = read_csv(tmp_path / DELIVERIES_FILE)
     assert list(rows[0].keys()) == DELIVERY_COLUMNS
     assert len(rows) == 155
-    assert [row["type"] for row in rows[:5]] == ["start link", "daily link", "end link", "end reminder", "bot message"]
+    # messages of older versions have no survey name
+    assert [row["type"] for row in rows[:5]] == ["start link", "daily link", "end link", "reminder", "bot message"]
+    assert [row["survey"] for row in rows[:5]] == ["", "", "", "", ""]
     assert rows[0]["participant_number"] == study_data[101]
     assert rows[0]["sent_at"] <= rows[-1]["sent_at"]
+
+
+def test_deliveries_and_overview_name_the_survey_of_each_link(tmp_path, db_handler):
+    add_participant(db_handler, 101, datetime.now() + timedelta(days=1))
+    for message_id, message_type in enumerate(
+        ["START:consent", "DAILY:morning", "DAILY:evening", "DAILY:morning", "REMINDER:morning", "END:final"], start=1
+    ):
+        db_handler.record_outbound_message(101, message_id, message_type)
+
+    OverviewExporter(db_handler, tmp_path).export()
+
+    rows = read_csv(tmp_path / DELIVERIES_FILE)
+    assert [(row["type"], row["survey"]) for row in rows] == [
+        ("start link", "consent"),
+        ("daily link", "morning"),
+        ("daily link", "evening"),
+        ("daily link", "morning"),
+        ("reminder", "morning"),
+        ("end link", "final"),
+    ]
+    text = (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
+    assert "Umfrage-Links:       5" in text
+    assert "      evening:         1" in text
+    assert "      morning:         2" in text
 
 
 def test_overview_text_matches_the_dashboard(tmp_path, db_handler, study_data):

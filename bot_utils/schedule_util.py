@@ -22,23 +22,28 @@ from __future__ import annotations
 import logging
 
 from datetime import datetime, time
-from random import choice, randrange
+from random import choice
 from collections.abc import Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 
-from bot_utils.bot_enums import SurveyType, EndUrlDistribution
-from bot_utils.bot_utils import TimeSettings
-from bot_utils.config import Config
-from bot_utils.db_handler import DbHandler
+from bot_utils.config import Config, Survey
+from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.time_util import TimeUtil
 from bot_utils.logging_strings import *
 
 
 class BotScheduleError(Exception):
     pass
+
+
+def survey_job_id(date: datetime, survey: Survey) -> str:
+    """
+    Id of the scheduler job that sends a survey at a date, e.g. "2027-03-02-08:30 morning".
+    """
+    return f"{date.strftime(SURVEY_DATE_FORMAT)} {survey.name}"
 
 
 class ScheduleUtil:
@@ -48,7 +53,7 @@ class ScheduleUtil:
     scheduler: BackgroundScheduler
     config: Config
     db_handler: DbHandler
-    logger: logging
+    logger: logging.Logger
 
     def __init__(self, scheduler: BackgroundScheduler, config: Config, db_handler: DbHandler) -> None:
         """
@@ -61,238 +66,127 @@ class ScheduleUtil:
         self.scheduler: BackgroundScheduler = scheduler
         self.config: Config = config
         self.db_handler: DbHandler = db_handler
-        self.logger: logging = logging.getLogger(__name__)
+        self.logger = logging.getLogger(__name__)
 
-    def schedule_end_survey_reminder(self,
-                                     exec_function: Callable,
-                                     subscriber_information: list[tuple[int, int, int]]) -> None:
+    def schedule_reminder(self,
+                          exec_function: Callable,
+                          survey: Survey,
+                          recipients: list[tuple[int, int]]) -> None:
         """
-        Schedules the end survey reminder.
+        Schedules the reminder of a survey whose link was just sent.
 
-        :param exec_function: The execution function to send the end survey reminder
-        :param subscriber_information: The subscriber information list
+        :param exec_function: The execution function to send the reminder
+        :param survey: The survey whose link was sent
+        :param recipients: list of (chat id, condition) of the participants who got the link
         :return: None
         """
-        run_date = TimeUtil.get_date_time_in(hours=self.config.endSurveyReminderDelayHours)
-        date_str = self.schedule_end_survey_reminder_at(
+        if not recipients:
+            return
+        run_date = TimeUtil.get_date_time_in(hours=survey.reminder.delayHours)
+        date_str = self.schedule_reminder_at(
             exec_function,
             run_date,
-            [chat_id for chat_id, _, _ in subscriber_information],
+            [chat_id for chat_id, _ in recipients],
+            survey,
         )
-        self.db_handler.insert_end_reminder_entries(subscriber_information, date_str)
+        self.db_handler.insert_reminder_entries(survey.name, recipients, date_str)
 
-    def schedule_end_survey_reminder_at(self,
-                                        exec_function: Callable,
-                                        run_date: datetime,
-                                        chat_ids: list[int]) -> str:
+    def schedule_reminder_at(self,
+                             exec_function: Callable,
+                             run_date: datetime,
+                             chat_ids: list[int],
+                             survey: Survey) -> str:
         """
-        Schedules an end survey reminder for the given participants at run_date.
+        Schedules a reminder of a survey for the given participants at run_date.
         Used for new reminders and to reschedule stored reminders after a restart.
 
-        :param exec_function: The execution function to send the end survey reminder
+        :param exec_function: The execution function to send the reminder
         :param run_date: When the reminder is sent
         :param chat_ids: The participants to remind
+        :param survey: The survey the reminder belongs to
         :return: The reminder date string, which identifies the reminder in the database
         """
-        date_str = run_date.strftime("%Y-%m-%d-%H:%M")
+        date_str = run_date.strftime(SURVEY_DATE_FORMAT)
         self.scheduler.add_job(exec_function,
                                trigger=DateTrigger(run_date=run_date),
-                               args=[chat_ids, date_str])
+                               args=[chat_ids, date_str, survey.name])
         return date_str
 
-    def add_jobs_from_list(self, datetime_list: list[datetime], exec_function: Callable, survey_type: SurveyType) \
-            -> None:
+    def add_jobs_from_list(self, datetime_list: list[datetime], exec_function: Callable, survey: Survey) -> None:
         """
         Add multiple jobs (one for every datetime in datetime_list) to the scheduler instance.
+        Participants with the same survey date share one job.
 
         :param datetime_list: The datetime list
         :param exec_function: The function to run on job execution
-        :param survey_type: The survey type
+        :param survey: The survey to send
         :return: None
         """
         for date in datetime_list:
-            job_id = date.strftime("%Y-%m-%d-%H:%M") + survey_type.name
-            if self.scheduler.get_job(job_id) is None:
-                self.add_job(date, exec_function, survey_type)
+            if self.scheduler.get_job(survey_job_id(date, survey)) is None:
+                self.add_job(date, exec_function, survey)
 
-    def add_job(self, date: datetime, exec_function: Callable, survey_type: SurveyType) -> None:
+    def add_job(self, date: datetime, exec_function: Callable, survey: Survey) -> None:
         """
-        Adds a single job with an execution function. Job will be executed at the date.
+        Adds a single job with an execution function. Job will be executed at the date,
+        shifted randomly by up to the survey's 'randomTimeShiftMinutes'.
 
         :param date: The execution date of the job
         :param exec_function: The function to run at job execution
-        :param survey_type: The survey type
+        :param survey: The survey to send
         :return: None
         """
-        if survey_type == SurveyType.DAILY:
-            jitter = self.config.randomTimeShiftSettings.daily_RandomTimeShiftMinutes * 60
-        else:
-            jitter = self.config.randomTimeShiftSettings.end_RandomTimeShiftMinutes * 60
-        job_id = date.strftime("%Y-%m-%d-%H:%M") + survey_type.name
+        jitter = survey.schedule.randomTimeShiftMinutes * 60 if survey.schedule else 0
+        job_id = survey_job_id(date, survey)
         self.logger.debug(SU_ADD_JOB.format(job_id))
-        date_str = date.strftime("%Y-%m-%d-%H:%M")
         trigger = CronTrigger(year=date.year,
                               month=date.month,
                               day=date.day,
                               hour=date.hour,
                               minute=date.minute,
                               jitter=jitter)
-        job = self.scheduler.add_job(exec_function,
-                                     trigger=trigger,
-                                     args=[survey_type, job_id, date_str],
-                                     id=job_id)
+        self.scheduler.add_job(exec_function,
+                               trigger=trigger,
+                               args=[survey.name, job_id, date.strftime(SURVEY_DATE_FORMAT)],
+                               id=job_id)
 
     def add_new_subscriber(self,
                            chat_id: int,
                            condition: int,
                            exec_function: Callable,
-                           wakeup_time: time = None) -> None:
+                           wakeup_time: time | None = None) -> None:
         """
-        Adds a new subscriber with his condition.
-
+        Plans all daily and end surveys of a new subscriber.
 
         :param chat_id: The chat id of the new subscriber
         :param condition: The condition of the new subscriber
-        :param exec_function: The execution funktion (send_broadcast_message)
-        :param wakeup_time: The wakeup time of the new subscriber
+        :param exec_function: The execution function (send_notification_broadcast)
+        :param wakeup_time: The wake-up time of the new subscriber
         :return: None
         """
         time_offset = self.db_handler.get_time_offset(chat_id)
-        daily_dates = self.__calculate_date_list(SurveyType.DAILY)
-        end_dates = self.__calculate_date_list(SurveyType.END)
-        daily_date_times = self.__calculate_date_time_list(daily_dates, wakeup_time, SurveyType.DAILY, time_offset)
-        end_date_times = self.__calculate_date_time_list(end_dates, wakeup_time, SurveyType.END, time_offset)
-        end_distribution_list = self.calculate_end_distribution(end_date_times)
 
         if self.config.uniqueConditions:
             condition = self.db_handler.get_used_condition(chat_id)
 
-        self.db_handler.insert_new_subscriber_entries(chat_id,
-                                                      daily_date_times,
-                                                      SurveyType.DAILY,
-                                                      condition)
-        self.db_handler.insert_new_subscriber_entries(chat_id,
-                                                      end_date_times,
-                                                      SurveyType.END,
-                                                      condition,
-                                                      end_distribution_list)
-        self.add_jobs_from_list(daily_date_times, exec_function, SurveyType.DAILY)
-        self.add_jobs_from_list(end_date_times, exec_function, SurveyType.END)
+        for survey in self.config.surveys.scheduled():
+            date_times = self.survey_date_times(survey, wakeup_time, time_offset)
+            self.db_handler.insert_survey_dates(chat_id, survey.survey_type, survey.name, date_times, condition)
+            self.add_jobs_from_list(date_times, exec_function, survey)
 
-    def __calculate_date_list(self, survey_type: SurveyType) -> list[datetime]:
+    @staticmethod
+    def survey_date_times(survey: Survey, wakeup_time: time | None, offset: int = 0) -> list[datetime]:
         """
-        Calculates a list of survey dates depending on the given config and survey_type.
+        The dates and times of a daily or end survey for a participant who subscribes now.
 
-        :param survey_type: The survey type
-        :return: list of dates (list[datetime])
+        :param survey: the survey
+        :param wakeup_time: the wake-up time of the participant
+        :param offset: the time zone offset of the participant
+        :return: list of datetimes
         """
-        if not self.config.useDayCalculation:
-            if survey_type == SurveyType.DAILY:
-                return self.config.daily_dates
-            if survey_type == SurveyType.END:
-                return self.config.end_dates
-        else:
-            if survey_type == SurveyType.DAILY:
-                return TimeUtil.generate_date_list(
-                    self.config.dayCalculationSettings.daily_SurveyDays
-                )
-            if survey_type == SurveyType.END:
-                return TimeUtil.generate_date_list(
-                    self.config.dayCalculationSettings.end_SurveyDays
-                )
-
-        raise ValueError(f"Unsupported survey type for date calculation: {survey_type}")
-
-    def __calculate_date_time_list(
-        self,
-        dates: list[datetime],
-        wakeup_time: time | None,
-        survey_type: SurveyType,
-        offset: int,
-    ) -> list[datetime]:
-        """
-        Calculates the survey times and add them to the dates list.
-
-        :param dates: the date list
-        :param wakeup_time: the wakeup time
-        :param survey_type: the survey type
-        :param offset: the time zone offset
-        :return: list of dates with time (list[datetime])
-        """
-        if not self.config.useTimeCalculation:
-            if survey_type == SurveyType.DAILY:
-                return TimeUtil.generate_date_time_list(dates, self.config.daily_times, offset)
-            if survey_type == SurveyType.END:
-                return TimeUtil.generate_date_time_list(dates, self.config.end_times, offset)
-
-        else:
-            if wakeup_time is None:
-                raise BotScheduleError("Wakeup time is required when useTimeCalculation is enabled.")
-
-            if survey_type == SurveyType.DAILY:
-                time_settings = TimeSettings(
-                    wakeup_time,
-                    self.config.timeCalculationSettings.daily_DelayMinutesAfterWakeup,
-                    self.config.timeCalculationSettings.daily_SurveysPerDay,
-                    self.config.timeCalculationSettings.daily_DelayMinutesBetweenSurveys,
-                )
-                return TimeUtil.generate_date_time_list(dates, time_settings, offset)
-
-            if survey_type == SurveyType.END:
-                time_settings = TimeSettings(
-                    wakeup_time,
-                    self.config.timeCalculationSettings.end_DelayMinutesAfterWakeup,
-                    self.config.timeCalculationSettings.end_SurveysPerDay,
-                    self.config.timeCalculationSettings.end_DelayMinutesBetweenSurveys,
-                )
-                return TimeUtil.generate_date_time_list(dates, time_settings, offset)
-
-        raise ValueError(f"Unsupported survey type for date-time calculation: {survey_type}")
-
-    def calculate_end_distribution(self, end_list: list[datetime]) -> list[int]:
-        """
-        Calculates the end distribution list, depending on the strategy in the config file.
-
-        :param end_list: list of end survey datetimes
-        :return: list with the end  (list[int])
-        """
-        if not end_list:
-            return []
-
-        end_distribution_list: list[int] = []
-        last_day = end_list[0].day
-        count = 0
-
-        if self.config.urls.end_url_distribution == EndUrlDistribution.NONE:
-            return [0] * len(end_list)
-
-        if self.config.urls.end_url_distribution == EndUrlDistribution.DAY:
-            for date in end_list:
-                if last_day != date.day:
-                    count += 1
-                    last_day = date.day
-                end_distribution_list.append(count)
-            return end_distribution_list
-
-        if self.config.urls.end_url_distribution == EndUrlDistribution.TIME:
-            for date in end_list:
-                if last_day != date.day:
-                    count = 0
-                    last_day = date.day
-                end_distribution_list.append(count)
-                count += 1
-            return end_distribution_list
-
-        if self.config.urls.end_url_distribution == EndUrlDistribution.MIXED:
-            return list(range(len(end_list)))
-
-        if self.config.urls.end_url_distribution == EndUrlDistribution.RANDOM:
-            url_count = len(self.config.urls.end_url[0])
-            return [randrange(url_count) for _ in end_list]
-
-        raise ValueError(
-            f"Unsupported end URL distribution: {self.config.urls.end_url_distribution}"
-        )
+        if survey.schedule.useTimeCalculation and wakeup_time is None:
+            raise BotScheduleError("Wakeup time is required when useTimeCalculation is enabled.")
+        return TimeUtil.survey_date_times(survey.schedule, wakeup_time, offset)
 
     def assign_condition(self, chat_id: int) -> bool:
         """
@@ -302,7 +196,7 @@ class ScheduleUtil:
         :return: None
         """
         used_conditions = set(self.db_handler.get_used_conditions())
-        all_conditions = range(len(self.config.urls.start_url))
+        all_conditions = range(self.config.surveys.condition_count)
         free_conditions = [condition for condition in all_conditions if condition not in used_conditions]
 
         if not free_conditions:
@@ -311,4 +205,3 @@ class ScheduleUtil:
         condition = choice(free_conditions)
         self.db_handler.set_condition(chat_id, condition)
         return True
-

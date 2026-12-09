@@ -38,6 +38,16 @@ from rich.table import Table
 from rich.text import Text
 
 from bot_utils.db_handler import DbHandler
+from bot_utils.message_types import (
+    DAILY,
+    END,
+    MESSAGE,
+    REMINDER,
+    START,
+    counts_by_kind,
+    split_message_type,
+    survey_link_count,
+)
 from bot_utils.overview_export import EXPORT_FOLDER
 
 
@@ -53,15 +63,22 @@ CONTROL_PANEL_LINES = 3
 # The participant's own answers (condition, wake-up time, offset) always stay visible.
 OPTIONAL_PARTICIPANT_COLUMNS = ("Letzte Anm.", "Letzter Versand", "Erste Anm.", "Nachr.")
 
-SURVEY_LINK_TYPES = ("SUBSCRIBE", "DAILY", "END")
-
-MESSAGE_TYPE_LABELS = {
-    "SUBSCRIBE": "Start-Link",
-    "DAILY": "Tages-Link",
-    "END": "End-Link",
-    "END_REMINDER": "End-Erinnerung",
-    "MESSAGE": "Bot-Nachricht",
+MESSAGE_KIND_LABELS = {
+    START: "Start-Link",
+    DAILY: "Tages-Link",
+    END: "End-Link",
+    REMINDER: "Erinnerung",
+    MESSAGE: "Bot-Nachricht",
 }
+
+
+def message_type_label(message_type: str) -> str:
+    """
+    E.g. "DAILY:morning" -> "Tages-Link (morning)".
+    """
+    kind, survey_name = split_message_type(message_type)
+    label = MESSAGE_KIND_LABELS.get(kind, kind)
+    return f"{label} ({survey_name})" if survey_name else label
 
 # Status of a participant -> (label, style) in the participant view
 PARTICIPANT_STATUS_LABELS = {
@@ -319,7 +336,8 @@ class ConsoleDashboard:
     def _render_summary(self) -> Panel:
         summary = self.db_handler.get_dashboard_summary()
         counts = summary["message_counts"]
-        survey_links = sum(counts.get(name, 0) for name in SURVEY_LINK_TYPES)
+        survey_links = survey_link_count(counts)
+        by_kind = counts_by_kind(counts)
 
         table = Table.grid(padding=(0, 3))
         table.add_column(style="bold")
@@ -352,19 +370,15 @@ class ConsoleDashboard:
         )
         table.add_row(
             "Start-Links",
-            str(counts.get("SUBSCRIBE", 0)),
+            str(by_kind.get(START, 0)),
             "Tages-Links",
-            str(counts.get("DAILY", 0)),
+            str(by_kind.get(DAILY, 0)),
         )
         table.add_row(
             "End-Links",
-            str(counts.get("END", 0)),
+            str(by_kind.get(END, 0)),
             "Andere Nachrichten",
-            str(sum(
-                count
-                for message_type, count in counts.items()
-                if message_type not in SURVEY_LINK_TYPES
-            )),
+            str(sum(counts.values()) - survey_links),
         )
         if self.participant_number_digits is not None:
             table.add_row(
@@ -446,7 +460,7 @@ class ConsoleDashboard:
             table.add_row(
                 self._format_timestamp(message["sent_at"]),
                 str(message["chat_id"]),
-                MESSAGE_TYPE_LABELS.get(message["message_type"], message["message_type"]),
+                message_type_label(message["message_type"]),
             )
 
         return table
