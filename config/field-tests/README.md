@@ -1,0 +1,66 @@
+# Field Tests
+
+Five example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
+
+- runs a short study of 15 to 25 minutes, with all surveys on the day of subscription;
+- explains every setting in comments, so you see how to use it in your own study;
+- has a checklist of what the testers do and what should happen;
+- ends with ideas to change the file yourself.
+
+| File | What it tests | Time | Testers |
+|------|---------------|------|---------|
+| [1-first-steps.yml](1-first-steps.yml) | Subscribing with a wake-up time, two start surveys, a daily survey three times, an end survey with a reminder, participant numbers, all commands, the operator console and export files, error messages of a broken config, restart | 15 min + 1 h | 1–5 |
+| [2-several-surveys-a-day.yml](2-several-surveys-a-day.yml) | Several surveys a day: the same link several times (variant A) and different links (variant B), two surveys at the same time, random send times, reminders for a start and a daily survey, two end surveys | 20 min + 1 h | 1–5 |
+| [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1–5 |
+| [4-conditions.yml](4-conditions.yml) | One link per condition, participants entering their condition, conditions given out once each (limited places) | 2 × 15 min | 2–3 |
+| [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
+
+Start with field test 1. The others can be run in any order.
+
+## What You Need
+
+- **A version of the bot that knows the `surveys` section:** the source code from the main branch, or a release newer than v2.0.0. Older versions do not start with these files.
+- **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
+- **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test.
+- **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.
+
+## How to Run a Field Test
+
+1. **Copy the file** to `config/local-<name>.yml`, e.g. `config/local-1-first-steps.yml`. Files named `config/local-*.yml` are ignored by Git, so your token never ends up on GitHub:
+
+   ```powershell
+   Copy-Item config\field-tests\1-first-steps.yml config\local-1-first-steps.yml
+   ```
+
+2. **Fill in the copy:**
+   - the token of your bot (`api_token`, required);
+   - your survey links (optional);
+   - in field test 5 only, the date and times of the test day (required).
+
+   Each file says what to fill in under "STEP 1".
+
+3. **Start the bot with the copy**, e.g. `python bot.py config\local-1-first-steps.yml`. Without the file name, the bot uses `config/config.yml`.
+4. **Empty the database:** press `u` in the running bot and confirm with `j`. Each field test then starts without the participants of an earlier test.
+5. **Follow the checklist** in the file ("STEP 3"). Tick off what worked and note what did not.
+6. **After the test**, press `u` and `j` again. The test data are saved under `db/` and `export/` with the label `abgeschlossen_<date>_<time>`, and the database is empty for the next test.
+
+Only one bot can run with the same token at a time. Run the field tests one after another, or create a test bot for each.
+
+## Good to Know
+
+- **Enter the current time as the wake-up time.** All surveys are sent a few minutes after the wake-up time the tester enters. Whoever enters a time that is already over misses the links whose times have passed. In that case: `/unsubscribe`, `/subscribe`, and enter the current time.
+- **Times are on the clock of the computer running the bot.** Testers should be in the same time zone, except in field test 5, which simulates another time zone.
+- **The bot does not start when the config has an error.** The error messages name the survey and the setting, e.g. `Survey 'evening' in 'surveys.daily': unknown setting 'mesage'.` Field test 1 shows a few on purpose.
+- **More details:** add `--debug` to the start command. The log then also shows every planned survey date.
+- **Telegram menu (optional):** with `/setcommands` at @BotFather, the commands `subscribe`, `survey`, `unsubscribe` and `help` appear as a menu in the chat.
+
+## From Field Test to Study
+
+Copy `config/config.yml` (or the field test closest to your study) to `config/local-<study>.yml` and adapt it:
+
+- the subscription period;
+- your survey links;
+- the real survey days, e.g. `surveyDays: [1, 2, 3, 4, 5, 6, 7]` instead of `[0]`;
+- the real delays, e.g. `delayMinutesAfterWakeup: 30` instead of `3`.
+
+The [Configure](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure) page of the wiki describes every setting.

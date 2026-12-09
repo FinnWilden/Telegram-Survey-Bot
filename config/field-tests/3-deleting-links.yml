@@ -1,0 +1,285 @@
+# =============================================================================
+#  FIELD TEST 3: DELETING LINKS AUTOMATICALLY
+#  Survey links disappear from the chat again: after a fixed time, when the
+#  next link of the same survey comes, before every new link, or at the end
+#  of the subscription period.
+# =============================================================================
+#
+#  WHY DELETE LINKS?
+#    Participants should only fill out a survey while it is current. A link that
+#    disappears after 15 minutes cannot be opened hours later by mistake.
+#
+#  WHAT YOU WILL SEE
+#    - the subscription question disappears right after subscribing
+#      ("deleteSubscriptionSetupMessages")
+#    - links that disappear a fixed time after they were sent ("deleteTimer")
+#    - a link that disappears when the next link of the SAME survey comes
+#      ("deleteAtNewLink"); links of other surveys stay
+#    - the warning "Survey links overlap" when the bot starts
+#    - in STEP 4: only ever the newest link in the chat
+#      ("deleteOldLinksBeforeNewLink"), deleting after a restart, and deleting
+#      the start link at the end of the subscription period
+#      ("deleteAtSubscriptionDeadline")
+#
+#  TIME NEEDED:  about 20 minutes (STEP 4: about 20 minutes per part)
+#  TESTERS:      1 to 5 people with Telegram on their phone
+#
+#  Lines starting with # are comments; the bot ignores them. They explain every
+#  setting, so you can see how to use it in your own study.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\3-deleting-links.yml config\local-3-deleting-links.yml
+#       macOS / Linux:         cp config/field-tests/3-deleting-links.yml config/local-3-deleting-links.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-3-deleting-links.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links under "surveys" with links of your survey
+#     tool. Keep {participant} in every link. example.com links are fine for
+#     this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  These files need a version of the bot that knows the "surveys" section:
+#  the source code from the main branch, or a release newer than v2.0.0.
+#  Older versions do not start with them.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-3-deleting-links.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-3-deleting-links.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-3-deleting-links.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-3-deleting-links.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot.
+#
+#  Start every field test with an empty database: once the bot runs, press u
+#  and then j (see STEP 5). If the bot asks at startup whether to reschedule
+#  survey dates of an earlier test, answer n to both questions first.
+#
+#  [ ] Right after the start, the log shows a WARNING that begins with
+#      "Survey links overlap". It lists the links that are still in the chat
+#      when the next link comes, e.g. the "start" link when the first "ema"
+#      link comes. This is intended here (see STEP 4a for the alternative).
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT THE TESTERS DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  Every tester:
+#  [ ]  1. Opens the chat with the bot and sends /subscribe.
+#  [ ]  2. Enters the CURRENT time as the wake-up time, e.g. 10:00.
+#          -> The question about the wake-up time and the answer "10:00"
+#             disappear right away (deleteSubscriptionSetupMessages: true).
+#
+#  Then, with 10:00 as the example ("+" = sent, "-" = disappears):
+#    10:00  + "start" link
+#    10:02  + "ema" link, 1st time
+#    10:04  + "diary" link
+#    10:05  + "ema" link, 2nd time
+#           - the 1st "ema" link (the next link of the same survey has come)
+#    10:06  - the "diary" link (2 minutes after it was sent)
+#    10:08  + "ema" link, 3rd time
+#           - the 2nd "ema" link
+#    10:12  + "final" link
+#    10:15  - the "start" link (15 minutes after it was sent)
+#    10:17  - the "final" link (5 minutes after it was sent)
+#    10:18  - the 3rd "ema" link (no further "ema" link comes, so its timer
+#             deletes it 10 minutes after it was sent)
+#
+#  Deleting can take up to 30 seconds longer than the time shown.
+#
+#  [ ]  3. The "diary" link at 10:04 does NOT delete the 1st "ema" link:
+#          deleteAtNewLink only reacts to links of the same survey.
+#  [ ]  4. At any time: /survey -> an "ema" link. It disappears when the next
+#          "ema" link comes, or after 10 minutes.
+#  [ ]  5. At the end, the chat contains no survey link any more.
+#
+#  Important: whoever enters a time that is more than a few minutes in the
+#  past misses the links whose times are already over. In that case:
+#  /unsubscribe, /subscribe, enter the current time.
+#
+#  On the computer running the bot: the log shows every deletion.
+#
+#  Telegram only lets bots delete messages within 48 hours after sending.
+#  In a real study, a deleteDelayMinutes of 2880 (48 hours) or more therefore
+#  has no effect; older links stay in the chat, and the bot notes this in the log.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  After each change: save, restart the bot, press u and j, and subscribe again.
+#
+#  a) Only ever the newest link: set deleteOldLinksBeforeNewLink below to true.
+#     [ ] The warning "Survey links overlap" no longer appears at startup.
+#     Every link now disappears right before the next link of ANY survey:
+#       10:02  "start" link disappears (the 1st "ema" link comes)
+#       10:04  1st "ema" link disappears (the "diary" link comes)
+#       10:05  "diary" link disappears (the 2nd "ema" link comes)
+#       10:08  2nd "ema" link disappears
+#       10:12  3rd "ema" link disappears (the "final" link comes)
+#       10:17  "final" link disappears (its timer)
+#     Set it back to false afterwards.
+#
+#  b) Deleting after a restart: stop the bot with Ctrl + C right after the
+#     "final" link (10:12 in the example) and start it again after 10:19.
+#     [ ] Right after the start, the "start", "final" and 3rd "ema" links
+#         disappear: the bot stores every planned deletion and catches up on
+#         the ones that were due during the break.
+#
+#  c) Delete the start link at the end of the subscription period:
+#     - set subscription_deadline to TODAY, about 15 minutes after the time
+#       you plan to restart the bot, e.g. "2026-12-09 10:20"
+#     - in the survey "start", set deleteAtSubscriptionDeadline to true
+#       and deleteTimer to false
+#     [ ] The "start" link stays until the deadline and then disappears.
+#     [ ] After the deadline, /subscribe -> "Sorry, the subscription period
+#         is over."
+#     Set subscription_deadline back afterwards. With
+#     deleteAtSubscriptionDeadline, Telegram's 48-hour limit applies too: start
+#     links sent more than 48 hours before the deadline stay in the chat (the
+#     bot warns about this at startup).
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with j. The bot saves the test data
+#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
+#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+participantsEnterCondition: false
+uniqueConditions: false
+useTimeZoneCalculation: false
+
+useParticipantNumbers: true         # a personal number in every link, see field test 1
+participantNumberDigits: 4
+
+# Settings for ALL links. When the link of a particular survey is deleted is
+# set in the "linkDeletion" of that survey below.
+linkDeletionSettings:
+  # true: the bot's questions during the subscription (wake-up time, condition,
+  # time zone) and the answers are deleted right after subscribing.
+  deleteSubscriptionSetupMessages: true
+
+  # true: right before every new survey link, ALL older survey links of the
+  # participant are deleted, so the chat only ever shows the newest link.
+  # This works in addition to the "linkDeletion" of the surveys. (STEP 4a)
+  deleteOldLinksBeforeNewLink: false
+
+# -----------------------------------------------------------------------------
+#  SURVEYS
+#  "linkDeletion" of a survey (left out: its links are never deleted):
+#    deleteTimer: true + deleteDelayMinutes   delete a fixed time after sending
+#    deleteAtNewLink: true                    delete when the next link of THIS
+#                                             survey comes (daily and end surveys)
+#    deleteAtSubscriptionDeadline: true       delete at subscription_deadline
+#                                             (start surveys)
+#  Several options can be combined; the link is deleted at the first of them.
+# -----------------------------------------------------------------------------
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "Thank you for subscribing! This link disappears after 15 minutes."
+      linkDeletion:
+        deleteAtSubscriptionDeadline: false   # STEP 4c
+        deleteTimer: true
+        deleteDelayMinutes: 15
+
+  daily:
+    # The same link three times; each link disappears when the next one comes.
+    - name: "ema"
+      url: "https://example.com/ema?id={participant}"
+      message: "How are you right now? (This link disappears when the next one comes.)"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]                 # on the day of subscription
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 2      # +2, +5 and +8 minutes after the wake-up time
+        surveysPerDay: 3
+        delayMinutesBetweenSurveys: 3
+      linkDeletion:
+        deleteAtNewLink: true           # the next "ema" link deletes the previous one
+        deleteTimer: true               # the last "ema" link has no successor, so
+        deleteDelayMinutes: 10          # the timer deletes it after 10 minutes
+      surveyCommand: true               # /survey sends an "ema" link
+
+    - name: "diary"
+      url: "https://example.com/diary?id={participant}"
+      message: "Quick diary entry! (This link disappears after 2 minutes.)"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 4
+      linkDeletion:
+        deleteTimer: true
+        deleteDelayMinutes: 2
+
+  end:
+    - name: "final"
+      url: "https://example.com/final?id={participant}"
+      message: "Here is the final survey. (This link disappears after 5 minutes.)"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 12
+      linkDeletion:
+        deleteTimer: true
+        deleteDelayMinutes: 5
+
+texts:
+  welcome: "Welcome to field test 3! Send /subscribe to take part."
+
+  subscribe_early: "Sorry, the study has not started yet."
+  subscribe_late: "Sorry, the subscription period is over."
+  subscribe_already: "You are already subscribed."
+  subscribe_max_participants: "Sorry, no places are left."
+
+  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  subscribe_condition: "Please enter your condition number"
+  subscribe_timezone: "Please enter your current date and time. Format"
+
+  unsubscribe: "You are unsubscribed and will not get any more surveys."
+
+  survey_reply: "Here is your survey link."
+  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
+
+  reminderYes: "Yes"
+  reminderNo: "No"
+
+help:
+  helpEnabled: true
+  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
+  surveyCommandHelp: "\n/survey - get the link of the short survey"
