@@ -18,59 +18,72 @@ You should have received a copy of the GNU General Public License
 along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 """
 import logging
+from collections import Counter
 from datetime import datetime
-from typing import List, Tuple, Callable
+from typing import Callable
 
-from bot_utils.bot_enums import SurveyType
-from bot_utils.bot_utils import destruct_tuple
+from bot_utils.config import Survey
 from bot_utils.db_handler import DbHandler
 from bot_utils.logging_strings import *
 from bot_utils.schedule_util import ScheduleUtil
 
+
 class EmergencyStart:
     """
-    Class for the Emergency-Start.
+    Class for the Emergency-Start: reschedules the planned survey dates and reminders that
+    are stored in the database when the bot starts again.
     """
     schedule_util: ScheduleUtil
     db_handler: DbHandler
-    logger: logging
+    logger: logging.Logger
 
     def __init__(self,
                  schedule_util: ScheduleUtil,
                  db_handler: DbHandler,
                  exec_function: Callable,
-                 reminder_function: Callable | None = None) -> None:
+                 reminder_function: Callable) -> None:
         """
         Constructor.\n
         After initializing all fields, this constructor will automatically run the check, if an emergency-start
         is possible.
 
-        :param scheduler: the schedule util instance
+        :param schedule_util: the schedule util instance
         :param db_handler: the database handler instance
         :param exec_function: the send notification broadcast function of the bot main file
-        :param reminder_function: the send end survey reminder function of the bot main file,
-            or None when end survey reminders are disabled (stored reminders are then not rescheduled)
+        :param reminder_function: the send survey reminder function of the bot main file
         """
         self.schedule_util = schedule_util
         self.db_handler = db_handler
         self.logger = logging.getLogger(__name__)
         self.progress(exec_function, reminder_function)
 
-    def progress(self, exec_function: Callable, reminder_function: Callable | None = None) -> None:
+    def _survey(self, name: str) -> Survey | None:
+        return self.schedule_util.config.surveys.get(name)
+
+    def progress(self, exec_function: Callable, reminder_function: Callable) -> None:
         """
         Handles the whole emergency-start progress.
 
         :param exec_function: the send notification broadcast function of the bot main file
-        :param reminder_function: the send end survey reminder function of the bot main file, or None
+        :param reminder_function: the send survey reminder function of the bot main file
         :return: None
         """
-        future_dates: List[Tuple[datetime, SurveyType]] = list(dict.fromkeys(self.get_future_survey_dates()))
-        future_reminders = self.get_future_end_reminders() if reminder_function is not None else {}
-        count = len(future_dates) + len(future_reminders)
+        future_dates = self.get_future_survey_dates()
+        future_reminders = self.get_future_reminders()
+        self.report_unknown_surveys(future_dates, future_reminders)
+
+        known_dates = [(date, survey) for date, name in future_dates if (survey := self._survey(name)) is not None]
+        known_reminders = [
+            (date, survey, chat_ids)
+            for (date, name), chat_ids in future_reminders.items()
+            if (survey := self._survey(name)) is not None and survey.reminder.enabled
+        ]
+
+        count = len(known_dates) + len(known_reminders)
         if count:
             if self.ask_for_emergency_start(count):
-                self.restore_scheduler_entries(future_dates, exec_function)
-                self.restore_end_reminders(future_reminders, reminder_function)
+                self.restore_scheduler_entries(known_dates, exec_function)
+                self.restore_reminders(known_reminders, reminder_function)
             else:
                 if self.ask_for_database_cleanup():
                     self.db_handler.delete_all_subscribers()
@@ -78,44 +91,58 @@ class EmergencyStart:
                 else:
                     self.logger.info(EMERGENCY_DATES_IGNORE.format(count))
 
-    def get_future_end_reminders(self) -> dict[datetime, list[int]]:
+    def report_unknown_surveys(self,
+                               future_dates: list[tuple[datetime, str]],
+                               future_reminders: dict[tuple[datetime, str], list[int]]) -> None:
         """
-        Queries the stored end survey reminders that are still ahead.
+        Warn about stored dates of surveys that are not in the config (any more): they are not sent.
+        """
+        unknown = Counter(name for _, name in future_dates if self._survey(name) is None)
+        unknown.update(name for _, name in future_reminders if self._survey(name) is None)
+        if unknown:
+            names = ", ".join(
+                f"'{name}' ({count})" if name else f"from an older version of the bot ({count})"
+                for name, count in sorted(unknown.items())
+            )
+            self.logger.warning(EMERGENCY_UNKNOWN_SURVEYS.format(sum(unknown.values()), names))
 
-        :return: reminder date -> chat ids to remind
+    def get_future_reminders(self) -> dict[tuple[datetime, str], list[int]]:
+        """
+        Queries the stored reminders that are still ahead.
+
+        :return: (reminder date, survey name) -> chat ids to remind
         """
         datetime_now = datetime.now()
         return {
-            reminder_date: chat_ids
-            for reminder_date, chat_ids in self.db_handler.query_end_reminders().items()
-            if datetime_now < reminder_date
+            key: chat_ids
+            for key, chat_ids in self.db_handler.query_reminders().items()
+            if datetime_now < key[0]
         }
 
-    def restore_end_reminders(self,
-                              future_reminders: dict[datetime, list[int]],
-                              reminder_function: Callable | None) -> None:
+    def restore_reminders(self,
+                          future_reminders: list[tuple[datetime, Survey, list[int]]],
+                          reminder_function: Callable) -> None:
         """
-        Reschedules stored end survey reminders as reminders (question with Yes/No buttons).
+        Reschedules stored reminders as reminders (question with Yes/No buttons).
 
-        :param future_reminders: reminder date -> chat ids to remind
-        :param reminder_function: the send end survey reminder function of the bot main file
+        :param future_reminders: (reminder date, survey, chat ids to remind)
+        :param reminder_function: the send survey reminder function of the bot main file
         :return: None
         """
-        if not future_reminders or reminder_function is None:
+        if not future_reminders:
             return
         self.logger.info(EMERGENCY_REMINDERS_RESCHEDULE.format(len(future_reminders)))
-        for reminder_date, chat_ids in future_reminders.items():
-            self.schedule_util.schedule_end_survey_reminder_at(reminder_function, reminder_date, chat_ids)
+        for reminder_date, survey, chat_ids in future_reminders:
+            self.schedule_util.schedule_reminder_at(reminder_function, reminder_date, chat_ids, survey)
 
-    def get_future_survey_dates(self) -> List[Tuple[datetime, SurveyType]]:
+    def get_future_survey_dates(self) -> list[tuple[datetime, str]]:
         """
-        Queries all survey dates in the database pick the future dates out to reschedule them.
+        Queries all survey dates in the database and picks the future dates out to reschedule them.
 
-        :return: list of future dates tuples (datetime, SurveyType)
+        :return: list of future dates (datetime, survey name)
         """
-        tuple_list: List[Tuple[datetime, SurveyType]] = self.db_handler.query_subscribers_emergency_start()
         datetime_now = datetime.now()
-        return list(filter(destruct_tuple(lambda dt, _: datetime_now < dt), tuple_list))
+        return [(date, name) for date, name in self.db_handler.query_survey_dates() if datetime_now < date]
 
     def ask_yes_no(self, message: str, default: bool) -> bool:
         """
@@ -140,7 +167,6 @@ class EmergencyStart:
 
             self.logger.warning("Please enter 'y' or 'n'.")
 
-
     def ask_for_emergency_start(self, count_future_dates: int) -> bool:
         """
         Ask whether future survey dates should be rescheduled.
@@ -150,7 +176,6 @@ class EmergencyStart:
             default=True,
         )
 
-
     def ask_for_database_cleanup(self) -> bool:
         """
         Ask whether all current database entries should be deleted.
@@ -159,16 +184,16 @@ class EmergencyStart:
         return self.ask_yes_no(EMERGENCY_DATES_WARN, default=False)
 
     def restore_scheduler_entries(self,
-                                  future_dates: List[Tuple[datetime, SurveyType]],
+                                  future_dates: list[tuple[datetime, Survey]],
                                   exec_function: Callable) -> None:
         """
-        Reschedules all entries of the given future dates list with the send_message_broadcast function
-        (given as exec_function parameter).
+        Reschedules all entries of the given future dates list with the send_notification_broadcast
+        function (given as exec_function parameter).
 
-        :param future_dates: the send notification broadcast function of the bot main file
+        :param future_dates: the future survey dates (datetime, survey)
         :param exec_function: the send notification broadcast function of the bot main file
         :return: None
         """
         self.logger.info(EMERGENCY_DATES_RESCHEDULE.format(len(future_dates)))
-        for date, survey_type in future_dates:
-            self.schedule_util.add_job(date, exec_function, survey_type)
+        for date, survey in future_dates:
+            self.schedule_util.add_job(date, exec_function, survey)

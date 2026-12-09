@@ -20,7 +20,6 @@ from telegram.ext import ConversationHandler
 
 import bot
 import bot_utils.db_handler as db_module
-from bot_utils.bot_enums import SurveyType
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.console_dashboard import ConsoleDashboard
 from bot_utils.db_handler import DbHandler
@@ -59,33 +58,43 @@ class FakeTelegramBot:
         self.sent.clear()
 
 
+def fixed_schedule(date, time_str):
+    return {"useDayCalculation": False, "dates": [date], "useTimeCalculation": False, "times": [time_str]}
+
+
 class Study:
     """
     A running bot instance with a fake Telegram connection.
+
+    The config has one start survey 'start', one daily survey 'daily' (tomorrow 09:00, also sent
+    by /survey) and one end survey 'end' (the day after tomorrow 18:00). survey_settings adds
+    settings to these surveys, e.g. {"end": {"reminder": {...}}}; a 'surveys' override replaces
+    them completely.
     """
 
-    def __init__(self, tmp_path, config_dict, monkeypatch, **overrides):
+    def __init__(self, tmp_path, config_dict, monkeypatch, survey_settings=None, **overrides):
         now = datetime.now()
         self.daily_date = (now + timedelta(days=1)).strftime("%Y-%m-%d")
         self.end_date = (now + timedelta(days=2)).strftime("%Y-%m-%d")
         self.daily_date_str = self.daily_date + "-09:00"
         self.end_date_str = self.end_date + "-18:00"
 
+        surveys = {
+            "start": [{"name": "start", "url": START_URL, "message": "Subscribe"}],
+            "daily": [{"name": "daily", "url": DAILY_URL, "message": "Daily reminder",
+                       "schedule": fixed_schedule(self.daily_date, "09:00"), "surveyCommand": True}],
+            "end": [{"name": "end", "url": END_URL, "message": "End reminder",
+                     "schedule": fixed_schedule(self.end_date, "18:00")}],
+        }
+        for section, settings in (survey_settings or {}).items():
+            surveys[section][0].update(settings)
+
         data = config_dict(
             subscription_start_date=(now - timedelta(days=1)).strftime("%Y-%m-%d %H:%M"),
             subscription_deadline=(now + timedelta(days=1)).strftime("%Y-%m-%d %H:%M"),
-            daily_dates=[self.daily_date],
-            daily_times=[["09:00"]],
-            end_dates=[self.end_date],
-            end_times=[["18:00"]],
             useParticipantNumbers=True,
             participantNumberDigits=3,
-            urls={
-                "start_url": [START_URL],
-                "daily_url": [DAILY_URL],
-                "end_url": [END_URL],  # plain url, no brackets
-                "end_url_distribution": "NONE",
-            },
+            surveys=surveys,
         )
         data.update(overrides)
 
@@ -124,11 +133,33 @@ class Study:
     def condition(self, chat_id):
         return self.db_handler.get_condition(chat_id)
 
+    async def send(self, survey_name, date_str):
+        """The scheduler job of a survey fires."""
+        await bot.send_notification_broadcast_async(survey_name, f"{date_str} {survey_name}", date_str)
+
     async def send_daily(self):
-        await bot.send_notification_broadcast_async(SurveyType.DAILY, "daily-job", self.daily_date_str)
+        await self.send("daily", self.daily_date_str)
 
     async def send_end(self):
-        await bot.send_notification_broadcast_async(SurveyType.END, "end-job", self.end_date_str)
+        await self.send("end", self.end_date_str)
+
+    def reminders(self):
+        """The planned reminders: {(date string, survey name): chat ids}."""
+        return {(date.strftime("%Y-%m-%d-%H:%M"), name): chat_ids
+                for (date, name), chat_ids in self.db_handler.query_reminders().items()}
+
+    async def answer_reminder(self, chat_id, date_str, survey_name, answer=bot.ER_NO, message_id=55):
+        """The participant presses a button of a reminder question."""
+        query = SimpleNamespace(
+            answer=AsyncMock(),
+            data="+".join((answer, date_str, survey_name)),
+            message=SimpleNamespace(message_id=message_id),
+        )
+        update = SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id), callback_query=query)
+        await bot.handle_reminder_callback(update, self.context())
+
+
+END_REMINDER = {"reminder": {"enabled": True, "delayHours": 1, "message": "End survey reminder"}}
 
 
 @pytest.fixture
@@ -220,19 +251,15 @@ async def test_number_stays_the_same_when_digits_are_changed_later(study, monkey
 
 
 @pytest.mark.asyncio
-async def test_end_reminder_no_button_sends_end_link_with_number(study):
+async def test_end_reminder_no_button_sends_end_link_with_number(tmp_path, config_dict, monkeypatch):
+    study = Study(tmp_path, config_dict, monkeypatch, survey_settings={"end": END_REMINDER})
     await study.subscribe(101)
     number = study.number(101)
+    await study.send_end()
+    [(reminder_date, survey_name)] = study.reminders()
     study.telegram.clear()
 
-    query = SimpleNamespace(
-        answer=AsyncMock(),
-        data=bot.ER_NO + "+" + study.end_date_str,
-        message=SimpleNamespace(message_id=55),
-    )
-    update = SimpleNamespace(effective_chat=SimpleNamespace(id=101), callback_query=query)
-
-    await bot.handle_end_survey_reminder_callback(update, study.context())
+    await study.answer_reminder(101, reminder_date, survey_name)
 
     assert study.telegram.urls_for(101) == [link(END_URL, number)]
 
@@ -284,12 +311,12 @@ async def test_broadcast_continues_when_one_participant_number_cannot_be_stored(
 @pytest.mark.asyncio
 async def test_several_conditions_keep_their_own_urls(tmp_path, config_dict, monkeypatch):
     urls = {
-        "start_url": ["https://a.example/start/{participant}", "https://b.example/start/{participant}"],
-        "daily_url": ["https://a.example/daily?id={participant}", "https://b.example/daily?id={participant}"],
-        "end_url": ["https://a.example/end/{participant}", "https://b.example/end/{participant}"],
-        "end_url_distribution": "NONE",
+        "start": ["https://a.example/start/{participant}", "https://b.example/start/{participant}"],
+        "daily": ["https://a.example/daily?id={participant}", "https://b.example/daily?id={participant}"],
+        "end": ["https://a.example/end/{participant}", "https://b.example/end/{participant}"],
     }
-    study = Study(tmp_path, config_dict, monkeypatch, urls=urls, uniqueConditions=True)
+    study = Study(tmp_path, config_dict, monkeypatch, uniqueConditions=True,
+                  survey_settings={section: {"url": section_urls} for section, section_urls in urls.items()})
 
     await study.subscribe(101)
     await study.subscribe(102)
@@ -300,55 +327,32 @@ async def test_several_conditions_keep_their_own_urls(tmp_path, config_dict, mon
         condition = study.condition(chat_id)
         number = study.number(chat_id)
         assert study.telegram.urls_for(chat_id) == [
-            link(urls["start_url"][condition], number),
-            link(urls["daily_url"][condition], number),
+            link(urls["start"][condition], number),
+            link(urls["daily"][condition], number),
         ]
 
 
 @pytest.mark.asyncio
-async def test_end_url_lists_still_work_for_end_url_distribution(tmp_path, config_dict, monkeypatch):
-    now = datetime.now()
-    end_day_1 = (now + timedelta(days=2)).strftime("%Y-%m-%d")
-    end_day_2 = (now + timedelta(days=3)).strftime("%Y-%m-%d")
-    study = Study(
-        tmp_path,
-        config_dict,
-        monkeypatch,
-        end_dates=[end_day_1, end_day_2],
-        end_times=[["18:00"], ["18:00"]],
-        urls={
-            "start_url": [START_URL],
-            "daily_url": [DAILY_URL],
-            "end_url": [["https://survey.example/end1/{participant}", "https://survey.example/end2/{participant}"]],
-            "end_url_distribution": "DAY",
-        },
-    )
+async def test_a_single_url_is_used_for_every_condition(tmp_path, config_dict, monkeypatch):
+    study = Study(tmp_path, config_dict, monkeypatch, uniqueConditions=True, survey_settings={
+        "start": {"url": ["https://a.example/start/{participant}", "https://b.example/start/{participant}"]},
+    })
 
     await study.subscribe(101)
-    await bot.send_notification_broadcast_async(SurveyType.END, "end-1", end_day_1 + "-18:00")
-    await bot.send_notification_broadcast_async(SurveyType.END, "end-2", end_day_2 + "-18:00")
+    await study.subscribe(102)
+    await study.send_daily()
 
-    number = study.number(101)
-    assert study.telegram.urls_for(101)[1:] == [
-        f"https://survey.example/end1/{number}",
-        f"https://survey.example/end2/{number}",
-    ]
+    for chat_id in (101, 102):
+        assert study.telegram.urls_for(chat_id)[-1] == link(DAILY_URL, study.number(chat_id))
 
 
 @pytest.mark.asyncio
 async def test_links_are_unchanged_when_feature_is_disabled(tmp_path, config_dict, monkeypatch):
-    study = Study(
-        tmp_path,
-        config_dict,
-        monkeypatch,
-        useParticipantNumbers=False,
-        urls={
-            "start_url": ["https://survey.example/start-1"],
-            "daily_url": ["https://survey.example/daily-1"],
-            "end_url": ["https://survey.example/end-1"],
-            "end_url_distribution": "NONE",
-        },
-    )
+    study = Study(tmp_path, config_dict, monkeypatch, useParticipantNumbers=False, survey_settings={
+        "start": {"url": "https://survey.example/start-1"},
+        "daily": {"url": "https://survey.example/daily-1"},
+        "end": {"url": "https://survey.example/end-1"},
+    })
 
     await study.subscribe(101)
     await study.send_daily()
@@ -418,7 +422,7 @@ async def test_participant_is_finished_after_the_last_survey_and_cannot_subscrib
 async def test_restart_keeps_a_pending_end_reminder_a_reminder(tmp_path, config_dict, monkeypatch):
     from bot_utils.emergency_start import EmergencyStart
 
-    study = Study(tmp_path, config_dict, monkeypatch, endSurveyReminderEnabled=True, endSurveyReminderDelayHours=1)
+    study = Study(tmp_path, config_dict, monkeypatch, survey_settings={"end": END_REMINDER})
     await study.subscribe(101)
     number = study.number(101)
     await study.send_end()  # end survey sent, reminder planned one hour later
@@ -429,25 +433,23 @@ async def test_restart_keeps_a_pending_end_reminder_a_reminder(tmp_path, config_
     monkeypatch.setattr(bot, "schedule_util", ScheduleUtil(restarted_scheduler, study.config_handler.config,
                                                            study.db_handler))
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    EmergencyStart(bot.schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_end_survey_reminder)
+    EmergencyStart(bot.schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_survey_reminder)
 
     calls = restarted_scheduler.add_job.call_args_list
-    [(chat_ids, reminder_date)] = [c.kwargs["args"] for c in calls if c.args[0] is bot.send_end_survey_reminder]
+    [(chat_ids, reminder_date, survey_name)] = [c.kwargs["args"] for c in calls if c.args[0] is bot.send_survey_reminder]
     survey_dates = [c.kwargs["args"][2] for c in calls if c.args[0] is bot.send_notification_broadcast]
     assert chat_ids == [101]
+    assert survey_name == "end"
     assert reminder_date not in survey_dates  # the reminder is not planned as an end survey
 
     # the rescheduled job fires: the participant gets the reminder question, not the end link
     study.telegram.clear()
-    await bot.send_end_survey_reminder_async(chat_ids, reminder_date)
+    await bot.send_survey_reminder_async(chat_ids, reminder_date, survey_name)
     [question] = study.telegram.sent
     assert question.text == "End survey reminder"
     assert question.url is None  # answer buttons, no survey link
 
     # pressing "No" sends the end survey link again, with the participant number
     study.telegram.clear()
-    query = SimpleNamespace(answer=AsyncMock(), data=bot.ER_NO + "+" + reminder_date,
-                            message=SimpleNamespace(message_id=55))
-    await bot.handle_end_survey_reminder_callback(
-        SimpleNamespace(effective_chat=SimpleNamespace(id=101), callback_query=query), study.context())
+    await study.answer_reminder(101, reminder_date, survey_name)
     assert study.telegram.urls_for(101) == [link(END_URL, number)]

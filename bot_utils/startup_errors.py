@@ -234,6 +234,29 @@ def config_incomplete(error: TypeError, config_file: Path) -> StartupError:
     )
 
 
+def old_config_format(config_file: Path, old_settings: list[str]) -> StartupError:
+    """
+    The config still uses the format from before the 'surveys' section existed.
+    """
+    return StartupError(
+        f"The config file {config_file} still uses the old format. These settings no longer exist: "
+        + ", ".join(old_settings) + ".",
+        causes=[
+            "The config file was written for an older version of the bot. Since this version, every start, "
+            "daily and end survey is defined in the section 'surveys', each with its own name, url, message, "
+            "schedule, link deletion and reminder.",
+            "'urls', 'daily_dates', 'daily_times', 'end_dates', 'end_times', 'useDayCalculation', "
+            "'useTimeCalculation' and their settings moved into the 'schedule' of each daily and end survey; "
+            "the link deletion settings per survey type moved into each survey's 'linkDeletion'; "
+            "'texts.subscribe', 'texts.daily_reminder' and 'texts.end_reminder' became each survey's "
+            "'message'; the end survey reminder became each survey's 'reminder'; 'surveyCommandEnabled' "
+            "became 'surveyCommand: true' at one daily survey.",
+        ],
+        fix="Rewrite the settings in the new 'surveys' section, as in the config/config.yml that comes with "
+            "the bot or in the wiki: " + WIKI_CONFIGURE,
+    )
+
+
 # -----------------------------------------------------------------------------
 # Log filter
 # -----------------------------------------------------------------------------

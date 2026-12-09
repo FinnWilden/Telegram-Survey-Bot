@@ -20,8 +20,12 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, time
+from typing import TYPE_CHECKING
 
 from bot_utils.bot_utils import TimeSettings
+
+if TYPE_CHECKING:
+    from bot_utils.config import SurveySchedule
 
 FIVE_MINUTES_SECONDS = 300
 
@@ -54,7 +58,7 @@ class TimeUtil:
         return datetime.combine(date.date(), clock_time)
     
     @staticmethod
-    def generate_date_list(day_list: list[int]) -> list[datetime]:
+    def generate_date_list(day_list: list[int], today: datetime | None = None) -> list[datetime]:
         """
         Generates a date list from a list of day offsets.
 
@@ -62,7 +66,7 @@ class TimeUtil:
         day_list = [0, 1, 2]
         means today, tomorrow, and the day after tomorrow.
         """
-        today = datetime.now()
+        today = today or datetime.now()
 
         return [
             today + timedelta(days=day_delta)
@@ -154,6 +158,42 @@ class TimeUtil:
             ]
 
         return date_times
+
+    @staticmethod
+    def survey_date_times(
+        schedule: SurveySchedule,
+        wakeup_time: time | None = None,
+        offset: int = 0,
+        today: datetime | None = None,
+    ) -> list[datetime]:
+        """
+        All dates and times at which a daily or end survey is sent to a participant who
+        subscribes today, in chronological order.
+
+        :param schedule: the survey's schedule
+        :param wakeup_time: the participant's wake-up time; required with useTimeCalculation
+        :param offset: the participant's time zone offset in seconds
+        :param today: the day of subscription (default: today)
+        :return: the list of datetimes
+        """
+        if schedule.useDayCalculation:
+            dates = TimeUtil.generate_date_list(schedule.surveyDays, today)
+        else:
+            dates = list(schedule.dates)
+
+        if schedule.useTimeCalculation:
+            if wakeup_time is None:
+                raise ValueError("A wake-up time is required when useTimeCalculation is enabled.")
+            times: list[list[time]] | TimeSettings = TimeSettings(
+                wakeup_time,
+                schedule.delayMinutesAfterWakeup,
+                schedule.surveysPerDay,
+                schedule.delayMinutesBetweenSurveys,
+            )
+        else:
+            times = [list(schedule.times) for _ in dates]
+
+        return sorted(TimeUtil.generate_date_time_list(dates, times, offset))
 
     @staticmethod
     def add_dates(

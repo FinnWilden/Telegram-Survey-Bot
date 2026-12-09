@@ -21,16 +21,33 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 # TABLE CREATION
 # ============================================================
 
+# One row per planned survey date (type DAILY or END) and per planned reminder (type REMINDER)
+# of a participant; 'survey' is the name of the survey in the config.
 CREATE_TABLE_SUBSCRIBER = """
 CREATE TABLE IF NOT EXISTS subscribers (
     chat_id INTEGER NOT NULL,
     date TEXT NOT NULL,
     type TEXT NOT NULL,
+    survey TEXT NOT NULL,
     condition INTEGER NOT NULL,
-    end_index INTEGER NOT NULL,
-    PRIMARY KEY (chat_id, date, type)
+    PRIMARY KEY (chat_id, date, type, survey)
 );
 """
+
+# Databases of versions before named surveys have no 'survey' column and a primary key without
+# it, so the table is rebuilt. Their entries get an empty survey name: they belong to no survey
+# of the config and are not sent any more (the bot names them at startup).
+SUBSCRIBERS_BEFORE_SURVEYS = "subscribers_before_surveys"
+MIGRATE_SUBSCRIBERS_TO_SURVEYS = [
+    f"ALTER TABLE subscribers RENAME TO {SUBSCRIBERS_BEFORE_SURVEYS}",
+    CREATE_TABLE_SUBSCRIBER,
+    f"""
+    INSERT OR IGNORE INTO subscribers (chat_id, date, type, survey, condition)
+    SELECT chat_id, date, CASE type WHEN 'END_REMINDER' THEN 'REMINDER' ELSE type END, '', condition
+    FROM {SUBSCRIBERS_BEFORE_SURVEYS}
+    """,
+    f"DROP TABLE {SUBSCRIBERS_BEFORE_SURVEYS}",
+]
 
 CREATE_TABLE_MESSAGES = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -119,43 +136,42 @@ WHERE condition IS NULL;
 # ============================================================
 
 INSERT_SUBSCRIBER = """
-INSERT INTO subscribers (chat_id, date, type, condition, end_index)
+INSERT OR IGNORE INTO subscribers (chat_id, date, type, survey, condition)
 VALUES (?, ?, ?, ?, ?)
 """
 
-SELECT_SUBSCRIBER_ALL = """
-SELECT chat_id, date, type, condition, end_index
-FROM subscribers
-"""
-
-SELECT_SUBSCRIBER_DATE_TYPE = """
-SELECT chat_id, condition, end_index
+SELECT_SUBSCRIBER_DATE_SURVEY = """
+SELECT chat_id, condition
 FROM subscribers
 WHERE date=?
 AND type=?
+AND survey=?
+ORDER BY chat_id
 """
 
-SELECT_SUBSCRIBER_ID_DATE = """
-SELECT condition, end_index
+SELECT_SUBSCRIBER_CONDITION_AT = """
+SELECT condition
 FROM subscribers
 WHERE chat_id=?
 AND date=?
+AND type=?
+AND survey=?
 """
 
 SELECT_SUBSCRIBER_EMERGENCY = """
-SELECT date, type
+SELECT DISTINCT date, type, survey
 FROM subscribers
 """
 
 SELECT_SUBSCRIBERS_BY_TYPE = """
-SELECT chat_id, date
+SELECT chat_id, date, survey
 FROM subscribers
 WHERE type=?
 ORDER BY date, chat_id
 """
 
 SELECT_SUBSCRIBER_CHAT_ID = """
-SELECT chat_id, date, type, condition, end_index
+SELECT chat_id, date, type, survey, condition
 FROM subscribers
 WHERE chat_id=?
 """
@@ -187,7 +203,7 @@ VALUES (?, ?, ?, ?, ?)
 
 # Columns added after the first release. sent_at: when the message was sent (Telegram only
 # lets bots delete messages for 48 hours); delete_at: when it is to be deleted (NULL = only
-# when the next link of the same type is sent). Both are NULL for entries from older versions.
+# when the next link of the same survey is sent). Both are NULL for entries from older versions.
 MESSAGE_MIGRATION_COLUMNS = {
     "sent_at": "ALTER TABLE messages ADD COLUMN sent_at TEXT",
     "delete_at": "ALTER TABLE messages ADD COLUMN delete_at TEXT",

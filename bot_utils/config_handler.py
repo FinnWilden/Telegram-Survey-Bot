@@ -8,9 +8,9 @@ from typing import Any
 
 import yaml
 
-from bot_utils.bot_enums import SurveyType
-from bot_utils.config import PARTICIPANT_PLACEHOLDER, Config
+from bot_utils.config import PARTICIPANT_PLACEHOLDER, Config, Survey, find_old_format_settings
 from bot_utils.config_validator import ConfigValidator
+from bot_utils.startup_errors import old_config_format
 
 
 CONFIG_DIR = Path("config")
@@ -40,6 +40,10 @@ class ConfigHandler:
         self.logger.info("Using config file: %s", self.config_file)
 
         data = self._load_config_file(self.config_file)
+
+        old_settings = find_old_format_settings(data)
+        if old_settings:
+            raise old_config_format(self.config_file, old_settings)
 
         self.config = Config(**data)
         ConfigValidator.validate_config(self.config)
@@ -91,32 +95,24 @@ class ConfigHandler:
         return data
 
     def get_condition_count(self) -> int:
-        return len(self.config.urls.start_url)
+        return self.config.surveys.condition_count
 
     def get_condition(self) -> int:
         return randrange(self.get_condition_count())
 
     def get_url(
         self,
-        survey_type: SurveyType,
+        survey: Survey,
         condition: int,
-        end_distribution: int = -1,
         participant_number: str | None = None,
     ) -> str:
         """
-        Return the survey link for a condition.
+        Return the link of a survey for a condition.
 
         With 'useParticipantNumbers' the participant's number replaces the
         placeholder in the configured url.
         """
-        if survey_type == SurveyType.SUBSCRIBE:
-            url = self.config.urls.start_url[condition]
-        elif survey_type == SurveyType.DAILY:
-            url = self.config.urls.daily_url[condition]
-        elif survey_type == SurveyType.END:
-            url = self.config.urls.end_url[condition][end_distribution]
-        else:
-            raise ValueError(f"Unknown survey type: {survey_type}")
+        url = survey.url_for(condition)
 
         if not self.config.useParticipantNumbers:
             return url
@@ -125,12 +121,3 @@ class ConfigHandler:
             raise ValueError("A participant number is required when 'useParticipantNumbers' is enabled")
 
         return url.replace(PARTICIPANT_PLACEHOLDER, participant_number)
-
-    def get_message(self, survey_type: SurveyType) -> str:
-        if survey_type == SurveyType.DAILY:
-            return self.config.texts.daily_reminder
-
-        if survey_type == SurveyType.END:
-            return self.config.texts.end_reminder
-
-        raise ValueError(f"No reminder message defined for survey type: {survey_type}")

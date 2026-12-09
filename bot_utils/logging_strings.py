@@ -34,26 +34,28 @@ SUBSCRIPTION_WAKEUP_TIME = "Got wakeup time for {}: {}"
 SUBSCRIPTION_GOT_CONDITION = "Got condition for {}: {}"
 SUBSCRIPTION_FINISHED = "Send subscribe survey to {}"
 UNSUBSCRIBE = "Got unsubscribe command from {}"
-SEND_SURVEY = "Send survey of type {} to {}"
+SEND_SURVEY = "Send {} to {}"
+SEND_REMINDER = "Send reminder of {} to {}"
+SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
 SU_ADD_JOB = "Add job with id: {}"
 DB_UPDATE_CONDITION = "Update condition for {}: {}"
 DB_INSERT_SUBSCRIBER_ENTRY = "Insert subscriber entries:"
-DB_INSERT_SUBSCRIBER_ENTRY_DATA = "chat_id: {}, date_str: {}, survey_type: {}, condition: {}, end_distribution: {}"
+DB_INSERT_SUBSCRIBER_ENTRY_DATA = "chat_id: {}, date: {}, survey: {}, condition: {}"
 DB_SURVEY_ARCHIVED = "Saved the database of the closed survey as {}"
 NEW_SURVEY_STARTED = (
     "New survey started: the previous survey was saved as {} (overview files: {}). "
     "Removed {} planned survey date(s) and reminder(s); participants can subscribe again."
 )
 LINKS_OVERLAP = (
-    "Survey links overlap: with the current 'linkDeletionSettings', some links are still shown when the "
-    "next link arrives ({}). If every link should disappear before the next one is sent, set "
+    "Survey links overlap: with the current 'linkDeletion' settings of the surveys, some links are still "
+    "shown when the next link arrives ({}). If every link should disappear before the next one is sent, set "
     "'linkDeletionSettings.deleteOldLinksBeforeNewLink: true'. If the overlap is intended, ignore this "
     "warning. (Calculated for a participant who subscribes at the wake-up time they enter; random time "
     "shifts are not included.)"
 )
-END_REMINDER_ANSWER_OUTDATED = (
-    "{} answered 'No' to the end survey reminder of {}, which no longer belongs to a running survey "
-    "(unsubscribed or a new survey was started). No end link is sent."
+REMINDER_ANSWER_OUTDATED = (
+    "{} answered 'No' to the reminder of {}, which no longer belongs to a running survey "
+    "(unsubscribed, a new survey was started or the survey is no longer in the config). No link is sent."
 )
 NEW_SURVEY_FAILED = "Could not start a new survey, the current survey continues unchanged: {}"
 BOT_RUNNING = "Bot is running. Press Ctrl+C to stop it."
@@ -69,7 +71,12 @@ EMERGENCY_DATES_WARN = (
     "If not, all previously subscribed users cannot subscribe to the bot again."
 )
 EMERGENCY_DATES_RESCHEDULE = "Reschedule {} survey dates:"
-EMERGENCY_REMINDERS_RESCHEDULE = "Reschedule {} end survey reminder dates"
+EMERGENCY_REMINDERS_RESCHEDULE = "Reschedule {} reminder dates"
+EMERGENCY_UNKNOWN_SURVEYS = (
+    "{} stored survey date(s) or reminder(s) belong to surveys that are not in the config, so they are not "
+    "sent: {}. This happens when a survey was renamed or removed, or when the database was used with an "
+    "older version of the bot."
+)
 EMERGENCY_NO_TERMINAL = "No terminal to answer in (e.g. bot running as a background service). Answering '{}' automatically."
 EMERGENCY_DATES_IGNORE = "Ignore {} survey dates"
 EMERGENCY_DATES_IGNORE_DELETE = "Ignore and delete {} survey dates"
@@ -78,7 +85,7 @@ LINKS_TOO_OLD_TO_DELETE = (
     "Telegram only allows bots to delete messages within 48 hours, so participants still see them."
 )
 LINK_DELETE_DELAY_TOO_LONG = (
-    "'linkDeletionSettings.{0}_DeleteDelayMinutes' is {1} minutes (48 hours) or more. Telegram only allows "
+    "'linkDeletion.deleteDelayMinutes' of the {0} is {1} minutes (48 hours) or more. Telegram only allows "
     "bots to delete messages within 48 hours, so these links will not be deleted."
 )
 LINK_DELETE_DEADLINE_FAR = (

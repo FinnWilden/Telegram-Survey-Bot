@@ -4,9 +4,11 @@ import yaml
 
 import pytest
 
-from bot_utils.bot_enums import SurveyType
+from conftest import survey_entry
+
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
+from bot_utils.startup_errors import StartupError
 
 @pytest.fixture
 def config_handler(tmp_path, config_dict):
@@ -52,38 +54,21 @@ def test_get_condition_returns_valid_condition_index(config_handler):
         assert condition in (0, 1)
 
 
-def test_get_url_for_subscribe(config_handler):
-    assert (
-        config_handler.get_url(SurveyType.SUBSCRIBE, condition=1)
-        == "https://example.com/start-b"
-    )
+def survey(handler, name):
+    return handler.config.surveys.get(name)
 
 
-def test_get_url_for_daily(config_handler):
-    assert (
-        config_handler.get_url(SurveyType.DAILY, condition=1)
-        == "https://example.com/daily-b"
-    )
+@pytest.mark.parametrize("name, url", [
+    ("start", "https://example.com/start-b"),
+    ("daily", "https://example.com/daily-b"),
+    ("end", "https://example.com/end-b"),
+])
+def test_get_url_of_each_survey_for_a_condition(config_handler, name, url):
+    assert config_handler.get_url(survey(config_handler, name), condition=1) == url
 
 
-def test_get_url_for_end(config_handler):
-    assert (
-        config_handler.get_url(SurveyType.END, condition=1, end_distribution=0)
-        == "https://example.com/end-b"
-    )
-
-
-def test_get_message_for_daily(config_handler):
-    assert config_handler.get_message(SurveyType.DAILY) == "Daily reminder"
-
-
-def test_get_message_for_end(config_handler):
-    assert config_handler.get_message(SurveyType.END) == "End reminder"
-
-
-def test_get_message_raises_for_subscribe(config_handler):
-    with pytest.raises(ValueError):
-        config_handler.get_message(SurveyType.SUBSCRIBE)
+def test_each_survey_keeps_its_message(config_handler):
+    assert [s.message for s in config_handler.config.surveys.all()] == ["Subscribe", "Daily reminder", "End reminder"]
 
 
 def test_loads_yaml_config_file(tmp_path, config_dict):
@@ -144,11 +129,10 @@ def test_prefers_yml_over_yaml_and_json(tmp_path, monkeypatch, config_dict):
 def make_participant_number_handler(tmp_path, config_dict, **overrides):
     data = config_dict(
         useParticipantNumbers=True,
-        urls={
-            "start_url": ["https://example.com/start?id={participant}&lang=de"],
-            "daily_url": ["https://example.com/daily/{participant}"],
-            "end_url": ["https://example.com/end/{participant}/done"],
-            "end_url_distribution": "NONE",
+        surveys={
+            "start": [survey_entry("start", "start", url="https://example.com/start?id={participant}&lang=de")],
+            "daily": [survey_entry("daily", url="https://example.com/daily/{participant}")],
+            "end": [survey_entry("end", "end", url="https://example.com/end/{participant}/done")],
         },
         **overrides,
     )
@@ -157,13 +141,14 @@ def make_participant_number_handler(tmp_path, config_dict, **overrides):
     return ConfigHandler(config_file=config_file)
 
 
-def test_participant_number_replaces_placeholder_in_every_link_type(tmp_path, config_dict):
+def test_participant_number_replaces_placeholder_in_every_survey(tmp_path, config_dict):
     handler = make_participant_number_handler(tmp_path, config_dict)
 
-    assert handler.get_url(SurveyType.SUBSCRIBE, 0, participant_number="04711") == \
+    assert handler.get_url(survey(handler, "start"), 0, participant_number="04711") == \
         "https://example.com/start?id=04711&lang=de"
-    assert handler.get_url(SurveyType.DAILY, 0, participant_number="04711") == "https://example.com/daily/04711"
-    assert handler.get_url(SurveyType.END, 0, 0, participant_number="04711") == \
+    assert handler.get_url(survey(handler, "daily"), 0, participant_number="04711") == \
+        "https://example.com/daily/04711"
+    assert handler.get_url(survey(handler, "end"), 0, participant_number="04711") == \
         "https://example.com/end/04711/done"
 
 
@@ -171,11 +156,12 @@ def test_participant_number_required_when_enabled(tmp_path, config_dict):
     handler = make_participant_number_handler(tmp_path, config_dict)
 
     with pytest.raises(ValueError):
-        handler.get_url(SurveyType.DAILY, 0)
+        handler.get_url(survey(handler, "daily"), 0)
 
 
 def test_links_unchanged_when_participant_numbers_disabled(config_handler):
-    assert config_handler.get_url(SurveyType.DAILY, 0, participant_number="04711") == "https://example.com/daily-a"
+    assert config_handler.get_url(survey(config_handler, "daily"), 0, participant_number="04711") == \
+        "https://example.com/daily-a"
 
 
 def test_url_without_placeholder_is_rejected_at_startup(tmp_path, config_dict):
@@ -189,29 +175,87 @@ def test_url_without_placeholder_is_rejected_at_startup(tmp_path, config_dict):
     assert "Url 'https://example.com/start-a' must contain '{participant}'" in exc_info.value.message_list[0]
 
 
-def test_handwritten_yaml_with_plain_end_url_loads(tmp_path, config_dict):
+def test_handwritten_yaml_surveys_load(tmp_path, config_dict):
     base = config_dict()
-    base.pop("urls")
+    base.pop("surveys")
     config_file = tmp_path / "config.yml"
     config_file.write_text(
         yaml.safe_dump(base)
         + "useParticipantNumbers: true\n"
         + "participantNumberDigits: 4\n"
-        + "urls:\n"
-        + "  start_url:\n"
-        + "    - \"https://example.com/start?id={participant}&src=bot\"\n"
-        + "  daily_url:\n"
-        + "    - \"https://example.com/daily/{participant}\"\n"
-        + "  end_url:\n"
-        + "    - \"https://example.com/end?id={participant}\"\n"
-        + "  end_url_distribution: \"NONE\"\n",
+        + "surveys:\n"
+        + "  start:\n"
+        + "    - name: consent\n"
+        + "      url: \"https://example.com/start?id={participant}&src=bot\"\n"
+        + "      message: \"Welcome!\"\n"
+        + "  daily:\n"
+        + "    - name: morning\n"
+        + "      url: \"https://example.com/daily/{participant}\"\n"
+        + "      message: \"Good morning\"\n"
+        + "      schedule:\n"
+        + "        useDayCalculation: true\n"
+        + "        surveyDays: [1, 2]\n"
+        + "        useTimeCalculation: false\n"
+        + "        times: [\"08:30\", \"12:00\"]\n"
+        + "  end:\n"
+        + "    - name: final\n"
+        + "      url: \"https://example.com/end?id={participant}\"\n"
+        + "      message: \"Thank you\"\n"
+        + "      schedule:\n"
+        + "        useDayCalculation: false\n"
+        + "        dates: [2026-05-18]\n"
+        + "        useTimeCalculation: false\n"
+        + "        times: [\"18:00\"]\n"
+        + "      reminder:\n"
+        + "        enabled: true\n"
+        + "        delayHours: 24\n"
+        + "        message: \"Done?\"\n",
         encoding="utf-8",
     )
 
     handler = ConfigHandler(config_file=config_file)
 
     assert handler.config.participantNumberDigits == 4
-    assert handler.get_url(SurveyType.END, 0, 0, participant_number="0042") == "https://example.com/end?id=0042"
+    assert [s.name for s in handler.config.surveys.all()] == ["consent", "morning", "final"]
+    assert handler.get_url(survey(handler, "final"), 0, participant_number="0042") == "https://example.com/end?id=0042"
+    assert survey(handler, "final").reminder.delayHours == 24
+    assert [t.strftime("%H:%M") for t in survey(handler, "morning").schedule.times] == ["08:30", "12:00"]
+
+
+@pytest.mark.parametrize("old_settings, expected", [
+    ({"urls": {"start_url": ["https://example.com/start"]}}, "urls"),
+    ({"daily_times": [["09:00"]], "endSurveyReminderEnabled": False}, "daily_times, endSurveyReminderEnabled"),
+    ({"linkDeletionSettings": {"deleteSubscriptionSetupMessages": False, "daily_DeleteLinkTimer": True}},
+     "linkDeletionSettings.daily_DeleteLinkTimer"),
+    ({"texts": {"subscribe": "Hi", "end_reminder": "Bye"}}, "texts.subscribe, texts.end_reminder"),
+])
+def test_config_in_the_old_format_is_rejected_with_a_clear_message(tmp_path, config_dict, old_settings, expected):
+    data = config_dict()
+    for key, value in old_settings.items():
+        if isinstance(value, dict) and isinstance(data.get(key), dict):
+            data[key] = dict(data[key], **value)
+        else:
+            data[key] = value
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(StartupError) as exc_info:
+        ConfigHandler(config_file=config_file)
+
+    message = exc_info.value.describe()
+    assert f"These settings no longer exist: {expected}." in message
+    assert "'surveys'" in message
+
+
+def test_old_config_without_surveys_names_the_old_settings_not_the_missing_section(tmp_path, config_dict):
+    data = config_dict()
+    data.pop("surveys")
+    data["urls"] = {"start_url": ["https://example.com/start"]}
+    config_file = tmp_path / "config.yml"
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(StartupError, match="old format"):
+        ConfigHandler(config_file=config_file)
 
 
 @pytest.mark.parametrize("config_name, uses_participant_numbers", [("config.yml", True), ("test.yml", True)])

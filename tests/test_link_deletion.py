@@ -7,8 +7,7 @@ and the clock are replaced.
 """
 import logging
 from datetime import datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from telegram.error import BadRequest, Forbidden, TimedOut
@@ -20,16 +19,9 @@ from test_participant_number_flow import Study
 
 
 LINK_DELETION = {
-    "deleteSubscriptionSetupMessages": False,
-    "start_DeleteLinkAtSubscriptionDeadline": False,
-    "start_DeleteLinkTimer": False,
-    "start_DeleteDelayMinutes": 240,
-    "daily_DeleteLinkAtNewLink": False,
-    "daily_DeleteLinkTimer": True,
-    "daily_DeleteDelayMinutes": 60,
-    "end_DeleteLinkAtNewLink": False,
-    "end_DeleteLinkTimer": True,
-    "end_DeleteDelayMinutes": 30,
+    "start": {},
+    "daily": {"deleteTimer": True, "deleteDelayMinutes": 60},
+    "end": {"deleteTimer": True, "deleteDelayMinutes": 30},
 }
 
 
@@ -53,9 +45,20 @@ class Clock:
         self.offset += timedelta(**kwargs)
 
 
-def make_study(tmp_path, config_dict, monkeypatch, **settings):
-    deletion = dict(LINK_DELETION, **settings)
-    return Study(tmp_path, config_dict, monkeypatch, linkDeletionSettings=deletion)
+def make_study(tmp_path, config_dict, monkeypatch, start=None, daily=None, end=None, survey_settings=None,
+               **overrides):
+    """
+    A study (see Study) whose daily links are deleted 60 minutes and end links 30 minutes after
+    sending. start, daily and end replace the 'linkDeletion' settings of that survey;
+    survey_settings adds other settings to the surveys.
+    """
+    given = {"start": start, "daily": daily, "end": end}
+    settings = {
+        section: dict((survey_settings or {}).get(section, {}),
+                      linkDeletion=given[section] if given[section] is not None else deletion)
+        for section, deletion in LINK_DELETION.items()
+    }
+    return Study(tmp_path, config_dict, monkeypatch, survey_settings=settings, **overrides)
 
 
 def deleted(study):
@@ -196,7 +199,7 @@ async def test_start_link_is_deleted_by_timer_or_at_the_deadline_whichever_comes
 ):
     study = make_study(
         tmp_path, config_dict, monkeypatch,
-        start_DeleteLinkTimer=True, start_DeleteDelayMinutes=240, start_DeleteLinkAtSubscriptionDeadline=True,
+        start={"deleteTimer": True, "deleteDelayMinutes": 240, "deleteAtSubscriptionDeadline": True},
     )
     # the deadline of the study fixture is one day ahead, so the 4-hour timer comes first
     await study.subscribe(101)
@@ -215,12 +218,11 @@ async def test_start_link_is_deleted_by_timer_or_at_the_deadline_whichever_comes
 async def test_start_link_and_questions_are_deleted_at_the_deadline_after_downtime(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch, start_DeleteLinkAtSubscriptionDeadline=True)
+    wakeup_schedule = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": True,
+                       "delayMinutesAfterWakeup": 1}
+    study = make_study(tmp_path, config_dict, monkeypatch, start={"deleteAtSubscriptionDeadline": True},
+                       survey_settings={"daily": {"schedule": wakeup_schedule}})
     context = study.context()
-    monkeypatch.setattr(study.config_handler.config, "useTimeCalculation", True)
-    monkeypatch.setattr(study.config_handler.config, "timeCalculationSettings", SimpleNamespace(
-        daily_DelayMinutesAfterWakeup=1, daily_SurveysPerDay=1, daily_DelayMinutesBetweenSurveys=1,
-        end_DelayMinutesAfterWakeup=1, end_SurveysPerDay=1, end_DelayMinutesBetweenSurveys=1))
     await bot.subscribe(study.update(101), context)  # asks for the wake-up time
     question = len(study.telegram.sent)
     await bot.subscribe_wakeup_time(study.update(101, "07:00"), context)
@@ -235,11 +237,8 @@ async def test_start_link_and_questions_are_deleted_at_the_deadline_after_downti
 
 
 @pytest.mark.asyncio
-async def test_new_link_only_deletes_previous_links_of_its_own_type(tmp_path, config_dict, monkeypatch, clock):
-    study = make_study(
-        tmp_path, config_dict, monkeypatch,
-        daily_DeleteLinkTimer=False, end_DeleteLinkTimer=False, end_DeleteLinkAtNewLink=True,
-    )
+async def test_new_link_only_deletes_previous_links_of_its_own_survey(tmp_path, config_dict, monkeypatch, clock):
+    study = make_study(tmp_path, config_dict, monkeypatch, daily={}, end={"deleteAtNewLink": True})
     await study.subscribe(101)
     await bot.send_survey(study.update(101, "/survey"), study.context())  # an earlier daily link
     await study.send_daily()
@@ -248,7 +247,11 @@ async def test_new_link_only_deletes_previous_links_of_its_own_type(tmp_path, co
 
     await study.send_end()
     first_end = sent_link_ids(study, 101)[-1]
-    await bot.send_notification_broadcast_async(SurveyType.END, "end-2", study.end_date_str)
+    await study.send("end", study.end_date + "-19:00")  # nobody is scheduled then
+    assert deleted(study) == []
+    study.db_handler.insert_survey_dates(101, SurveyType.END, "end", [datetime.strptime(
+        study.end_date + "-20:00", "%Y-%m-%d-%H:%M")], 0)
+    await study.send("end", study.end_date + "-20:00")
     assert deleted(study) == [(101, first_end)]
 
 
@@ -283,18 +286,18 @@ async def test_planned_deletion_still_happens_after_unsubscribing(tmp_path, conf
 
 
 @pytest.mark.asyncio
-async def test_end_reminder_answer_works_when_the_question_can_no_longer_be_deleted(
+async def test_reminder_answer_works_when_the_question_can_no_longer_be_deleted(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch)
+    reminder = {"reminder": {"enabled": True, "delayHours": 1, "message": "Done?"}}
+    study = make_study(tmp_path, config_dict, monkeypatch, survey_settings={"end": reminder})
     await study.subscribe(101)
+    await study.send_end()
+    [(reminder_date, survey_name)] = study.reminders()
     study.telegram.clear()
     study.telegram.delete_message.side_effect = BadRequest("Message can't be deleted for everyone")
 
-    query = SimpleNamespace(answer=AsyncMock(), data=bot.ER_NO + "+" + study.end_date_str,
-                            message=SimpleNamespace(message_id=77))
-    await bot.handle_end_survey_reminder_callback(
-        SimpleNamespace(effective_chat=SimpleNamespace(id=101), callback_query=query), study.context())
+    await study.answer_reminder(101, reminder_date, survey_name, message_id=77)
 
     assert len(study.telegram.urls_for(101)) == 1  # the end link was still sent
 
@@ -302,7 +305,7 @@ async def test_end_reminder_answer_works_when_the_question_can_no_longer_be_dele
 def test_startup_schedules_the_regular_check_and_plans_old_question_deletions(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch, start_DeleteLinkAtSubscriptionDeadline=True)
+    study = make_study(tmp_path, config_dict, monkeypatch, start={"deleteAtSubscriptionDeadline": True})
     study.db_handler.insert_message_id(5, 50, SurveyType.SUBSCRIBE)  # remembered by an older version
     scheduler = Mock()
     monkeypatch.setattr(bot, "scheduler", scheduler)
@@ -319,9 +322,9 @@ def test_startup_schedules_the_regular_check_and_plans_old_question_deletions(
 
 
 @pytest.mark.parametrize("settings, expected", [
-    ({"daily_DeleteDelayMinutes": 2880}, "daily_DeleteDelayMinutes' is 2880 minutes"),
-    ({"end_DeleteDelayMinutes": 5000}, "end_DeleteDelayMinutes' is 2880 minutes"),
-    ({"start_DeleteLinkTimer": True, "start_DeleteDelayMinutes": 3000}, "start_DeleteDelayMinutes"),
+    ({"daily": {"deleteTimer": True, "deleteDelayMinutes": 2880}}, "daily survey 'daily'"),
+    ({"end": {"deleteTimer": True, "deleteDelayMinutes": 5000}}, "end survey 'end'"),
+    ({"start": {"deleteTimer": True, "deleteDelayMinutes": 3000}}, "start survey 'start'"),
 ])
 def test_startup_warns_about_delays_beyond_telegrams_limit(
     tmp_path, config_dict, monkeypatch, caplog, settings, expected
@@ -336,7 +339,7 @@ def test_startup_warns_about_delays_beyond_telegrams_limit(
 
 
 def test_startup_warns_when_the_deadline_is_more_than_48_hours_away(tmp_path, config_dict, monkeypatch, caplog):
-    study = make_study(tmp_path, config_dict, monkeypatch, start_DeleteLinkAtSubscriptionDeadline=True)
+    study = make_study(tmp_path, config_dict, monkeypatch, start={"deleteAtSubscriptionDeadline": True})
     monkeypatch.setattr(study.config_handler.config, "subscription_deadline", datetime.now() + timedelta(days=5))
     monkeypatch.setattr(bot, "scheduler", Mock())
     caplog.set_level(logging.WARNING)

@@ -47,6 +47,18 @@ the executable. Relative paths passed as arguments are resolved from the
 current working directory. Start the bot from the extracted folder so its
 database and logs are also stored there.
 
+Updating from an older version
+------------------------------
+
+Since the 'surveys' section was introduced, config files of older versions
+(with 'urls', 'daily_times', 'endSurveyReminderEnabled' and so on) are no
+longer read. The bot then does not start and lists the old settings. Rewrite
+them in the 'surveys' section as shown in the new config/config.yml and in the
+wiki. The database is converted automatically, but survey dates and reminders
+planned by an older version belong to no survey of the new config and are not
+sent any more (the bot names them at startup). Update between studies, not
+while participants are still receiving surveys.
+
 The macOS build is not code-signed or notarized. macOS may warn or block it.
 Do not bypass security warnings unless you trust the source of the download.
 

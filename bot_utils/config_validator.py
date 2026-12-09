@@ -19,38 +19,24 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
-from bot_utils.bot_enums import EndUrlDistribution
-from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS, PARTICIPANT_PLACEHOLDER, Config
+from bot_utils.config import (
+    MAX_PARTICIPANT_NUMBER_DIGITS,
+    PARTICIPANT_PLACEHOLDER,
+    Config,
+    ConfigValidationException,
+)
 
-
-class ConfigValidationException(Exception):
-    """
-    Exception for config validation errors.
-    """
-    message_list: list[str]
-
-    def __init__(self, message_list: list[str]) -> None:
-        """
-        Constructor.
-
-        :param message_list: list with error messages
-        """
-        self.message_list = message_list
-        super().__init__("\n".join(message_list))
+__all__ = ["ConfigValidationException", "ConfigValidator"]
 
 
 class ConfigValidator:
     """
     Util class for config validation.
+
+    The settings of each single survey are checked while reading the 'surveys' section
+    (see bot_utils.config.parse_surveys); this class checks what depends on several
+    settings or several surveys.
     """
-
-    @staticmethod
-    def _all_inner_lengths_equal(values: list[list]) -> bool:
-        if not values:
-            return False
-
-        first_length = len(values[0])
-        return all(len(value) == first_length for value in values)
 
     @staticmethod
     def validate_config(config: Config) -> None:
@@ -62,17 +48,17 @@ class ConfigValidator:
         :return: None
         """
         error_list: list[str] = []
-        error_list.extend(ConfigValidator.validate_dates_and_times(config))
-        error_list.extend(ConfigValidator.validate_link_deletion_settings(config))
+        error_list.extend(ConfigValidator.validate_general_settings(config))
+        error_list.extend(ConfigValidator.validate_surveys(config))
         error_list.extend(ConfigValidator.validate_urls(config))
         error_list.extend(ConfigValidator.validate_participant_numbers(config))
         if error_list:
             raise ConfigValidationException(error_list)
 
     @staticmethod
-    def validate_dates_and_times(config: Config) -> list[str]:
+    def validate_general_settings(config: Config) -> list[str]:
         """
-        Validates all dates and times in the config.
+        Validates the subscription period and the condition settings.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
@@ -80,150 +66,65 @@ class ConfigValidator:
         error_list: list[str] = []
         if config.subscription_start_date > config.subscription_deadline:
             error_list.append("subscription start date is after subscription deadline")
-        if not config.useDayCalculation and not config.useTimeCalculation:
-            if len(config.daily_dates) < len(config.daily_times):
-                error_list.append("Not enough dates in 'daily_dates' to match number of time lists in 'daily_times'.")
-            if len(config.end_dates) < len(config.end_times):
-                error_list.append("Not enough dates in 'end_dates' to match number of time lists in 'end_times'.")
-            if len(config.daily_times) < len(config.daily_dates):
-                error_list.append("Not enough time lists in 'daily_times' to match number of dates in 'daily_dates'.")
-            if len(config.end_times) < len(config.end_dates):
-                error_list.append("Not enough time lists in 'end_times' to match number of dates in 'end_dates'.")
-        if config.useDayCalculation and not config.useTimeCalculation:
-            if len(config.dayCalculationSettings.daily_SurveyDays) < len(config.daily_times):
-                error_list.append("Not enough dates in 'dayCalculationSettings.daily_SurveyDays' to match number of "
-                                  "time lists in 'daily_times'.")
-            if len(config.daily_times) < len(config.dayCalculationSettings.daily_SurveyDays):
-                error_list.append("Not enough time lists in 'daily_times' to match number of "
-                                  "dates in 'dayCalculationSettings.daily_SurveyDays'.")
-            if len(config.dayCalculationSettings.end_SurveyDays) < len(config.end_times):
-                error_list.append("Not enough dates in 'dayCalculationSettings.end_SurveyDays' to match number of "
-                                  "time lists in 'end_times'.")
-            if len(config.end_times) < len(config.dayCalculationSettings.end_SurveyDays):
-                error_list.append("Not enough time lists in 'end_times' to match number of "
-                                  "dates in 'dayCalculationSettings.end_SurveyDays'.")
-        if config.useTimeCalculation:
-            if config.timeCalculationSettings.daily_DelayMinutesAfterWakeup <= 0:
-                error_list.append("'timeCalculationSettings.daily_DelayMinutesAfterWakeup' must be greater than 0")
-            if config.timeCalculationSettings.daily_SurveysPerDay <= 0:
-                error_list.append("'timeCalculationSettings.daily_SurveysPerDay' must be greater than 0")
-            if not config.timeCalculationSettings.daily_SurveysPerDay == 1 and \
-                    config.timeCalculationSettings.daily_DelayMinutesBetweenSurveys <= 0:
-                error_list.append("'timeCalculationSettings.daily_DelayMinutesBetweenSurveys' must be greater than 0")
-            if config.timeCalculationSettings.end_DelayMinutesAfterWakeup <= 0:
-                error_list.append("'timeCalculationSettings.end_DelayMinutesAfterWakeup' must be greater than 0")
-            if config.timeCalculationSettings.end_SurveysPerDay < 0:
-                error_list.append("'timeCalculationSettings.end_SurveysPerDay' must be greater or equal than 0")
-            if not (0 <= config.timeCalculationSettings.end_SurveysPerDay <= 1) and \
-                    config.timeCalculationSettings.end_DelayMinutesBetweenSurveys <= 0:
-                error_list.append("'timeCalculationSettings.end_DelayMinutesBetweenSurveys' must be greater than 0")
         if config.uniqueConditions and config.participantsEnterCondition:
             error_list.append("You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time.")
         return error_list
 
     @staticmethod
-    def validate_link_deletion_settings(config: Config) -> list[str]:
+    def validate_surveys(config: Config) -> list[str]:
         """
-        Validates the link deletion settings.
+        Validates what concerns several surveys: names, required surveys and /survey.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
         error_list: list[str] = []
-        if config.linkDeletionSettings.start_DeleteLinkTimer and \
-                config.linkDeletionSettings.start_DeleteDelayMinutes <= 0:
-            error_list.append("'linkDeletionSettings.start_DeleteDelayMinutes' must be greater than 0")
-        if config.linkDeletionSettings.daily_DeleteLinkTimer and \
-                config.linkDeletionSettings.daily_DeleteDelayMinutes <= 0:
-            error_list.append("'linkDeletionSettings.daily_DeleteDelayMinutes' must be greater than 0")
-        if config.linkDeletionSettings.end_DeleteLinkTimer and \
-                config.linkDeletionSettings.end_DeleteDelayMinutes <= 0:
-            error_list.append("'linkDeletionSettings.end_DeleteDelayMinutes' must be greater than 0")
-        if config.endSurveyReminderEnabled and config.endSurveyReminderDelayHours <= 0:
-            error_list.append("'endSurveyReminderDelayHours' must be greater than 0")
+        surveys = config.surveys
+
+        if not surveys.start:
+            error_list.append("'surveys.start' needs at least one survey. Its link is sent right after subscribing.")
+        if not surveys.scheduled():
+            error_list.append("'surveys' needs at least one daily or end survey in 'surveys.daily' or 'surveys.end'.")
+
+        seen: dict[str, str] = {}
+        for survey in surveys.all():
+            if survey.name in seen:
+                error_list.append(
+                    f"The survey name '{survey.name}' is used twice (in '{seen[survey.name]}' and '{survey.section}'). "
+                    "Every survey needs its own name."
+                )
+            seen.setdefault(survey.name, survey.section)
+
+        command_surveys = [survey.name for survey in surveys.daily if survey.surveyCommand]
+        if len(command_surveys) > 1:
+            error_list.append(
+                "'surveyCommand: true' is set for several daily surveys (" + ", ".join(command_surveys)
+                + "). /survey can only send the link of one survey."
+            )
         return error_list
 
     @staticmethod
     def validate_urls(config: Config) -> list[str]:
         """
-        Validates the urls.
+        Validates that all surveys have the same number of conditions.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
-        error_list: list[str] = []
-        len_start = len(config.urls.start_url)
-        len_daily = len(config.urls.daily_url)
-        len_end = len(config.urls.end_url)
-        if not (len_start == len_daily == len_end):
-            error_list.append("Different count of conditions found in urls section.")
-        if config.urls.end_url_distribution == EndUrlDistribution.TIME:
-            if config.useTimeCalculation:
-                time_count = config.timeCalculationSettings.end_SurveysPerDay
-                for i, condition_links in enumerate(config.urls.end_url, start=1):
-                    if len(condition_links) != time_count:
-                        msg = "Different count of links found at position " + str(i) \
-                              + " in 'end_url', while 'end_SurveysPerDay' are " + str(time_count)
-                        error_list.append(msg)
-            else:
-                if not ConfigValidator._all_inner_lengths_equal(config.end_times):
-                    msg = "Different count of times found in 'end_times'"
-                    error_list.append(msg)
-                else:
-                    time_count = len(config.end_times[0])
-                    for i, condition_links in enumerate(config.urls.end_url, start=1):
-                        if len(condition_links) != time_count:
-                            msg = "Different count of links found at position " + str(i) \
-                                  + " in 'end_url', while length of 'end_times' are " + str(time_count)
-                            error_list.append(msg)
-        elif config.urls.end_url_distribution == EndUrlDistribution.DAY:
-            if config.useDayCalculation:
-                day_count = len(config.dayCalculationSettings.end_SurveyDays)
-                for i, condition_links in enumerate(config.urls.end_url, start=1):
-                    if len(condition_links) != day_count:
-                        msg = "Different count of links found at position " + str(i) \
-                              + " in 'end_url', while number of days in 'end_SurveyDays' are " + str(day_count)
-                        error_list.append(msg)
-            else:
-                day_count = len(config.end_dates)
-                for i, condition_links in enumerate(config.urls.end_url, start=1):
-                    if len(condition_links) != day_count:
-                        msg = "Different count of links found at position " + str(i) \
-                              + " in 'end_url', while number of days in 'end_dates' are " + str(day_count)
-                        error_list.append(msg)
-        elif config.urls.end_url_distribution == EndUrlDistribution.MIXED:
-            if not config.useTimeCalculation:
-                count = sum([len(list_elem) for list_elem in config.end_times])
-            else:
-                if config.useDayCalculation:
-                    count = config.timeCalculationSettings.end_SurveysPerDay * \
-                            len(config.dayCalculationSettings.end_SurveyDays)
-                else:
-                    count = config.timeCalculationSettings.end_SurveysPerDay * \
-                            len(config.end_dates)
-            for i, condition_links in enumerate(config.urls.end_url, start=1):
-                if len(condition_links) != count:
-                    msg = "Different count of links found at position " + str(i) \
-                          + " in 'end_url', while number of urls should be " + str(count)
-                    error_list.append(msg)
-        elif config.urls.end_url_distribution == EndUrlDistribution.NONE:
-            for i, condition_links in enumerate(config.urls.end_url, start=1):
-                if len(condition_links) != 1:
-                    msg = "In distributionmode NONE only one url per condition is allowed"
-                    error_list.append(msg)
-        else:
-            if not ConfigValidator._all_inner_lengths_equal(config.urls.end_url):
-                msg = "In distributionmode RANDOM every condition should have the same number of links"
-                error_list.append(msg)
-        return error_list
+        counts = {len(survey.url) for survey in config.surveys.all()} - {1}
+        if len(counts) <= 1:
+            return []
+        details = ", ".join(
+            f"'{survey.name}': {len(survey.url)}" for survey in config.surveys.all() if len(survey.url) > 1
+        )
+        return [
+            "The surveys have different numbers of urls (" + details + "). Give every survey either one url "
+            "for all conditions or one url per condition, the same number in every survey."
+        ]
 
     @staticmethod
     def _all_urls(config: Config) -> list[str]:
-        return [
-            *config.urls.start_url,
-            *config.urls.daily_url,
-            *(url for condition_links in config.urls.end_url for url in condition_links),
-        ]
+        return [url for survey in config.surveys.all() for url in survey.url]
 
     @staticmethod
     def validate_participant_numbers(config: Config) -> list[str]:

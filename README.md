@@ -16,20 +16,17 @@ The project is written in Python and supports Windows, Linux, and macOS.
 
 # Features
 
+* Any number of start, daily and end surveys, each with its own name, link,
+  message, schedule, link deletion and reminder
+* Several surveys a day: the same link several times, or a different link per survey
 * Fixed survey schedules using predefined dates and times
 * Relative scheduling based on participant wake-up times
 * Day-based scheduling relative to subscription date
 * Randomized survey time shifts
-* Multiple survey types:
-
-  * Start surveys
-  * Daily surveys
-  * End surveys
-* Flexible end survey link distribution strategies
 * Participant condition assignment and randomization
 * Random, permanent participant numbers that complete survey link stems
 * Optional timezone support
-* Automatic survey reminder scheduling
+* Optional reminder for every survey ("Did you fill it in?" with Yes/No; "No" sends the link again)
 * Automatic deletion of expired survey links, optionally so that only the newest link is visible (`deleteOldLinksBeforeNewLink`)
 * SQLite-based lightweight persistence
 * Logging and emergency restart handling
@@ -97,9 +94,9 @@ single key presses (no Enter needed):
 
 | Key | View |
 |-----|------|
-| `d` | **Dashboard**: participant totals split into active, finished and unsubscribed, first and latest registration, and counts of sent messages (start, daily and end links, other messages); with participant numbers also how many numbers are assigned |
+| `d` | **Dashboard**: participant totals split into active, finished and unsubscribed, first and latest registration, and counts of sent messages (start, daily and end links, also per survey, and other messages); with participant numbers also how many numbers are assigned |
 | `p` | **Participants**: one row per participant with Telegram chat ID, participant number (when enabled), first and latest registration, status (active, finished = registered but all survey dates are over, or unsubscribed), the answers given during subscription (condition, wake-up time, time offset to the server), number of messages received and the latest delivery |
-| `v` | **Delivery history**: the 100 most recent messages sent by the bot with time, chat ID and message type |
+| `v` | **Delivery history**: the 100 most recent messages sent by the bot with time, chat ID and message type, e.g. "Tages-Link (morning)" |
 | `n` / `b` | Next / previous page in the participant and delivery views |
 | `u` | **New survey**: after a confirmation with `j`, closes the running survey and starts a new one with the same config (see below) |
 | `Ctrl+C` | Stop the bot |
@@ -117,12 +114,12 @@ to also see internal steps such as every scheduled job and its execution.
 The same information is also written to the `export` folder every minute (and at
 start and stop), so it can be read without the terminal or the database:
 `overview.txt` (the dashboard), `participants.csv` (all participants) and
-`deliveries.csv` (every sent message). The CSV files use `;` and open directly in Excel.
+`deliveries.csv` (every sent message with its type and survey). The CSV files use `;` and open directly in Excel.
 
 **Starting a new survey** (`u`, e.g. after a test run): the database is saved as
 `db/userIdDb_abgeschlossen_<date>_<time>.db` and the overview files as
 `export/abgeschlossen_<date>_<time>/`. The bot then continues with an empty
-database: planned survey dates and end reminders of the old survey are removed,
+database: planned survey dates and reminders of the old survey are removed,
 everyone can subscribe again and participant numbers are assigned anew. Links of
 the old survey that are planned for deletion are still deleted on time. Without
 a terminal, stop the bot and move `db/userIdDb.db` away instead.
@@ -133,6 +130,68 @@ conditions are recovered from the subscriber table, but historical
 registration and message-delivery times cannot be; those are shown as
 unknown. The database contains pseudonymous Telegram IDs, study conditions
 and delivery metadata, so protect it accordingly.
+
+---
+
+# Surveys
+
+All surveys of a study are defined in the `surveys` section of the config, in three
+groups: `start` (sent right after the subscription, in the written order), `daily`
+and `end`. Each group can hold any number of surveys:
+
+```yaml
+surveys:
+  start:
+    - name: "start"
+      url: "https://survey.example/start?id={participant}"
+      message: "Thanks for subscribing! Please fill out the start survey."
+  daily:
+    - name: "morning"                  # variant B: its own link ...
+      url: "https://survey.example/morning?id={participant}"
+      message: "Good morning!"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [1, 2, 3, 4, 5, 6, 7]   # days after the subscription
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 30         # 30 minutes after the wake-up time
+      linkDeletion:
+        deleteAtNewLink: true               # when the next 'morning' link comes
+    - name: "daytime"                  # variant A: the same link twice a day
+      url: "https://survey.example/daytime?id={participant}"
+      message: "Time for a short survey."
+      schedule:
+        useDayCalculation: true
+        surveyDays: [1, 2, 3, 4, 5, 6, 7]
+        useTimeCalculation: false
+        times: ["12:00", "16:00"]
+      surveyCommand: true                   # /survey sends this link
+  end:
+    - name: "end"
+      url: "https://survey.example/end?id={participant}"
+      message: "Time for the end survey."
+      schedule:
+        useDayCalculation: false
+        dates: ["2027-03-25"]               # a fixed date for everyone
+        useTimeCalculation: false
+        times: ["18:00"]
+      reminder:
+        enabled: true
+        delayHours: 24
+        message: "Have you already filled out the end survey?"
+```
+
+* Every survey has a unique `name` (letters, digits, `-` and `_`), which appears in
+  the log, the operator console and the export files.
+* `url` is one url for all conditions, or a list with one url per condition.
+* Daily and end surveys need a `schedule`; each survey chooses its own time model.
+  Different times on different days: add the survey twice under two names.
+* `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
+  surveys, `deleteTimer`, `deleteDelayMinutes`) and `reminder` are optional.
+* Configs of older versions (with `urls`, `daily_times`, `endSurveyReminderEnabled`
+  and so on) are no longer read: the bot does not start and lists the old settings.
+  `config/config.yml` and the Wiki show the new format. The database is converted
+  automatically, but dates and reminders planned by an older version are not sent
+  any more; update between studies, not while one is running.
 
 ---
 
@@ -147,14 +206,16 @@ participant:
 useParticipantNumbers: true
 participantNumberDigits: 5    # 5 -> numbers like 04711 (default: 5)
 
-urls:
-  start_url:
-    - "https://survey.example/start?id={participant}&lang=de"   # placeholder in the middle ...
-  daily_url:
-    - "https://survey.example/daily/{participant}"               # ... or at the end
-  end_url:
-    - "https://survey.example/end?id={participant}"
-  end_url_distribution: "NONE"
+surveys:
+  start:
+    - name: "start"
+      url: "https://survey.example/start?id={participant}&lang=de"   # placeholder in the middle ...
+      message: "Welcome!"
+  daily:
+    - name: "daily"
+      url: "https://survey.example/daily/{participant}"               # ... or at the end
+      message: "Time for the daily survey."
+      schedule: ...
 ```
 
 * Every participant gets a **random number** with `participantNumberDigits`
@@ -163,21 +224,18 @@ urls:
 * There is **no limit on participants**: when all numbers of that length are
   taken, the next participants automatically get one digit more.
 * The number is **stored permanently** and used for **all** of that
-  participant's links: start, daily, end, `/survey` and the end-survey
-  reminder. It stays the same after unsubscribing and subscribing again,
+  participant's links: every start, daily and end survey, `/survey` and the
+  links sent again after a reminder. It stays the same after unsubscribing and subscribing again,
   across bot restarts, and even if `participantNumberDigits` is changed later.
 * While `useParticipantNumbers` is `true`, **every url must contain
   `{participant}`**, anywhere in the url. The bot refuses to start otherwise
   and names the url. Keep the quotes around urls in YAML.
-* One url per survey type is enough. Several urls (the same count in
-  `start_url`, `daily_url` and `end_url`) define several conditions.
-* `end_url` entries are plain urls. A list per entry is only needed for the
-  `DAY`, `TIME`, `MIXED` and `RANDOM` distributions, which send a different end
-  url per end day or time.
+* One url per survey is enough. A list of urls (the same count in every survey
+  that has a list) defines several conditions.
 * Participants who subscribed before the option was enabled get their number
   with their next link.
 * With `useParticipantNumbers: false` the urls are sent exactly as written and
-  must not contain `{participant}`. Configs without these keys behave as before.
+  must not contain `{participant}`.
 
 ---
 

@@ -50,6 +50,7 @@ from telegram.ext import (
 
 from bot_utils.bot_enums import SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
+from bot_utils.config import Survey
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
 from bot_utils.console_dashboard import ConsoleDashboard
@@ -137,10 +138,11 @@ EXPORT_JOB_ID = "overview-export"
 DELETION_JOB_ID = "link-deletion"
 BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID}  # kept when a new survey is started
 TELEGRAM_DELETE_LIMIT = timedelta(hours=48)
-START_LINK_TYPE = "START_LINK"   # start survey link; SUBSCRIBE is used for the subscription questions
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
-SURVEY_LINK_TYPES = (START_LINK_TYPE, SurveyType.DAILY.name, SurveyType.END.name)
+# Survey link types of older versions, before survey links were stored as "<type>:<survey name>";
+# deleteOldLinksBeforeNewLink still deletes them. SUBSCRIBE is the type of the subscription questions.
+LEGACY_SURVEY_LINK_TYPES = ("START_LINK", SurveyType.DAILY.name, SurveyType.END.name)
 deletion_lock = asyncio.Lock()
 
 TIMEZONE_STATE = 0
@@ -194,14 +196,15 @@ def init_handlers(app: Application) -> None:
     if config_handler.config.help.helpEnabled:
         app.add_handler(CommandHandler("help", send_help))
 
-    if config_handler.config.surveyCommandEnabled:
+    if config_handler.config.surveys.survey_command is not None:
         app.add_handler(CommandHandler("survey", send_survey))
 
-    if config_handler.config.endSurveyReminderEnabled:
-        app.add_handler(CallbackQueryHandler(handle_end_survey_reminder_callback))
+    # also without reminders in the config: answers to reminders sent before a config change
+    # still remove the question
+    app.add_handler(CallbackQueryHandler(handle_reminder_callback))
 
     if (
-        config_handler.config.useTimeCalculation
+        config_handler.config.asks_wakeup_time
         or config_handler.config.participantsEnterCondition
         or config_handler.config.useTimeZoneCalculation
     ):
@@ -215,7 +218,7 @@ def init_handlers(app: Application) -> None:
             regex_str = "^[0-%d]$" % (config_handler.get_condition_count() - 1)
             states[CONDITION_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_condition)]
 
-        if config_handler.config.useTimeCalculation:
+        if config_handler.config.asks_wakeup_time:
             regex_str = r"^(0[0-9]|1[0-9]|2[0-3]|[0-9]):[0-5][0-9]$"
             states[TIME_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_wakeup_time)]
 
@@ -266,7 +269,7 @@ async def post_init(app: Application) -> None:
         schedule_util,
         db_handler,
         send_notification_broadcast,
-        send_end_survey_reminder if config_handler.config.endSurveyReminderEnabled else None,
+        send_survey_reminder,
     )
     schedule_notifications()
 
@@ -327,8 +330,7 @@ def schedule_notifications() -> None:
     """
     Schedules all time triggers with APScheduler.
     """
-    settings = config_handler.config.linkDeletionSettings
-    if settings.start_DeleteLinkAtSubscriptionDeadline:
+    if delete_at_subscription_deadline():
         # subscription questions remembered by older versions get the deadline as deletion time
         db_handler.schedule_deletion_for_type(SurveyType.SUBSCRIBE, config_handler.config.subscription_deadline)
 
@@ -458,15 +460,23 @@ def warn_about_telegram_delete_limit() -> None:
     """
     Warn about deletion settings that cannot work because of Telegram's 48-hour limit.
     """
-    settings = config_handler.config.linkDeletionSettings
     limit_minutes = int(TELEGRAM_DELETE_LIMIT.total_seconds() // 60)
-    for prefix in ("start", "daily", "end"):
-        if getattr(settings, f"{prefix}_DeleteLinkTimer") and getattr(settings, f"{prefix}_DeleteDelayMinutes") >= limit_minutes:
-            logging.warning(LINK_DELETE_DELAY_TOO_LONG.format(prefix, limit_minutes))
+    for survey in config_handler.config.surveys.all():
+        deletion = survey.linkDeletion
+        if deletion.deleteTimer and deletion.deleteDelayMinutes >= limit_minutes:
+            logging.warning(LINK_DELETE_DELAY_TOO_LONG.format(survey.describe(), limit_minutes))
 
     deadline = config_handler.config.subscription_deadline
-    if settings.start_DeleteLinkAtSubscriptionDeadline and deadline - datetime.now() > TELEGRAM_DELETE_LIMIT:
+    if delete_at_subscription_deadline() and deadline - datetime.now() > TELEGRAM_DELETE_LIMIT:
         logging.warning(LINK_DELETE_DEADLINE_FAR.format(deadline.strftime("%Y-%m-%d %H:%M")))
+
+
+def delete_at_subscription_deadline() -> bool:
+    """
+    True when a start survey's links are deleted at the subscription deadline; then the
+    subscription questions that were not deleted otherwise disappear at the deadline as well.
+    """
+    return any(survey.linkDeletion.deleteAtSubscriptionDeadline for survey in config_handler.config.surveys.start)
 
 
 def minutes_from_now(minutes: int) -> datetime:
@@ -477,23 +487,23 @@ def subscription_question_delete_time() -> datetime | None:
     """
     Deletion time of subscription questions and answers: the subscription deadline, if enabled.
     """
-    if config_handler.config.linkDeletionSettings.start_DeleteLinkAtSubscriptionDeadline:
+    if delete_at_subscription_deadline():
         return config_handler.config.subscription_deadline
     return None
 
 
-def send_notification_broadcast(survey_type: SurveyType, job_id: str, date_str: str) -> None:
+def send_notification_broadcast(survey_name: str, job_id: str, date_str: str) -> None:
     """
     Synchronous wrapper used by APScheduler.
     """
-    submit_async(send_notification_broadcast_async(survey_type, job_id, date_str))
+    submit_async(send_notification_broadcast_async(survey_name, job_id, date_str))
 
 
-def send_end_survey_reminder(chat_id_list: list[int], date_str: str) -> None:
+def send_survey_reminder(chat_id_list: list[int], date_str: str, survey_name: str) -> None:
     """
     Synchronous wrapper used by APScheduler.
     """
-    submit_async(send_end_survey_reminder_async(chat_id_list, date_str))
+    submit_async(send_survey_reminder_async(chat_id_list, date_str, survey_name))
 
 
 def delete_due_messages() -> None:
@@ -605,7 +615,7 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     if (
         not config_handler.config.useTimeZoneCalculation
-        and not config_handler.config.useTimeCalculation
+        and not config_handler.config.asks_wakeup_time
         and not config_handler.config.participantsEnterCondition
     ):
         condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
@@ -623,7 +633,7 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         )
         return TIMEZONE_STATE
 
-    if config_handler.config.useTimeCalculation:
+    if config_handler.config.asks_wakeup_time:
         context.user_data["subscribe_state"] = TIME_STATE
         await subscribe_ask(
             context,
@@ -687,14 +697,14 @@ async def subscribe_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE)
     logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
     db_handler.insert_time_offset(chat_id, offset)
 
-    if not config_handler.config.participantsEnterCondition and not config_handler.config.useTimeCalculation:
+    if not config_handler.config.participantsEnterCondition and not config_handler.config.asks_wakeup_time:
         condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
         schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
         await send_subscribe_message(context, chat_id, condition)
         context.user_data.pop("subscribe_state", None)
         return ConversationHandler.END
 
-    if config_handler.config.useTimeCalculation:
+    if config_handler.config.asks_wakeup_time:
         context.user_data["subscribe_state"] = TIME_STATE
         await subscribe_ask(
             context,
@@ -760,7 +770,7 @@ async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE
     condition = int(update.message.text)
     logging.info(SUBSCRIPTION_GOT_CONDITION.format(chat_id, condition))
 
-    if config_handler.config.useTimeCalculation:
+    if config_handler.config.asks_wakeup_time:
         db_handler.update_subscriber_condition(chat_id, condition)
     else:
         schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
@@ -772,34 +782,23 @@ async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 async def send_subscribe_message(context: ContextTypes.DEFAULT_TYPE, chat_id: int, condition: int) -> None:
     """
-    Sends the start survey link to a new subscriber.
+    Sends the links of all start surveys to a new subscriber, in the order of the config.
     """
     logging.info(SUBSCRIPTION_FINISHED.format(chat_id))
-    markup = KeyboardBuilder.generate_link_markup(
-        config_handler,
-        SurveyType.SUBSCRIBE,
-        condition,
-        participant_number=get_link_participant_number(chat_id),
-    )
+    participant_number = get_link_participant_number(chat_id)
 
     db_handler.register_participant(chat_id, condition, context.user_data.pop("wakeup_time", None))
-    await delete_links_before_new_link([chat_id], SurveyType.SUBSCRIBE, bot=context.bot)
-    msg = await send_tracked_message(
-        context.bot,
-        chat_id,
-        config_handler.config.texts.subscribe,
-        SurveyType.SUBSCRIBE.name,
-        markup,
-    )
+    # the start links are sent together, so older links are deleted once before all of them
+    await delete_links_before_new_link([chat_id], None, bot=context.bot)
 
-    settings = config_handler.config.linkDeletionSettings
-    delete_times = []
-    if settings.start_DeleteLinkTimer:
-        delete_times.append(minutes_from_now(settings.start_DeleteDelayMinutes))
-    if settings.start_DeleteLinkAtSubscriptionDeadline:
-        delete_times.append(config_handler.config.subscription_deadline)
-    if delete_times or settings.deleteOldLinksBeforeNewLink:
-        db_handler.insert_message_id(chat_id, msg.message_id, START_LINK_TYPE, min(delete_times, default=None))
+    for survey in config_handler.config.surveys.start:
+        markup = KeyboardBuilder.generate_link_markup(config_handler, survey, condition, participant_number)
+        logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
+        msg = await send_tracked_message(context.bot, chat_id, survey.message, survey.link_type, markup)
+        remember_link(chat_id, msg.message_id, survey)
+
+        if survey.reminder.enabled:
+            schedule_util.schedule_reminder(send_survey_reminder, survey, [(chat_id, condition)])
 
 
 async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -857,7 +856,7 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = update.effective_chat.id
     help_text = config_handler.config.help.help_text
 
-    if config_handler.config.surveyCommandEnabled:
+    if config_handler.config.surveys.survey_command is not None:
         help_text += config_handler.config.help.surveyCommandHelp
 
     await send_tracked_message(context.bot, chat_id, help_text)
@@ -866,9 +865,11 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def send_survey(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Handles /survey.
-    Sends the survey_reply message from the config file and the daily survey link to the user.
+    Sends the survey_reply message from the config file and the link of the daily survey
+    with 'surveyCommand: true' to the user.
     """
     chat_id = update.effective_chat.id
+    survey = config_handler.config.surveys.survey_command
 
     try:
         condition = db_handler.get_condition(chat_id)
@@ -882,28 +883,27 @@ async def send_survey(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     markup: InlineKeyboardMarkup = KeyboardBuilder.generate_link_markup(
         config_handler,
-        SurveyType.DAILY,
+        survey,
         condition,
         participant_number=get_link_participant_number(chat_id),
     )
 
-    logging.info(SEND_SURVEY.format(SurveyType.DAILY.name, chat_id))
-    await delete_links_before_new_link([chat_id], SurveyType.DAILY, bot=context.bot)
+    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
+    await delete_links_before_new_link([chat_id], survey, bot=context.bot)
 
     msg: Message = await send_tracked_message(
         context.bot,
         chat_id,
         config_handler.config.texts.survey_reply,
-        SurveyType.DAILY.name,
+        survey.link_type,
         markup,
     )
+    remember_link(chat_id, msg.message_id, survey)
 
-    db_handler.insert_message_id(chat_id, msg.message_id, SurveyType.DAILY, link_delete_time(SurveyType.DAILY))
 
-
-async def handle_end_survey_reminder_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
-    Handles the end-survey-reminder button callback.
+    Handles the Yes/No buttons of a reminder. "No" sends the survey link again.
     """
     query = update.callback_query
     await query.answer()
@@ -915,32 +915,39 @@ async def handle_end_survey_reminder_callback(update: Update, context: ContextTy
     # the answer must still work when the question can no longer be deleted (e.g. after 48 hours)
     await delete_tracked_messages([(chat_id, message_id, None)], bot=context.bot)
 
-    if callback_code[0] == ER_NO:
-        try:
-            condition, end_index = db_handler.get_condition_and_end_index(chat_id, callback_code[1])
-        except LookupError:
-            # a reminder of a survey that no longer runs for this participant (unsubscribed or
-            # a new survey was started): no end link of the old survey is sent any more
-            logging.info(END_REMINDER_ANSWER_OUTDATED.format(chat_id, callback_code[1]))
-            return
-        markup = KeyboardBuilder.generate_link_markup(
-            config_handler,
-            SurveyType.END,
-            condition,
-            end_index,
-            get_link_participant_number(chat_id),
-        )
+    if callback_code[0] != ER_NO:
+        return
 
-        await delete_links_before_new_link([chat_id], SurveyType.END, bot=context.bot)
-        msg = await send_tracked_message(
-            context.bot,
-            chat_id,
-            config_handler.config.texts.endSurveyReminder,
-            SurveyType.END.name,
-            markup,
-        )
+    date_str = callback_code[1] if len(callback_code) > 1 else ""
+    # reminders of older versions carry no survey name; they belong to no survey of the config
+    survey = config_handler.config.surveys.get(callback_code[2]) if len(callback_code) > 2 else None
+    try:
+        if survey is None:
+            raise LookupError(callback_code)
+        condition = db_handler.get_reminder_condition(chat_id, date_str, survey.name)
+    except LookupError:
+        # a reminder of a survey that no longer runs for this participant (unsubscribed or
+        # a new survey was started): no link of the old survey is sent any more
+        logging.info(REMINDER_ANSWER_OUTDATED.format(chat_id, date_str))
+        return
 
-        db_handler.insert_message_id(chat_id, msg.message_id, SurveyType.END, link_delete_time(SurveyType.END))
+    markup = KeyboardBuilder.generate_link_markup(
+        config_handler,
+        survey,
+        condition,
+        get_link_participant_number(chat_id),
+    )
+
+    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
+    await delete_links_before_new_link([chat_id], survey, bot=context.bot)
+    msg = await send_tracked_message(
+        context.bot,
+        chat_id,
+        survey.message,
+        survey.link_type,
+        markup,
+    )
+    remember_link(chat_id, msg.message_id, survey)
 
 
 # -----------------------------------------------------------------------------
@@ -948,22 +955,26 @@ async def handle_end_survey_reminder_callback(update: Update, context: ContextTy
 # -----------------------------------------------------------------------------
 
 
-async def send_notification_broadcast_async(survey_type: SurveyType, job_id: str, date_str: str) -> None:
+async def send_notification_broadcast_async(survey_name: str, job_id: str, date_str: str) -> None:
     """
-    Sends a survey link and reminder message to all subscribers scheduled for a date.
+    Sends a survey link with the survey's message to all participants scheduled for a date.
     """
     remove_job_from_scheduler(job_id)
 
-    subscriber_information: list[tuple[int, int, int]] = db_handler.query_subscribers_by_date_type(
+    survey = config_handler.config.surveys.get(survey_name)
+    if survey is None:
+        logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
+        return
+
+    subscriber_information: list[tuple[int, int]] = db_handler.query_subscribers_by_date_survey(
         date_str,
-        survey_type.name,
+        survey.survey_type,
+        survey.name,
     )
 
-    await delete_links_before_new_link([x[0] for x in subscriber_information], survey_type)
+    await delete_links_before_new_link([chat_id for chat_id, _ in subscriber_information], survey)
 
-    msg_text: str = config_handler.get_message(survey_type)
-
-    for chat_id, condition, end_index in subscriber_information:
+    for chat_id, condition in subscriber_information:
         try:
             participant_number = get_link_participant_number(chat_id)
         except (sqlite3.Error, RuntimeError) as err:
@@ -973,21 +984,20 @@ async def send_notification_broadcast_async(survey_type: SurveyType, job_id: str
 
         markup: InlineKeyboardMarkup = KeyboardBuilder.generate_link_markup(
             config_handler,
-            survey_type,
+            survey,
             condition,
-            end_index,
             participant_number,
         )
         try:
-            logging.info(SEND_SURVEY.format(survey_type.name, chat_id))
+            logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
             msg = await send_tracked_message(
                 application.bot,
                 chat_id,
-                msg_text,
-                survey_type.name,
+                survey.message,
+                survey.link_type,
                 markup,
             )
-            db_handler.insert_message_id(chat_id, msg.message_id, survey_type, link_delete_time(survey_type))
+            remember_link(chat_id, msg.message_id, survey)
         except Forbidden as err:
             logging.error("Can't send survey to %d because the bot is blocked or forbidden: %s", chat_id, err)
         except NetworkError as err:
@@ -995,29 +1005,35 @@ async def send_notification_broadcast_async(survey_type: SurveyType, job_id: str
         except TelegramError as err:
             logging.error("Telegram error while sending survey to %d: %s", chat_id, err)
 
-    if survey_type == SurveyType.END and config_handler.config.endSurveyReminderEnabled:
-        schedule_util.schedule_end_survey_reminder(send_end_survey_reminder, subscriber_information)
+    if survey.reminder.enabled:
+        schedule_util.schedule_reminder(send_survey_reminder, survey, subscriber_information)
 
 
-def delete_link_at_new_link(survey_type: SurveyType) -> bool:
-    settings = config_handler.config.linkDeletionSettings
-    if survey_type == SurveyType.DAILY:
-        return settings.daily_DeleteLinkAtNewLink
-    if survey_type == SurveyType.END:
-        return settings.end_DeleteLinkAtNewLink
-    return False
-
-
-async def delete_links_before_new_link(chat_ids: list[int], survey_type: SurveyType, bot: Bot | None = None) -> None:
+def remember_link(chat_id: int, message_id: int, survey: Survey) -> None:
     """
-    Deletes the links a new survey link replaces, right before it is sent: all start, daily and
-    end links of the participants with deleteOldLinksBeforeNewLink, otherwise the previous
-    links of the same type with daily_/end_DeleteLinkAtNewLink.
+    Remember a sent survey link, so a deletion setting can remove it later. Daily and end links
+    are always remembered; start links only when a deletion setting applies to them.
+    """
+    if (
+        survey.survey_type != SurveyType.SUBSCRIBE
+        or survey.linkDeletion.any
+        or config_handler.config.linkDeletionSettings.deleteOldLinksBeforeNewLink
+    ):
+        db_handler.insert_message_id(chat_id, message_id, survey.link_type, link_delete_time(survey))
+
+
+async def delete_links_before_new_link(chat_ids: list[int], survey: Survey | None, bot: Bot | None = None) -> None:
+    """
+    Deletes the links a new survey link replaces, right before it is sent: all survey links
+    of the participants with deleteOldLinksBeforeNewLink, otherwise the previous links of the
+    same survey with its 'linkDeletion.deleteAtNewLink'.
+
+    :param survey: the survey of the new link; None for the start links sent at subscription
     """
     if config_handler.config.linkDeletionSettings.deleteOldLinksBeforeNewLink:
-        link_types = SURVEY_LINK_TYPES
-    elif delete_link_at_new_link(survey_type):
-        link_types = (survey_type.name,)
+        link_types = [*config_handler.config.surveys.link_types, *LEGACY_SURVEY_LINK_TYPES]
+    elif survey is not None and survey.linkDeletion.deleteAtNewLink:
+        link_types = [survey.link_type]
     else:
         return
 
@@ -1027,16 +1043,18 @@ async def delete_links_before_new_link(chat_ids: list[int], survey_type: SurveyT
     )
 
 
-def link_delete_time(survey_type: SurveyType) -> datetime | None:
+def link_delete_time(survey: Survey) -> datetime | None:
     """
-    When a daily or end survey link sent now is to be deleted by its timer, or None.
+    When a link of the survey sent now is to be deleted by its timer or at the subscription
+    deadline, or None.
     """
-    settings = config_handler.config.linkDeletionSettings
-    if survey_type == SurveyType.DAILY and settings.daily_DeleteLinkTimer:
-        return minutes_from_now(settings.daily_DeleteDelayMinutes)
-    if survey_type == SurveyType.END and settings.end_DeleteLinkTimer:
-        return minutes_from_now(settings.end_DeleteDelayMinutes)
-    return None
+    deletion = survey.linkDeletion
+    delete_times = []
+    if deletion.deleteTimer:
+        delete_times.append(minutes_from_now(deletion.deleteDelayMinutes))
+    if deletion.deleteAtSubscriptionDeadline:
+        delete_times.append(config_handler.config.subscription_deadline)
+    return min(delete_times, default=None)
 
 
 def remove_job_from_scheduler(job_id: str) -> None:
@@ -1049,33 +1067,38 @@ def remove_job_from_scheduler(job_id: str) -> None:
         logging.debug("Job with id " + job_id + " not rescheduled")
 
 
-async def send_end_survey_reminder_async(chat_id_list: list[int], date_str: str) -> None:
+async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, survey_name: str) -> None:
     """
-    Sends the end-survey-reminder to users.
+    Sends the reminder question of a survey with Yes/No buttons.
     """
-    callback_yes = ER_YES + "+" + date_str
-    callback_no = ER_NO + "+" + date_str
+    survey = config_handler.config.surveys.get(survey_name)
+    if survey is None:
+        logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
+        return
+
+    callback_yes = "+".join((ER_YES, date_str, survey.name))
+    callback_no = "+".join((ER_NO, date_str, survey.name))
 
     button_list = [
-        InlineKeyboardButton(text=config_handler.config.texts.endSurveyReminderYes, callback_data=callback_yes),
-        InlineKeyboardButton(text=config_handler.config.texts.endSurveyReminderNo, callback_data=callback_no),
+        InlineKeyboardButton(text=config_handler.config.texts.reminderYes, callback_data=callback_yes),
+        InlineKeyboardButton(text=config_handler.config.texts.reminderNo, callback_data=callback_no),
     ]
     markup: InlineKeyboardMarkup = InlineKeyboardMarkup(KeyboardBuilder.build_menu(button_list, n_cols=1))
 
     for chat_id in chat_id_list:
         try:
-            logging.info(SEND_SURVEY.format("END REMINDER", chat_id))
+            logging.info(SEND_REMINDER.format(survey.describe(), chat_id))
             await send_tracked_message(
                 application.bot,
                 chat_id,
-                config_handler.config.texts.endSurveyReminder,
-                "END_REMINDER",
+                survey.reminder.message,
+                survey.reminder_type,
                 markup,
             )
         except Forbidden as err:
-            logging.error("Can't send end reminder to %d because the bot is blocked or forbidden: %s", chat_id, err)
+            logging.error("Can't send reminder to %d because the bot is blocked or forbidden: %s", chat_id, err)
         except TelegramError as err:
-            logging.error("Telegram error while sending end reminder to %d: %s", chat_id, err)
+            logging.error("Telegram error while sending reminder to %d: %s", chat_id, err)
 
 
 async def delete_due_messages_async() -> None:

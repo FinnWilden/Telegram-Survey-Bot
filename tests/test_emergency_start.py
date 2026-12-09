@@ -4,7 +4,10 @@ from unittest.mock import Mock
 import pytest
 
 import bot_utils.db_handler as db_module
+from conftest import survey_entry
+
 from bot_utils.bot_enums import SurveyType
+from bot_utils.config import Config
 from bot_utils.db_handler import DbHandler
 from bot_utils.emergency_start import EmergencyStart
 
@@ -53,31 +56,63 @@ def minutes(delta):
     return (datetime.now() + timedelta(minutes=delta)).replace(second=0, microsecond=0)
 
 
-def add_survey(db_handler, chat_id, date, survey_type=SurveyType.DAILY):
-    db_handler.insert_new_subscriber_entries(chat_id, [date], survey_type, 0)
+@pytest.fixture
+def schedule_util(config_dict):
+    """
+    A mocked schedule util with a config of a daily survey 'daily' and an end survey 'end'
+    with an enabled reminder.
+    """
+    config = Config(**config_dict(surveys={
+        "start": [survey_entry("start", "start")],
+        "daily": [survey_entry("daily")],
+        "end": [survey_entry("end", "end", reminder={"enabled": True, "delayHours": 1, "message": "Done?"})],
+    }))
+    util = Mock()
+    util.config = config
+    return util
 
 
-def add_reminder(db_handler, chat_ids, date):
-    db_handler.insert_end_reminder_entries([(chat_id, 0, 0) for chat_id in chat_ids], date.strftime("%Y-%m-%d-%H:%M"))
+def survey(schedule_util, name):
+    return schedule_util.config.surveys.get(name)
 
 
-def test_yes_reschedules_surveys_and_reminders_as_reminders(db_handler, answers):
+def add_survey(db_handler, chat_id, date, survey_type=SurveyType.DAILY, name=None):
+    name = name or survey_type.name.lower()
+    db_handler.insert_survey_dates(chat_id, survey_type, name, [date], 0)
+
+
+def add_reminder(db_handler, chat_ids, date, name="end"):
+    db_handler.insert_reminder_entries(name, [(chat_id, 0) for chat_id in chat_ids], date.strftime("%Y-%m-%d-%H:%M"))
+
+
+def test_yes_reschedules_surveys_and_reminders_as_reminders(db_handler, answers, schedule_util):
     end_date, reminder_date = minutes(30), minutes(90)
     add_survey(db_handler, 1, end_date, SurveyType.END)
     add_survey(db_handler, 2, end_date, SurveyType.END)
     add_reminder(db_handler, [1, 2], reminder_date)
-    schedule_util = Mock()
     answers.set("y")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
-    schedule_util.add_job.assert_called_once_with(end_date, broadcast, SurveyType.END)
-    schedule_util.schedule_end_survey_reminder_at.assert_called_once_with(reminder, reminder_date, [1, 2])
+    schedule_util.add_job.assert_called_once_with(end_date, broadcast, survey(schedule_util, "end"))
+    schedule_util.schedule_reminder_at.assert_called_once_with(
+        reminder, reminder_date, [1, 2], survey(schedule_util, "end"))
 
 
-def test_reminder_is_never_rescheduled_as_an_end_survey(db_handler, answers):
+def test_each_survey_at_the_same_time_is_rescheduled(db_handler, answers, schedule_util):
+    date = minutes(30)
+    add_survey(db_handler, 1, date, SurveyType.DAILY)
+    add_survey(db_handler, 1, date, SurveyType.END)
+    add_survey(db_handler, 2, date, SurveyType.END)
+    answers.set("y")
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    assert sorted(call.args[2].name for call in schedule_util.add_job.call_args_list) == ["daily", "end"]
+
+
+def test_reminder_is_never_rescheduled_as_a_survey(db_handler, answers, schedule_util):
     add_reminder(db_handler, [1], minutes(90))
-    schedule_util = Mock()
     answers.set("y")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
@@ -85,45 +120,68 @@ def test_reminder_is_never_rescheduled_as_an_end_survey(db_handler, answers):
     schedule_util.add_job.assert_not_called()
 
 
-def test_only_pending_reminders_still_ask_and_get_rescheduled(db_handler, answers):
+def test_only_pending_reminders_still_ask_and_get_rescheduled(db_handler, answers, schedule_util):
     add_reminder(db_handler, [1], minutes(90))
-    schedule_util = Mock()
     answers.set("y")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     assert len(answers.asked) == 1
-    schedule_util.schedule_end_survey_reminder_at.assert_called_once()
+    schedule_util.schedule_reminder_at.assert_called_once()
 
 
-def test_past_dates_and_reminders_are_ignored_without_asking(db_handler, answers):
+def test_past_dates_and_reminders_are_ignored_without_asking(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(-30))
     add_reminder(db_handler, [1], minutes(-5))
-    schedule_util = Mock()
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     assert answers.asked == []
     schedule_util.add_job.assert_not_called()
-    schedule_util.schedule_end_survey_reminder_at.assert_not_called()
+    schedule_util.schedule_reminder_at.assert_not_called()
 
 
-def test_reminders_are_skipped_when_reminders_are_disabled(db_handler, answers):
+def test_reminders_are_skipped_when_the_survey_has_no_reminder(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30))
-    add_reminder(db_handler, [1], minutes(90))
-    schedule_util = Mock()
+    add_reminder(db_handler, [1], minutes(90), name="daily")
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, None)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     schedule_util.add_job.assert_called_once()
-    schedule_util.schedule_end_survey_reminder_at.assert_not_called()
+    schedule_util.schedule_reminder_at.assert_not_called()
 
 
-def test_no_then_yes_unsubscribes_everyone_including_reminders(db_handler, answers):
+def test_dates_of_surveys_that_are_not_in_the_config_are_reported_and_skipped(
+        db_handler, answers, schedule_util, caplog):
+    add_survey(db_handler, 1, minutes(30), name="renamed")
+    add_survey(db_handler, 2, minutes(30), name="renamed")
+    add_reminder(db_handler, [1], minutes(90), name="")
+    add_survey(db_handler, 1, minutes(40))
+    answers.set("y")
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    schedule_util.add_job.assert_called_once_with(minutes(40), broadcast, survey(schedule_util, "daily"))
+    schedule_util.schedule_reminder_at.assert_not_called()
+    warning = next(record.getMessage() for record in caplog.records if "not in the config" in record.getMessage())
+    assert warning.startswith("2 stored survey date(s) or reminder(s) belong to surveys that are not in the config")
+    assert "'renamed' (1)" in warning
+    assert "from an older version of the bot (1)" in warning
+
+
+def test_only_unknown_surveys_ask_nothing(db_handler, answers, schedule_util):
+    add_survey(db_handler, 1, minutes(30), name="renamed")
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    assert answers.asked == []
+    schedule_util.add_job.assert_not_called()
+
+
+def test_no_then_yes_unsubscribes_everyone_including_reminders(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30))
     add_reminder(db_handler, [2], minutes(90))
-    schedule_util = Mock()
     answers.set("n", "y")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
@@ -134,22 +192,20 @@ def test_no_then_yes_unsubscribes_everyone_including_reminders(db_handler, answe
     schedule_util.add_job.assert_not_called()
 
 
-def test_no_then_no_keeps_entries_but_schedules_nothing(db_handler, answers):
+def test_no_then_no_keeps_entries_but_schedules_nothing(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30))
     add_reminder(db_handler, [1], minutes(90))
-    schedule_util = Mock()
     answers.set("n", "n")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     assert db_handler.is_already_subscribed(1)
     schedule_util.add_job.assert_not_called()
-    schedule_util.schedule_end_survey_reminder_at.assert_not_called()
+    schedule_util.schedule_reminder_at.assert_not_called()
 
 
-def test_invalid_answer_is_asked_again(db_handler, answers):
+def test_invalid_answer_is_asked_again(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30))
-    schedule_util = Mock()
     answers.set("maybe", "yes")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
@@ -158,15 +214,14 @@ def test_invalid_answer_is_asked_again(db_handler, answers):
     schedule_util.add_job.assert_called_once()
 
 
-@pytest.mark.parametrize("reminder_enabled", [True, False])
 @pytest.mark.asyncio
-async def test_bot_start_passes_reminder_function_only_when_reminders_are_enabled(monkeypatch, reminder_enabled):
+async def test_bot_start_passes_the_broadcast_and_reminder_functions(monkeypatch):
     from types import SimpleNamespace
 
     import bot
     from bot_utils.console_dashboard import ConsoleDashboard
 
-    config = SimpleNamespace(endSurveyReminderEnabled=reminder_enabled, useParticipantNumbers=False)
+    config = SimpleNamespace(useParticipantNumbers=False)
     monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config), raising=False)
     monkeypatch.setattr(bot, "db_handler", Mock(), raising=False)
     monkeypatch.setattr(bot, "schedule_util", Mock(), raising=False)
@@ -180,13 +235,12 @@ async def test_bot_start_passes_reminder_function_only_when_reminders_are_enable
 
     args = emergency_start.call_args.args
     assert args[2] is bot.send_notification_broadcast
-    assert args[3] is (bot.send_end_survey_reminder if reminder_enabled else None)
+    assert args[3] is bot.send_survey_reminder
 
 
-def test_without_a_terminal_open_dates_are_rescheduled_instead_of_crashing(db_handler, monkeypatch):
+def test_without_a_terminal_open_dates_are_rescheduled_instead_of_crashing(db_handler, monkeypatch, schedule_util):
     add_survey(db_handler, 1, minutes(30))
     add_reminder(db_handler, [1], minutes(90))
-    schedule_util = Mock()
 
     def no_terminal(prompt=""):
         raise EOFError  # what input() does when the bot runs as a background service
@@ -196,11 +250,11 @@ def test_without_a_terminal_open_dates_are_rescheduled_instead_of_crashing(db_ha
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     schedule_util.add_job.assert_called_once()
-    schedule_util.schedule_end_survey_reminder_at.assert_called_once()
+    schedule_util.schedule_reminder_at.assert_called_once()
     assert db_handler.is_already_subscribed(1)
 
 
-def test_database_cleanup_is_never_answered_automatically(db_handler, monkeypatch):
+def test_database_cleanup_is_never_answered_automatically(db_handler, monkeypatch, schedule_util):
     add_survey(db_handler, 1, minutes(30))
     answers = iter(["n"])
 
@@ -212,6 +266,6 @@ def test_database_cleanup_is_never_answered_automatically(db_handler, monkeypatc
 
     monkeypatch.setattr("builtins.input", answer_then_no_terminal)
 
-    EmergencyStart(Mock(), db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     assert db_handler.is_already_subscribed(1)  # nothing deleted without an explicit "y"
