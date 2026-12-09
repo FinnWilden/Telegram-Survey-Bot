@@ -58,6 +58,11 @@ class FakeTelegramBot:
         self.sent.clear()
 
 
+# message ids of the participants' own messages; Telegram counts them together with the bot's
+# messages of a chat, so they must not repeat the bot's ids
+INCOMING_MESSAGE_IDS = itertools.count(1001)
+
+
 def fixed_schedule(date, time_str):
     return {"useDayCalculation": False, "dates": [date], "useTimeCalculation": False, "times": [time_str]}
 
@@ -117,10 +122,10 @@ class Study:
         return SimpleNamespace(bot=self.telegram, user_data={})
 
     @staticmethod
-    def update(chat_id, text="/subscribe"):
+    def update(chat_id, text="/subscribe", message_id=None):
         return SimpleNamespace(
             effective_chat=SimpleNamespace(id=chat_id),
-            message=SimpleNamespace(text=text, message_id=1),
+            message=SimpleNamespace(text=text, message_id=message_id or next(INCOMING_MESSAGE_IDS)),
             callback_query=None,
         )
 

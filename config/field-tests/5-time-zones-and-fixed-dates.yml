@@ -1,0 +1,280 @@
+# =============================================================================
+#  FIELD TEST 5: TIME ZONES, FIXED DATES AND TIMES, FEATURES SWITCHED OFF
+#  Participants in other time zones, surveys on fixed dates and at fixed
+#  times, and a study without participant numbers, /help and /survey.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - the bot asks for the current date and time, to work out how far the
+#      participant's clock is ahead of or behind the computer running the bot
+#    - every survey is sent at the configured time on the PARTICIPANT's clock
+#    - three ways to set the time of a survey:
+#        "wakeUp"     days after subscribing, minutes after the wake-up time
+#        "fixedTime"  a fixed date and a fixed time, the same for everyone
+#        "final"      days after subscribing, at a fixed time
+#    - links without a participant number, sent exactly as written
+#      ("useParticipantNumbers: false")
+#    - no answer to /help ("helpEnabled: false") and to /survey (no survey has
+#      "surveyCommand: true")
+#
+#  TIME NEEDED:  about 25 minutes, plus a check about 1 hour later
+#  TESTERS:      2 or more people with Telegram on their phone
+#  WHEN:         not between 00:00 and 01:00 (tester B would be on the previous
+#                day, see STEP 3)
+#
+#  Lines starting with # are comments; the bot ignores them. They explain every
+#  setting, so you can see how to use it in your own study.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\5-time-zones-and-fixed-dates.yml config\local-5-time-zones-and-fixed-dates.yml
+#       macOS / Linux:         cp config/field-tests/5-time-zones-and-fixed-dates.yml config/local-5-time-zones-and-fixed-dates.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-5-time-zones-and-fixed-dates.yml in the config
+#     folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter the date and the times of the test (required).
+#     Three places below are marked with "STEP 1c". Decide when the testers
+#     will subscribe (e.g. 10:00) and enter:
+#       - the date of the test day in "fixedTime" (format "YYYY-MM-DD"),
+#       - in "fixedTime": a time about 15 minutes after the subscription
+#         (e.g. "10:15"),
+#       - in "final": a time about 20 minutes after the subscription
+#         (e.g. "10:20").
+#     Write times in quotes and with a colon: "10:15", not 10.15.
+#
+#  d) Enter your survey links (optional).
+#     Replace the example.com links under "surveys" with links of your survey
+#     tool. In this test the links have NO {participant}: the bot sends them
+#     exactly as written.
+#
+#  e) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  These files need a version of the bot that knows the "surveys" section:
+#  the source code from the main branch, or a release newer than v2.0.0.
+#  Older versions do not start with them.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-5-time-zones-and-fixed-dates.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-5-time-zones-and-fixed-dates.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-5-time-zones-and-fixed-dates.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-5-time-zones-and-fixed-dates.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot.
+#
+#  Start every field test with an empty database: once the bot runs, press u
+#  and then j (see STEP 5). If the bot asks at startup whether to reschedule
+#  survey dates of an earlier test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT THE TESTERS DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  All testers are probably in the same time zone as the bot. So tester B
+#  PRETENDS to live one hour behind, e.g. in London while the bot runs in
+#  Berlin: tester B always types the current time MINUS one hour. Tester A
+#  types the real time. With more testers, split them into A and B.
+#
+#  Every tester:
+#  [ ]  1. Sends /help.
+#          -> No answer: helpEnabled is false.
+#  [ ]  2. Sends /subscribe.
+#          -> The bot asks for the current date and time (YYYY.MM.DD-HH:MM).
+#  [ ]  3. Types something wrong, e.g. "10:00" without the date.
+#          -> The bot asks again.
+#  [ ]  4. Types the date and time, e.g. at 10:00 on 9 December 2026:
+#            tester A:  2026.12.09-10:00   (the real time)
+#            tester B:  2026.12.09-09:00   (one hour behind)
+#          -> The bot asks for the wake-up time (HH:MM).
+#          Send it within the same minute: the bot compares it with its own
+#          clock when it receives the message.
+#  [ ]  5. Types the wake-up time, as the current time on THEIR clock:
+#            tester A:  10:00
+#            tester B:  09:00
+#  [ ]  6. Sends /survey.
+#          -> No answer: no survey has "surveyCommand: true".
+#
+#  What should happen (real time = the clock of the computer running the bot;
+#  example: subscription at 10:00, "fixedTime" at "10:15", "final" at "10:20"):
+#
+#                               tester A         tester B
+#    "start" link               10:00            10:00   (right after subscribing)
+#    "wakeUp" link              10:03            10:03   (3 minutes after each
+#                                                         one's wake-up time)
+#    "fixedTime" link           10:15            11:15   (10:15 on B's clock)
+#    "final" link               10:20            11:20   (10:20 on B's clock)
+#
+#  [ ]  7. Tester A and tester B get the "wakeUp" link at the same moment,
+#          although they entered different wake-up times.
+#  [ ]  8. Tester B gets the "fixedTime" and "final" links exactly one hour
+#          after tester A.
+#  [ ]  9. The links contain no participant number, e.g.
+#          https://example.com/final (exactly as written below).
+#
+#  On the computer running the bot:
+#  [ ] Press p in the operator console: the column "Versatz" (offset) shows
+#      +0:00 h for tester A and -1:00 h for tester B. The column "Nr." is
+#      missing because there are no participant numbers.
+#  [ ] export/participants.csv has the offset in the column
+#      "time_offset_minutes": 0 for A, -60 for B.
+#  [ ] With --debug at the end of the start command, the log shows every
+#      planned survey date of every tester.
+#
+#  Differences of up to 5 minutes count as the same time zone (offset 0).
+#  Larger differences are used exactly, e.g. 1 hour and 2 minutes if the
+#  tester typed a time 62 minutes behind.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  After each change: save, restart the bot, press u and j, and subscribe again.
+#
+#  a) Several fixed dates: a real study could send "fixedTime" on fixed days
+#     for everyone, e.g.
+#         dates: ["2027-03-01", "2027-03-08", "2027-03-15"]
+#     Dates that are already over when a participant subscribes are skipped.
+#
+#  b) The fourth combination, a fixed date and a time after the wake-up time:
+#     in "fixedTime", replace the two lines "useTimeCalculation: false" and
+#     "times: [...]" with
+#         useTimeCalculation: true
+#         delayMinutesAfterWakeup: 6
+#     -> The "fixedTime" link comes 6 minutes after the wake-up time, but only
+#        on the dates in "dates".
+#
+#  c) Switch /help on again: set helpEnabled to true. /help now shows
+#     help_text. Without a survey with "surveyCommand: true", the line from
+#     surveyCommandHelp is not added.
+#
+#  d) Participant numbers on again: set useParticipantNumbers to true and add
+#     {participant} to every url, e.g. "https://example.com/start?id={participant}".
+#     If one url lacks it, the bot does not start and names that url.
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with j. The bot saves the test data
+#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
+#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+# These times are on the clock of the computer running the bot.
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+participantsEnterCondition: false
+uniqueConditions: false
+
+# true: the bot asks every participant for their current date and time and
+# sends all surveys at the configured times on the participant's clock.
+useTimeZoneCalculation: true
+
+# false: no participant numbers. The urls are sent exactly as written and must
+# not contain {participant}.
+useParticipantNumbers: false
+participantNumberDigits: 4          # only used with useParticipantNumbers: true
+
+linkDeletionSettings:               # nothing is deleted in this test (see field test 3)
+  deleteSubscriptionSetupMessages: false
+  deleteOldLinksBeforeNewLink: false
+
+# -----------------------------------------------------------------------------
+#  SURVEYS
+#  The "schedule" of a daily or end survey combines two choices:
+#    DAYS   useDayCalculation: true    surveyDays: days after subscribing
+#                                      (0 = the day of subscription)
+#           useDayCalculation: false   dates: fixed dates, "YYYY-MM-DD"
+#    TIMES  useTimeCalculation: true   minutes after the wake-up time the
+#                                      participant enters
+#           useTimeCalculation: false  times: fixed times, "HH:MM", on every day
+#  The bot asks for the wake-up time only if a survey uses useTimeCalculation.
+# -----------------------------------------------------------------------------
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start"
+      message: "Thank you for subscribing! Please fill out the start survey."
+
+  daily:
+    # Days after subscribing + minutes after the wake-up time.
+    - name: "wakeUp"
+      url: "https://example.com/wake-up"
+      message: "Good morning! How did you sleep?"
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: true
+        delayMinutesAfterWakeup: 3
+
+    # Fixed date + fixed time.
+    - name: "fixedTime"
+      url: "https://example.com/fixed-time"
+      message: "This survey comes at the same clock time for everyone."
+      schedule:
+        useDayCalculation: false
+        dates: ["2026-12-09"]           # STEP 1c: the date of the test day
+        useTimeCalculation: false
+        times: ["10:15"]                # STEP 1c: about 15 minutes after subscribing
+                                        # (several times a day: ["10:15", "10:45"])
+
+  end:
+    # Days after subscribing + fixed time.
+    - name: "final"
+      url: "https://example.com/final"
+      message: "You made it! Here is the final survey."
+      schedule:
+        useDayCalculation: true
+        surveyDays: [0]
+        useTimeCalculation: false
+        times: ["10:20"]                # STEP 1c: about 20 minutes after subscribing
+
+texts:
+  welcome: "Welcome to field test 5! Send /subscribe to take part."
+
+  subscribe_early: "Sorry, the study has not started yet."
+  subscribe_late: "Sorry, the subscription period is over."
+  subscribe_already: "You are already subscribed."
+  subscribe_max_participants: "Sorry, no places are left."
+
+  subscribe_wakeup_time: "Please enter the current time on YOUR clock, as if you had just woken up. Format"
+  subscribe_condition: "Please enter your condition number"
+  subscribe_timezone: "Please enter the current date and time on YOUR clock. Format"
+
+  unsubscribe: "You are unsubscribed and will not get any more surveys."
+
+  survey_reply: "Here is your survey link."
+  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
+
+  reminderYes: "Yes"
+  reminderNo: "No"
+
+help:
+  helpEnabled: false     # the bot does not answer /help
+  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
+  surveyCommandHelp: "\n/survey - get a survey link"

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from random import choice
 from collections.abc import Callable
 
@@ -37,6 +37,11 @@ from bot_utils.logging_strings import *
 
 class BotScheduleError(Exception):
     pass
+
+
+# a randomly shifted survey is planned at least this far ahead, so its job does not lie in the
+# past by the time the scheduler looks at it
+SHIFT_START_MARGIN = timedelta(minutes=1)
 
 
 def survey_job_id(date: datetime, survey: Survey) -> str:
@@ -129,26 +134,51 @@ class ScheduleUtil:
     def add_job(self, date: datetime, exec_function: Callable, survey: Survey) -> None:
         """
         Adds a single job with an execution function. Job will be executed at the date,
-        shifted randomly by up to the survey's 'randomTimeShiftMinutes'.
+        shifted randomly by up to the survey's 'randomTimeShiftMinutes' earlier or later
+        (see send_window).
 
         :param date: The execution date of the job
         :param exec_function: The function to run at job execution
         :param survey: The survey to send
         :return: None
         """
-        jitter = survey.schedule.randomTimeShiftMinutes * 60 if survey.schedule else 0
+        earliest, jitter = self.send_window(date, survey)
         job_id = survey_job_id(date, survey)
         self.logger.debug(SU_ADD_JOB.format(job_id))
-        trigger = CronTrigger(year=date.year,
-                              month=date.month,
-                              day=date.day,
-                              hour=date.hour,
-                              minute=date.minute,
+        # APScheduler's jitter only adds time, so the job starts at the earliest time
+        trigger = CronTrigger(year=earliest.year,
+                              month=earliest.month,
+                              day=earliest.day,
+                              hour=earliest.hour,
+                              minute=earliest.minute,
+                              second=earliest.second,
                               jitter=jitter)
         self.scheduler.add_job(exec_function,
                                trigger=trigger,
                                args=[survey.name, job_id, date.strftime(SURVEY_DATE_FORMAT)],
                                id=job_id)
+
+    @staticmethod
+    def send_window(date: datetime, survey: Survey, now: datetime | None = None) -> tuple[datetime, int]:
+        """
+        When a survey date may be sent with the survey's 'randomTimeShiftMinutes': from that many
+        minutes before the date to that many minutes after it.
+
+        The window never starts in the past, so a date that is still to come is not lost: a
+        survey due in 3 minutes with a shift of 10 minutes is sent between one minute from now
+        and 10 minutes after the date. A date that is already over keeps its time.
+
+        :param date: the survey date
+        :param survey: the survey
+        :param now: the current time (default: now)
+        :return: the earliest send time and the random seconds that are added to it
+        """
+        shift = timedelta(minutes=survey.schedule.randomTimeShiftMinutes if survey.schedule else 0)
+        if not shift:
+            return date, 0
+        now = (now or datetime.now()).replace(microsecond=0)
+        earliest = max(date - shift, min(date, now + SHIFT_START_MARGIN))
+        return earliest, int((date + shift - earliest).total_seconds())
 
     def add_new_subscriber(self,
                            chat_id: int,

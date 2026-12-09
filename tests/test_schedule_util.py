@@ -103,11 +103,50 @@ def test_add_job_uses_the_random_time_shift_of_the_survey(scheduler, db_handler,
         "daily": [survey_entry("shifted", schedule=schedule), survey_entry("exact")],
     })
 
-    schedule_util.add_job(datetime(2026, 5, 15, 9, 0), dummy_job, schedule_util.config.surveys.get("shifted"))
-    schedule_util.add_job(datetime(2026, 5, 15, 9, 0), dummy_job, schedule_util.config.surveys.get("exact"))
+    date = (datetime.now() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    schedule_util.add_job(date, dummy_job, schedule_util.config.surveys.get("shifted"))
+    schedule_util.add_job(date, dummy_job, schedule_util.config.surveys.get("exact"))
+    shifted = schedule_util.scheduler.get_job(survey_job_id(date, schedule_util.config.surveys.get("shifted")))
+    exact = schedule_util.scheduler.get_job(survey_job_id(date, schedule_util.config.surveys.get("exact")))
 
-    assert schedule_util.scheduler.get_job("2026-05-15-09:00 shifted").trigger.jitter == 300
-    assert not schedule_util.scheduler.get_job("2026-05-15-09:00 exact").trigger.jitter
+    def fire_times(trigger, count):
+        now = datetime.now(trigger.timezone)
+        return [trigger.get_next_fire_time(None, now).replace(tzinfo=None) for _ in range(count)]
+
+    # randomly up to 5 minutes earlier or later
+    times = fire_times(shifted.trigger, 200)
+    assert all(date - timedelta(minutes=5) <= fire_time <= date + timedelta(minutes=5) for fire_time in times)
+    assert min(times) < date - timedelta(minutes=2) and max(times) > date + timedelta(minutes=2)
+    assert fire_times(exact.trigger, 1) == [date]
+
+
+SHIFTED_SCHEDULE = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": False, "times": ["09:00"],
+                    "randomTimeShiftMinutes": 10}
+
+
+@pytest.mark.parametrize("date, now, expected", [
+    # far ahead: 10 minutes before to 10 minutes after
+    (datetime(2027, 3, 2, 12, 0), datetime(2027, 3, 2, 8, 0), (datetime(2027, 3, 2, 11, 50), 1200)),
+    # due in 3 minutes: from one minute from now, still up to 10 minutes after
+    (datetime(2027, 3, 2, 8, 3), datetime(2027, 3, 2, 8, 0, 30, 5), (datetime(2027, 3, 2, 8, 1, 30), 690)),
+    # due in less than a minute: not before its own time
+    (datetime(2027, 3, 2, 8, 1), datetime(2027, 3, 2, 8, 0, 30), (datetime(2027, 3, 2, 8, 1), 600)),
+    # already over: keeps its time
+    (datetime(2027, 3, 2, 7, 0), datetime(2027, 3, 2, 8, 0), (datetime(2027, 3, 2, 7, 0), 600)),
+])
+def test_send_window_never_starts_in_the_past(scheduler, db_handler, config_dict, date, now, expected):
+    schedule_util = make_schedule_util(scheduler, db_handler, config_dict, surveys={
+        "start": [survey_entry("start", "start")],
+        "daily": [survey_entry("shifted", schedule=SHIFTED_SCHEDULE)],
+    })
+
+    assert schedule_util.send_window(date, schedule_util.config.surveys.get("shifted"), now) == expected
+
+
+def test_send_window_without_random_shift_is_the_date(schedule_util):
+    date = datetime(2027, 3, 2, 12, 0)
+
+    assert schedule_util.send_window(date, schedule_util.config.surveys.get("daily")) == (date, 0)
 
 
 def test_add_jobs_from_list_does_not_duplicate_existing_job(schedule_util):
@@ -197,14 +236,15 @@ def test_survey_days_are_counted_from_the_day_of_subscription(scheduler, db_hand
 
 
 def test_time_zone_offset_shifts_every_survey(scheduler, db_handler, config_dict):
+    # the participant's clock is one hour behind: their 09:00 is 10:00 on the server
     db_handler.get_time_offset.return_value = -3600
     schedule_util = make_schedule_util(scheduler, db_handler, config_dict)
 
     schedule_util.add_new_subscriber(chat_id=123, condition=0, exec_function=dummy_job)
 
     assert [call.args[3] for call in db_handler.insert_survey_dates.call_args_list] == [
-        [datetime(2026, 5, 16, 8, 0)],
-        [datetime(2026, 5, 18, 17, 0)],
+        [datetime(2026, 5, 16, 10, 0)],
+        [datetime(2026, 5, 18, 19, 0)],
     ]
 
 
