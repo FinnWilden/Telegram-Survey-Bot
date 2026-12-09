@@ -76,13 +76,25 @@ class TimeUtil:
     @staticmethod
     def apply_time_offset(date_time: datetime, offset: int) -> datetime:
         """
-        Applies the time zone offset to the given datetime object.
+        Converts a time on the participant's clock to the same moment on the server's clock.
+        A participant who is one hour ahead (offset 3600) gets a survey for 09:00 at 08:00
+        server time.
 
-        :param date_time: the date time object
-        :param offset: the time zone offset
-        :return: the updated datetime
+        :param date_time: the date and time on the participant's clock
+        :param offset: the time zone offset of the participant (see get_time_offset)
+        :return: the date and time on the server's clock
         """
-        return date_time + timedelta(seconds=offset)
+        return date_time - timedelta(seconds=offset)
+
+    @staticmethod
+    def participant_now(offset: int = 0) -> datetime:
+        """
+        The current date and time on the participant's clock.
+
+        :param offset: the time zone offset of the participant (see get_time_offset)
+        :return: the participant's current date and time
+        """
+        return datetime.now() + timedelta(seconds=offset)
 
     @staticmethod
     def get_date_time_in(
@@ -170,14 +182,17 @@ class TimeUtil:
         All dates and times at which a daily or end survey is sent to a participant who
         subscribes today, in chronological order.
 
+        The schedule's days and times are on the participant's clock; the returned datetimes
+        are on the server's clock.
+
         :param schedule: the survey's schedule
         :param wakeup_time: the participant's wake-up time; required with useTimeCalculation
         :param offset: the participant's time zone offset in seconds
-        :param today: the day of subscription (default: today)
+        :param today: the day of subscription (default: today on the participant's clock)
         :return: the list of datetimes
         """
         if schedule.useDayCalculation:
-            dates = TimeUtil.generate_date_list(schedule.surveyDays, today)
+            dates = TimeUtil.generate_date_list(schedule.surveyDays, today or TimeUtil.participant_now(offset))
         else:
             dates = list(schedule.dates)
 
@@ -215,7 +230,8 @@ class TimeUtil:
     @staticmethod
     def get_time_offset(participant_datetime: datetime) -> int:
         """
-        Calculates the time zone offset with the given datetime.
+        Calculates the time zone offset with the given datetime: how many seconds the
+        participant's clock is ahead of the server's clock (negative if it is behind).
 
         :param participant_datetime: the datetime of the participant
         :return: the time zone offset (int)

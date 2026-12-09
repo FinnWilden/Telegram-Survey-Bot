@@ -2,7 +2,9 @@ from datetime import datetime, time, timedelta
 
 import pytest
 
+import bot_utils.time_util as time_util_module
 from bot_utils.bot_utils import TimeSettings
+from bot_utils.config import SurveySchedule
 from bot_utils.time_util import TimeUtil
 
 
@@ -22,9 +24,10 @@ def test_get_date_time():
 def test_apply_time_offset():
     date_time = datetime(2026, 5, 15, 12, 0)
 
+    # the participant is one hour ahead: their 12:00 is 11:00 on the server
     result = TimeUtil.apply_time_offset(date_time, 3600)
 
-    assert result == datetime(2026, 5, 15, 13, 0)
+    assert result == datetime(2026, 5, 15, 11, 0)
 
 
 def test_get_date_time_in_with_given_start_time():
@@ -71,7 +74,7 @@ def test_generate_date_time_list_with_offset():
     )
 
     assert result == [
-        datetime(2026, 5, 15, 10, 0),
+        datetime(2026, 5, 15, 8, 0),
     ]
 
 
@@ -152,3 +155,34 @@ def test_get_time_offset_for_past_time():
     )
 
     assert TimeUtil.get_time_offset(participant_datetime) == -3600
+
+
+def evening_server_clock(monkeypatch):
+    """The server's clock shows 2027-03-02 20:00."""
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 3, 2, 20, 0)
+
+    monkeypatch.setattr(time_util_module, "datetime", Evening)
+
+
+def test_survey_times_are_on_the_participants_clock(monkeypatch):
+    evening_server_clock(monkeypatch)
+    schedule = SurveySchedule(useDayCalculation=True, surveyDays=[1], useTimeCalculation=False,
+                              times=[time(9, 0)])
+
+    # one hour behind the server: their 09:00 is 10:00 on the server, one hour ahead: 08:00
+    assert TimeUtil.survey_date_times(schedule, offset=-3600) == [datetime(2027, 3, 3, 10, 0)]
+    assert TimeUtil.survey_date_times(schedule, offset=3600) == [datetime(2027, 3, 3, 8, 0)]
+
+
+def test_survey_days_count_from_the_participants_today(monkeypatch):
+    evening_server_clock(monkeypatch)
+    schedule = SurveySchedule(useDayCalculation=True, surveyDays=[0, 1], useTimeCalculation=True,
+                              delayMinutesAfterWakeup=30)
+
+    # nine hours ahead, it is already 05:00 on 2027-03-03 for the participant: day 0 is the 3rd
+    result = TimeUtil.survey_date_times(schedule, wakeup_time=time(7, 0), offset=9 * 3600)
+
+    assert result == [datetime(2027, 3, 2, 22, 30), datetime(2027, 3, 3, 22, 30)]

@@ -681,6 +681,25 @@ async def subscribe_ask(
     db_handler.insert_message_id(chat_id, msg.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time())
 
 
+def remember_subscribe_answer(update: Update) -> None:
+    """
+    Remembers a participant's answer to a subscription question, valid or not, so it is
+    deleted together with the questions.
+    """
+    db_handler.insert_message_id(
+        update.effective_chat.id, update.message.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time()
+    )
+
+
+async def delete_subscribe_messages(chat_id: int) -> None:
+    """
+    Deletes the subscription questions and answers of a participant once the last answer
+    arrived, if 'deleteSubscriptionSetupMessages' is switched on.
+    """
+    if config_handler.config.linkDeletionSettings.deleteSubscriptionSetupMessages:
+        await delete_tracked_messages(db_handler.get_tracked_messages([chat_id], SurveyType.SUBSCRIBE))
+
+
 async def error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Logs errors caused by updates.
@@ -693,11 +712,13 @@ async def subscribe_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE)
     Handles the user's current local time and calculates the time offset.
     """
     chat_id = update.effective_chat.id
+    remember_subscribe_answer(update)
     offset = TimeUtil.get_time_offset(datetime.strptime(update.message.text, "%Y.%m.%d-%H:%M"))
     logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
     db_handler.insert_time_offset(chat_id, offset)
 
     if not config_handler.config.participantsEnterCondition and not config_handler.config.asks_wakeup_time:
+        await delete_subscribe_messages(chat_id)
         condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
         schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
         await send_subscribe_message(context, chat_id, condition)
@@ -729,12 +750,10 @@ async def subscribe_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TY
     Handles the user's wakeup time.
     """
     chat_id = update.effective_chat.id
+    remember_subscribe_answer(update)
 
-    if (
-    not config_handler.config.participantsEnterCondition
-    and config_handler.config.linkDeletionSettings.deleteSubscriptionSetupMessages
-    ):
-        await delete_tracked_messages(db_handler.get_tracked_messages([chat_id], SurveyType.SUBSCRIBE))
+    if not config_handler.config.participantsEnterCondition:
+        await delete_subscribe_messages(chat_id)
 
     wakeup_time: time = TimeUtil.get_time_from_str(update.message.text)
     logging.info(SUBSCRIPTION_WAKEUP_TIME.format(chat_id, wakeup_time))
@@ -763,9 +782,8 @@ async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE
     Handles the condition number entered by the user.
     """
     chat_id = update.effective_chat.id
-
-    if config_handler.config.linkDeletionSettings.deleteSubscriptionSetupMessages:
-        await delete_tracked_messages(db_handler.get_tracked_messages([chat_id], SurveyType.SUBSCRIBE))
+    remember_subscribe_answer(update)
+    await delete_subscribe_messages(chat_id)
 
     condition = int(update.message.text)
     logging.info(SUBSCRIPTION_GOT_CONDITION.format(chat_id, condition))
@@ -806,9 +824,7 @@ async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.D
     Fallback handler for invalid subscription conversation input.
     """
     chat_id = update.effective_chat.id
-    db_handler.insert_message_id(
-        chat_id, update.message.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time()
-    )
+    remember_subscribe_answer(update)
 
     state_code = context.user_data.get("subscribe_state")
 
