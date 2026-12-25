@@ -38,7 +38,7 @@ const wizard = require(corePath).create(input.data, require(yamlPath));
 const day = wizard.moment("2027-03-03");
 const person = { day, wakeup: 450, workStart: 555, workingDays: [0, 1, 3], subscribedAt: day };
 console.log(JSON.stringify(input.cases.map((text) => {
-  const { config, notes, problem } = wizard.read(text);
+  const { config, notes, problem } = wizard.read(text, input.file);
   if (problem) return { problem };
   const result = { config, notes, problems: wizard.check(config), written: wizard.write(config, "de") };
   result.again = wizard.read(result.written).config;
@@ -55,10 +55,10 @@ console.log(JSON.stringify(input.cases.map((text) => {
 """
 
 
-def run_wizard(texts: list[str]) -> list[dict]:
+def run_wizard(texts: list[str], file: str = "config.yml") -> list[dict]:
     process = subprocess.run(
         [NODE or "node", "-e", RUNNER, str(SOURCE / "core.js"), str(SOURCE / "vendor" / "js-yaml.min.js")],
-        input=json.dumps({"data": wizard_data(), "cases": texts}), capture_output=True, encoding="utf-8", timeout=60)
+        input=json.dumps({"data": wizard_data(), "cases": texts, "file": file}), capture_output=True, encoding="utf-8", timeout=60)
     assert process.returncode == 0, process.stderr
     return json.loads(process.stdout)
 
@@ -335,6 +335,14 @@ def test_example_dates_and_links_are_those_of_the_bot(results, tmp_path, index):
         [handler.get_url(survey, condition, "P7", 12345678, *((1, 0.5) if survey.randomisation else ()))
          for condition in range(config.condition_count)]
         for survey in config.surveys.all()]
+
+
+@needs_node
+def test_the_wizard_reads_json_files():
+    # tabs are allowed in JSON, but not in YAML
+    good, bad = run_wizard([json.dumps(base(), indent="\t"), '{"a": 1,}'], "config.json")
+    assert good["config"] == run_wizard([FILES[0]])[0]["config"] and not good["problems"]
+    assert bad["problem"]["code"] == "E102"
 
 
 # -- the page ---------------------------------------------------------------------------------------------

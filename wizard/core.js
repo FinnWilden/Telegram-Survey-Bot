@@ -140,7 +140,8 @@ const ConfigWizard = {
     function read(text, file = "config.yml") {
       let raw;
       try {
-        raw = jsyaml.load(text.replace(/^\ufeff/, ""), { schema, json: true });
+        const content = text.replace(/^\ufeff/, "");
+        raw = file.toLowerCase().endsWith(".json") ? JSON.parse(content) : jsyaml.load(content, { schema, json: true });
       } catch (error) {
         return { problem: { code: "E102", path: [], values: { file, line: error.mark && error.mark.line + 1, detail: error.reason ?? String(error) } } };
       }

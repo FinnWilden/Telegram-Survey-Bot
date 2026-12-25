@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-ZXKGHKnXhsHFEaxNCBUz6rlZxZ6gPt4ULekfp09HDx8=' 'sha256-kSHwkFqMFzz/O/rMklhWbUwPtAcbJF92eFLfMGaeXrw=' 'sha256-+4X4FIZrPbcM0fKkiiRrFrC7WwO+Xrk866DCP+GlMVM=' 'sha256-/MjU4fLYA7DSyJXgeTWTskaReK9Gx5LzMgCuKWPzGUI='; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-ZXKGHKnXhsHFEaxNCBUz6rlZxZ6gPt4ULekfp09HDx8=' 'sha256-KN+u9PjA8RvNyM/sw/Nl/H18sfJNMaOTqUKWOCYPEK4=' 'sha256-+4X4FIZrPbcM0fKkiiRrFrC7WwO+Xrk866DCP+GlMVM=' 'sha256-/MjU4fLYA7DSyJXgeTWTskaReK9Gx5LzMgCuKWPzGUI='; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Survey bot config wizard</title>
 <style>
@@ -295,7 +295,8 @@ const ConfigWizard = {
     function read(text, file = "config.yml") {
       let raw;
       try {
-        raw = jsyaml.load(text.replace(/^\ufeff/, ""), { schema, json: true });
+        const content = text.replace(/^\ufeff/, "");
+        raw = file.toLowerCase().endsWith(".json") ? JSON.parse(content) : jsyaml.load(content, { schema, json: true });
       } catch (error) {
         return { problem: { code: "E102", path: [], values: { file, line: error.mark && error.mark.line + 1, detail: error.reason ?? String(error) } } };
       }
