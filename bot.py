@@ -234,7 +234,7 @@ def init_handlers(app: Application) -> None:
             states[TIMEZONE_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_timezone)]
 
         if config_handler.config.participantsEnterCondition:
-            regex_str = "^[0-%d]$" % (config_handler.get_condition_count() - 1)
+            regex_str = "^(%s)$" % "|".join(str(number) for number in range(config_handler.get_condition_count()))
             states[CONDITION_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_condition)]
 
         if config_handler.config.asks_wakeup_time:

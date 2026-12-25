@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import yaml
 from rich.console import Console
+from telegram import Chat, Message, Update
 from telegram.ext import ConversationHandler
 
 import bot
@@ -335,6 +336,32 @@ async def test_several_conditions_keep_their_own_urls(tmp_path, config_dict, mon
             link(urls["start"][condition], number),
             link(urls["daily"][condition], number),
         ]
+
+
+@pytest.mark.parametrize("count", [2, 3, 10, 11, 25])
+@pytest.mark.asyncio
+async def test_every_condition_number_can_be_entered(tmp_path, config_dict, monkeypatch, count):
+    urls = [f"https://survey.example/start-{condition}/{{participant}}" for condition in range(count)]
+    study = Study(tmp_path, config_dict, monkeypatch, participantsEnterCondition=True,
+                  survey_settings={"start": {"url": urls}})
+    app = Mock()
+    bot.init_handlers(app)
+    [conversation] = [call.args[0] for call in app.add_handler.call_args_list
+                      if isinstance(call.args[0], ConversationHandler)]
+    [handler] = conversation.states[bot.CONDITION_STATE]
+
+    def is_accepted(text):
+        message = Message(message_id=1, date=datetime.now(), chat=Chat(101, "private"), text=text)
+        return bool(handler.check_update(Update(update_id=1, message=message)))
+
+    assert [number for number in range(count + 100) if is_accepted(str(number))] == list(range(count))
+    assert not any(is_accepted(text) for text in ("", "-1", "01", "1.5", "one", "0 1", "0|1"))
+
+    # the highest number leads to the last url
+    context = study.context()
+    await bot.subscribe(study.update(101), context)
+    await handler.callback(study.update(101, str(count - 1)), context)
+    assert study.telegram.urls_for(101) == [link(urls[-1], study.number(101))]
 
 
 @pytest.mark.asyncio
