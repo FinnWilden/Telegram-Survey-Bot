@@ -379,7 +379,9 @@ async def test_callback_no_of_an_unknown_survey_only_removes_the_question(update
 
 
 @pytest.mark.asyncio
-async def test_reminder_question_names_the_survey_in_its_buttons(mock_config_handler, config_dict, monkeypatch):
+async def test_reminder_question_names_the_survey_in_its_buttons(
+        mock_config_handler, mock_db_handler, config_dict, monkeypatch):
+    mock_db_handler.query_reminder_recipients.return_value = [123]
     surveys = {
         "start": [survey_entry("start", "start")],
         "daily": [survey_entry("daily", reminder={"enabled": True, "delayHours": 2, "message": "Did you do it?"})],

@@ -331,6 +331,21 @@ class DbHandler:
             reminders.setdefault(key, []).append(row["chat_id"])
         return reminders
 
+    def query_reminder_recipients(self, date_str: str, survey_name: str) -> list[int]:
+        """
+        Query the participants who still have to get a planned reminder. Those who unsubscribed
+        after it was planned are not included.
+
+        :param date_str: The reminder date string ("%Y-%m-%d-%H:%M")
+        :param survey_name: The name of the survey the reminder belongs to
+        :return: list of chat ids
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(
+                SELECT_OPEN_SUBSCRIBERS_AT, (date_str, REMINDER_TYPE, survey_name)
+            ).fetchall()
+        return [row["chat_id"] for row in rows]
+
     def set_delivery_state(
         self,
         chat_ids: list[int],

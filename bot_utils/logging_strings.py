@@ -36,6 +36,7 @@ SUBSCRIPTION_FINISHED = "Send subscribe survey to {}"
 UNSUBSCRIBE = "Got unsubscribe command from {}"
 SEND_SURVEY = "Send {} to {}"
 SEND_REMINDER = "Send reminder of {} to {}"
+REMINDER_NOT_NEEDED = "No reminder of {} for {}: unsubscribed after the link was sent"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
 SEND_RETRY = "{} of {} participant(s) could not be reached yet. Trying again in {} seconds."
 SEND_MISSED = (
