@@ -10,6 +10,7 @@ import yaml
 
 from bot_utils.config import (
     PARTICIPANT_PLACEHOLDER,
+    PROMPT_PLACEHOLDER,
     Config,
     Survey,
     find_old_format_settings,
@@ -115,14 +116,20 @@ class ConfigHandler:
         survey: Survey,
         condition: int,
         participant_number: str | None = None,
+        prompt_id: int | None = None,
     ) -> str:
         """
-        Return the link of a survey for a condition.
+        Return the link of a survey for a condition, with the values of the placeholders.
 
-        The participant's number replaces the placeholder in the configured url, if the
-        study uses participant numbers.
+        :param participant_number: replaces {participant}, if the study uses participant numbers
+        :param prompt_id: replaces {prompt}
         """
         url = survey.url_for(condition)
+
+        if PROMPT_PLACEHOLDER in url:
+            if prompt_id is None:
+                raise ValueError("A prompt ID is required because the url contains '{prompt}'")
+            url = url.replace(PROMPT_PLACEHOLDER, str(prompt_id))
 
         if not self.config.useParticipantNumbers:
             return url

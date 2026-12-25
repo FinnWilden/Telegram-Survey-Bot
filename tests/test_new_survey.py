@@ -59,9 +59,10 @@ def test_archive_keeps_everything_and_the_running_database_starts_empty(filled_d
 
     filled_db.archive_and_reset(archive)
 
-    for table in ("subscribers", "participants", "participant_numbers", "offsets", "outbound_messages", "messages"):
+    for table in ("prompts", "subscriptions", "participants", "participant_numbers", "offsets", "outbound_messages", "messages"):
         assert row_count(archive, table) == 1, table
-    assert row_count(db_module.DB_FILE, "subscribers") == 0
+    assert row_count(db_module.DB_FILE, "prompts") == 0
+    assert row_count(db_module.DB_FILE, "subscriptions") == 0
     assert row_count(db_module.DB_FILE, "participants") == 0
     assert row_count(db_module.DB_FILE, "participant_numbers") == 0
     assert row_count(db_module.DB_FILE, "outbound_messages") == 0
@@ -119,7 +120,7 @@ def test_failed_copy_leaves_the_running_survey_unchanged(filled_db, monkeypatch)
 
     assert not archive.exists()
     assert row_count(db_module.DB_FILE, "participants") == 1
-    assert row_count(db_module.DB_FILE, "subscribers") == 1
+    assert row_count(db_module.DB_FILE, "prompts") == 1
 
 
 def _row_connection(connect):
@@ -173,6 +174,8 @@ async def test_new_survey_saves_the_old_one_and_lets_everyone_subscribe_again(ru
     assert len(archived_export) == 1
     assert "101" in (archived_export[0] / "participants.csv").read_text(encoding="utf-8-sig")
     assert "101" not in (tmp_path / "export" / "participants.csv").read_text(encoding="utf-8-sig")
+    analysis = (archived_export[0] / "analysis" / "prompts.csv").read_text(encoding="utf-8-sig")
+    assert old_number in analysis
 
     # survey dates and reminders of the old survey are gone, the background jobs stay
     assert {job.id for job in study.scheduler.get_jobs()} == bot.BACKGROUND_JOB_IDS
@@ -336,10 +339,6 @@ def test_without_new_survey_function_the_key_does_nothing(tmp_path, monkeypatch)
 END_REMINDER = {"end": {"reminder": {"enabled": True, "delayHours": 1, "message": "Done?"}}}
 
 
-async def answer_no_to_reminder(study, chat_id, reminder_date_str, question_message_id=999):
-    await study.answer_reminder(chat_id, reminder_date_str, "end", message_id=question_message_id)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("close_survey", ["new survey", "unsubscribe"])
 async def test_no_to_a_reminder_of_a_closed_survey_only_removes_the_question(
@@ -348,7 +347,7 @@ async def test_no_to_a_reminder_of_a_closed_survey_only_removes_the_question(
     study = make_running_study(tmp_path, config_dict, monkeypatch, survey_settings=END_REMINDER)
     await study.subscribe(101)
     await study.send_end()
-    [(reminder_date_str, _)] = study.reminders()
+    [[prompt_id]] = study.reminders().values()
 
     if close_survey == "new survey":
         bot.start_new_survey()
@@ -357,7 +356,7 @@ async def test_no_to_a_reminder_of_a_closed_survey_only_removes_the_question(
     study.telegram.clear()
     caplog.set_level(logging.INFO)
 
-    await answer_no_to_reminder(study, 101, reminder_date_str)
+    await study.answer_reminder(101, prompt_id, message_id=999)
 
     assert deleted(study)[-1] == (101, 999)  # the question disappears as before
     assert study.telegram.urls_for(101) == []  # no end link of the old survey
@@ -370,9 +369,9 @@ async def test_no_to_a_current_reminder_still_sends_the_end_link(tmp_path, confi
     study = make_running_study(tmp_path, config_dict, monkeypatch, survey_settings=END_REMINDER)
     await study.subscribe(101)
     await study.send_end()
-    [(reminder_date_str, _)] = study.reminders()
+    [[prompt_id]] = study.reminders().values()
     study.telegram.clear()
 
-    await answer_no_to_reminder(study, 101, reminder_date_str)
+    await study.answer_reminder(101, prompt_id, message_id=999)
 
     assert len(study.telegram.urls_for(101)) == 1

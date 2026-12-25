@@ -391,6 +391,8 @@ def test_former_block_can_stay_next_to_the_other_setting(load):
     # the right name in the wrong place
     ({"helpEnabled": False}, "helpEnabled", "help.helpEnabled"),
     ({"texts": {"useParticipantNumbers": True}}, "texts.useParticipantNumbers", "useParticipantNumbers"),
+    ({"analysisExport": {"dailytime": "03:00"}}, "analysisExport.dailytime", "analysisExport.dailyTime"),
+    ({"adminIds": [1]}, "adminIds", "analysisExport.adminIds"),
     ({"colour": "blue"}, "colour", None),
     # settings of a survey with the wrong indentation: no similar name of another setting
     ({"times": ["09:00"]}, "times", None),

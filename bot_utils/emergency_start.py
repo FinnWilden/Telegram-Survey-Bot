@@ -24,9 +24,9 @@ from typing import Callable
 
 from bot_utils.config import Survey
 from bot_utils.bot_enums import DeliveryState
-from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler
+from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.logging_strings import *
-from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
+from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
 
 
 class EmergencyStart:
@@ -45,7 +45,8 @@ class EmergencyStart:
                  schedule_util: ScheduleUtil,
                  db_handler: DbHandler,
                  exec_function: Callable,
-                 reminder_function: Callable) -> None:
+                 reminder_function: Callable,
+                 start_links_function: Callable) -> None:
         """
         Constructor.\n
         After initializing all fields, this constructor will automatically run the check, if an emergency-start
@@ -55,21 +56,23 @@ class EmergencyStart:
         :param db_handler: the database handler instance
         :param exec_function: the send notification broadcast function of the bot main file
         :param reminder_function: the send survey reminder function of the bot main file
+        :param start_links_function: the send start links function of the bot main file
         """
         self.schedule_util = schedule_util
         self.db_handler = db_handler
         self.logger = logging.getLogger(__name__)
-        self.progress(exec_function, reminder_function)
+        self.progress(exec_function, reminder_function, start_links_function)
 
     def _survey(self, name: str) -> Survey | None:
         return self.schedule_util.config.surveys.get(name)
 
-    def progress(self, exec_function: Callable, reminder_function: Callable) -> None:
+    def progress(self, exec_function: Callable, reminder_function: Callable, start_links_function: Callable) -> None:
         """
         Handles the whole emergency-start progress.
 
         :param exec_function: the send notification broadcast function of the bot main file
         :param reminder_function: the send survey reminder function of the bot main file
+        :param start_links_function: the send start links function of the bot main file
         :return: None
         """
         self.mark_missed()
@@ -79,19 +82,26 @@ class EmergencyStart:
 
         known_dates = [(date, survey) for date, name in future_dates if (survey := self._survey(name)) is not None]
         known_reminders = [
-            (date, survey, chat_ids)
-            for (date, name), chat_ids in future_reminders.items()
+            (date, survey, prompt_ids)
+            for (date, name), prompt_ids in future_reminders.items()
             if (survey := self._survey(name)) is not None and survey.reminder.enabled
         ]
 
-        count = len(known_dates) + len(known_reminders)
+        # participants whose start links did not arrive before the bot was stopped
+        waiting_for_start = list(dict.fromkeys(
+            prompt.chat_id for prompt in self.db_handler.query_open_start_prompts()
+            if self._survey(prompt.survey) is not None
+        ))
+
+        count = len(known_dates) + len(known_reminders) + len(waiting_for_start)
         if count:
             if self.ask_for_emergency_start(count):
+                self.restore_start_links(waiting_for_start, start_links_function)
                 self.restore_scheduler_entries(known_dates, exec_function)
                 self.restore_reminders(known_reminders, reminder_function)
             else:
                 if self.ask_for_database_cleanup():
-                    self.db_handler.delete_all_subscribers()
+                    self.db_handler.unsubscribe_all()
                     self.logger.info(EMERGENCY_DATES_IGNORE_DELETE.format(count))
                 else:
                     self.logger.info(EMERGENCY_DATES_IGNORE.format(count))
@@ -120,21 +130,25 @@ class EmergencyStart:
             if survey is None or self._survey_date_is_open(date, name, now):
                 continue
             date_str = date.strftime(SURVEY_DATE_FORMAT)
-            chat_ids = [
-                chat_id for chat_id, _ in
-                self.db_handler.query_subscribers_by_date_survey(date_str, survey.survey_type, name)
-            ]
-            self.db_handler.set_delivery_state(
-                chat_ids, date_str, survey.survey_type.name, name, DeliveryState.MISSED)
-            missed[f"link of '{name}'"] += len(chat_ids)
+            prompts = self.db_handler.query_open_prompts(date_str, survey.survey_type, name)
+            self.db_handler.set_prompt_state([prompt.id for prompt in prompts], DeliveryState.MISSED)
+            missed[f"link of '{name}'"] += len(prompts)
 
-        for (date, name), chat_ids in self.db_handler.query_reminders().items():
+        for prompt in self.db_handler.query_open_start_prompts():
+            if not self._reminder_is_open(datetime.strptime(prompt.date, SURVEY_DATE_FORMAT), now):
+                self.db_handler.set_prompt_state([prompt.id], DeliveryState.MISSED)
+                missed[f"link of '{prompt.survey}'"] += 1
+
+        for (date, name), prompt_ids in self.db_handler.query_reminders().items():
             survey = self._survey(name)
             if survey is None or not survey.reminder.enabled or self._reminder_is_open(date, now):
                 continue
-            self.db_handler.set_delivery_state(
-                chat_ids, date.strftime(SURVEY_DATE_FORMAT), REMINDER_TYPE, name, DeliveryState.MISSED)
-            missed[f"reminder of '{name}'"] += len(chat_ids)
+            self.db_handler.set_reminder_state(prompt_ids, DeliveryState.MISSED)
+            missed[f"reminder of '{name}'"] += len(prompt_ids)
+
+        # dates of surveys that are not in the config are never sent; see report_unknown_surveys()
+        known_names = [survey.name for survey in self.schedule_util.config.surveys.all()]
+        self.db_handler.set_unknown_surveys_missed(known_names, now.strftime(SURVEY_DATE_FORMAT))
 
         if missed:
             details = ", ".join(f"{label} ({count})" for label, count in sorted(missed.items()))
@@ -159,12 +173,12 @@ class EmergencyStart:
         """
         Queries the stored reminders that are still ahead or can still be sent late.
 
-        :return: (reminder date, survey name) -> chat ids to remind
+        :return: (reminder date, survey name) -> prompt IDs
         """
         datetime_now = datetime.now()
         return {
-            key: chat_ids
-            for key, chat_ids in self.db_handler.query_reminders().items()
+            key: prompt_ids
+            for key, prompt_ids in self.db_handler.query_reminders().items()
             if self._reminder_is_open(key[0], datetime_now)
         }
 
@@ -174,15 +188,22 @@ class EmergencyStart:
         """
         Reschedules stored reminders as reminders (question with Yes/No buttons).
 
-        :param future_reminders: (reminder date, survey, chat ids to remind)
+        :param future_reminders: (reminder date, survey, prompt IDs)
         :param reminder_function: the send survey reminder function of the bot main file
         :return: None
         """
         if not future_reminders:
             return
         self.logger.info(EMERGENCY_REMINDERS_RESCHEDULE.format(len(future_reminders)))
-        for reminder_date, survey, chat_ids in future_reminders:
-            self.schedule_util.schedule_reminder_at(reminder_function, reminder_date, chat_ids, survey)
+        for reminder_date, survey, prompt_ids in future_reminders:
+            self.schedule_util.schedule_reminder_at(reminder_function, reminder_date, prompt_ids, survey)
+
+    def restore_start_links(self, chat_ids: list[int], start_links_function: Callable) -> None:
+        """
+        Sends the start links again that did not arrive before the bot was stopped.
+        """
+        for chat_id in chat_ids:
+            self.schedule_util.schedule_retry(start_links_function, 0, [chat_id], start_links_job_id(chat_id))
 
     def get_future_survey_dates(self) -> list[tuple[datetime, str]]:
         """

@@ -37,6 +37,10 @@ from bot_utils.default_texts import (
 # Placeholder in the survey urls that is replaced by the participant's number. It may stand
 # anywhere in the url and switches the participant numbers on; every url must contain it then.
 PARTICIPANT_PLACEHOLDER = "{participant}"
+# Replaced by the prompt ID, which is different for every link a participant gets (see
+# bot_utils/prompts.py). It is optional in every url.
+PROMPT_PLACEHOLDER = "{prompt}"
+PLACEHOLDERS = (PARTICIPANT_PLACEHOLDER, PROMPT_PLACEHOLDER)
 # Text in curly brackets, also with one bracket missing: "{name}", "{name" or "name}"
 _PLACEHOLDER_LIKE = re.compile(r"\{[^{}/?&=#]*\}?|[^{}/?&=#]*\}")
 
@@ -44,6 +48,11 @@ DEFAULT_PARTICIPANT_NUMBER_DIGITS = 5
 
 # How late a survey link or reminder may still be sent, e.g. after an internet outage
 DEFAULT_MAX_SEND_DELAY_MINUTES = 15
+
+# Column separator of the files for the data analysis; ";" opens in Excel with a double click,
+# also with German regional settings
+DEFAULT_EXPORT_SEPARATOR = ";"
+EXPORT_SEPARATORS = (";", ",", "\t")
 
 # SQLite integers hold at most 19 digits; 18 keeps every number of that length storable.
 MAX_PARTICIPANT_NUMBER_DIGITS = 18
@@ -151,16 +160,31 @@ class ConfigValidationException(Exception):
         super().__init__("\n".join(message_list))
 
 
-def find_misspelled_placeholder(url: str) -> str | None:
+def find_misspelled_placeholder(url: str) -> tuple[str, str] | None:
     """
-    A misspelled '{participant}' in a url, e.g. "{particpant}" or "{Participant}", or None.
-    Other text in curly brackets is not reported; it may belong to the survey tool.
+    A misspelled placeholder in a url and the right one, e.g. ("{particpant}", "{participant}"),
+    or None. Other text in curly brackets is not reported; it may belong to the survey tool.
     """
-    word = PARTICIPANT_PLACEHOLDER.strip("{}")
-    for candidate in _PLACEHOLDER_LIKE.findall(url.replace(PARTICIPANT_PLACEHOLDER, "")):
-        if get_close_matches(candidate.strip("{} ").lower(), [word]):
-            return candidate
+    for placeholder in PLACEHOLDERS:
+        url = url.replace(placeholder, "")
+    for candidate in _PLACEHOLDER_LIKE.findall(url):
+        written = candidate.strip("{} ").lower()
+        for placeholder in PLACEHOLDERS:
+            word = placeholder.strip("{}")
+            # stricter for short words, which are similar to many others
+            if written.startswith(word) or get_close_matches(written, [word], cutoff=0.6 if len(word) > 10 else 0.75):
+                return candidate, placeholder
     return None
+
+
+def parse_time(value: object) -> time | None:
+    """
+    A time of the config ("HH:MM" in quotes), or None if the value is no such time.
+    """
+    match = TIME_PATTERN.match(value) if isinstance(value, str) else None
+    if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+        return None
+    return time(int(match.group(1)), int(match.group(2)))
 
 
 def find_old_format_settings(data: dict) -> list[str]:
@@ -648,12 +672,12 @@ class _SurveyParser:
     def _time_list(self, data: dict) -> list[time]:
         times: list[time] = []
         for value in self._list(data, "times", '["10:00", "18:30"]'):
-            match = TIME_PATTERN.match(value) if isinstance(value, str) else None
-            if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+            moment = parse_time(value)
+            if moment is None:
                 self.error(f"'schedule.times' contains {value!r}, which is not a time in the format \"HH:MM\". "
                            "Write every time in quotes, e.g. \"18:30\".")
                 return []
-            times.append(time(int(match.group(1)), int(match.group(2))))
+            times.append(moment)
         self._no_duplicates("times", times, [moment.strftime("%H:%M") for moment in times])
         return sorted(times)
 
@@ -753,6 +777,50 @@ class Help:
 
 
 @dataclass
+class AnalysisExport:
+    """
+    The files for the data analysis, see bot_utils/analysis_export.py. They can always be written
+    with the start option --export; the settings add other ways to get them.
+    """
+    dailyTime: time | None = None      # time of the automatic daily export; None: no daily export
+    separator: str = DEFAULT_EXPORT_SEPARATOR
+    adminIds: list[int] = field(default_factory=list)   # Telegram IDs that may use /export; empty: no command
+
+
+def parse_analysis_export(block: object, errors: list[str]) -> AnalysisExport:
+    """
+    Read the block 'analysisExport' of the config. Collects an error for every wrong value.
+    """
+    result = AnalysisExport()
+    if block is None:
+        return result
+    if not isinstance(block, dict):
+        errors.append("'analysisExport' must consist of settings such as 'dailyTime', indented below it.")
+        return result
+
+    if "dailyTime" in block:
+        result.dailyTime = parse_time(block["dailyTime"])
+        if result.dailyTime is None:
+            errors.append("'analysisExport.dailyTime' must be a time in the format \"HH:MM\" in quotes, e.g. \"03:00\". "
+                          "The files for the data analysis are then written every day at this time. "
+                          "Remove the line if you do not need this.")
+    if "separator" in block:
+        result.separator = block["separator"]
+        if result.separator not in EXPORT_SEPARATORS:
+            errors.append("'analysisExport.separator' must be \";\", \",\" or \"\\t\" (tab). It separates the columns "
+                          "of the files for the data analysis.")
+    if "adminIds" in block:
+        ids = block["adminIds"]
+        if not isinstance(ids, list) or not all(
+                isinstance(item, int) and not isinstance(item, bool) and item > 0 for item in ids):
+            errors.append("'analysisExport.adminIds' must be a list of Telegram IDs, e.g. adminIds: [123456789]. "
+                          "These people can request the files for the data analysis with /export.")
+        else:
+            result.adminIds = ids
+    return result
+
+
+@dataclass
 class Config:
     """
     The settings of a study. Only the settings without a default value must be in the config
@@ -779,6 +847,7 @@ class Config:
     useParticipantNumbers: bool | None = None
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
+    analysisExport: AnalysisExport | dict | None = None
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
     def __post_init__(self, linkDeletionSettings: dict | None) -> None:
@@ -809,6 +878,9 @@ class Config:
             defaults = {"helpEnabled": True, **DEFAULT_HELP_TEXTS[language]}
             self.help = Help(**_with_defaults("help", self.help, defaults, errors))
 
+        if not isinstance(self.analysisExport, AnalysisExport):
+            self.analysisExport = parse_analysis_export(self.analysisExport, errors)
+
         if not isinstance(self.surveys, Surveys):
             try:
                 self.surveys = parse_surveys(self.surveys, language)
@@ -833,6 +905,16 @@ class Config:
             elif isinstance(block, dict) and name in block:
                 errors.append(f"'{name}' is in the config twice. Remove it from the block '{FORMER_BLOCK}'; "
                               "the block is no longer needed.")
+
+    @property
+    def number_digits(self) -> int:
+        """
+        Length of new participant numbers. Everyone gets a number, also when the links do not
+        contain it; the setting is only checked when they do, so a wrong value is ignored here.
+        """
+        digits = self.participantNumberDigits
+        valid = isinstance(digits, int) and not isinstance(digits, bool) and 1 <= digits <= MAX_PARTICIPANT_NUMBER_DIGITS
+        return digits if valid else DEFAULT_PARTICIPANT_NUMBER_DIGITS
 
     @property
     def asks_wakeup_time(self) -> bool:
@@ -865,6 +947,7 @@ _KNOWN_SETTINGS = {
     "": [*(setting.name for setting in fields(Config)), FORMER_BLOCK],
     "texts.": [setting.name for setting in fields(Texts)],
     "help.": [setting.name for setting in fields(Help)],
+    "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }
 _SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}

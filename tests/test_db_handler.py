@@ -6,8 +6,9 @@ from datetime import datetime, timedelta
 import pytest
 
 import bot_utils.db_handler as db_module
-from bot_utils.bot_enums import SurveyType
-from bot_utils.db_handler import REMINDER_TYPE, DbHandler
+from conftest import plan_reminder
+from bot_utils.bot_enums import DeliveryState, SurveyType
+from bot_utils.db_handler import DbHandler
 
 
 @pytest.fixture
@@ -30,7 +31,8 @@ def test_initializes_database_tables(db_handler):
         )
         table_names = {row["name"] for row in cursor.fetchall()}
 
-    assert {"subscribers", "messages", "offsets", "conditions"} <= table_names
+    assert {"prompts", "subscriptions", "messages", "offsets", "conditions"} <= table_names
+    assert "subscribers" not in table_names  # the table of older versions
 
 
 def add_dates(db_handler, chat_id, dates, condition=0, survey_type=SurveyType.DAILY, survey_name="daily"):
@@ -55,24 +57,21 @@ def test_get_condition_raises_for_unknown_subscriber(db_handler):
         db_handler.get_condition(999)
 
 
-def test_update_subscriber_condition(db_handler):
-    add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=1)
-
-    db_handler.update_subscriber_condition(123, 3)
-
-    assert db_handler.get_condition(123) == 3
+def open_prompts(db_handler, date_str, survey_type, survey_name):
+    return [(prompt.chat_id, prompt.condition)
+            for prompt in db_handler.query_open_prompts(date_str, survey_type, survey_name)]
 
 
-def test_query_subscribers_by_date_survey(db_handler):
+def test_query_open_prompts(db_handler):
     add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2, survey_name="morning")
     add_dates(db_handler, 456, [datetime(2026, 5, 15, 9, 0)], condition=1, survey_name="morning")
     add_dates(db_handler, 789, [datetime(2026, 5, 15, 9, 0)], condition=1, survey_name="evening")
 
-    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.DAILY, "morning") == [
+    assert open_prompts(db_handler, "2026-05-15-09:00", SurveyType.DAILY, "morning") == [
         (123, 2),
         (456, 1),
     ]
-    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.END, "morning") == []
+    assert open_prompts(db_handler, "2026-05-15-09:00", SurveyType.END, "morning") == []
 
 
 def test_two_surveys_at_the_same_time_are_both_stored(db_handler):
@@ -88,27 +87,37 @@ def test_two_surveys_at_the_same_time_are_both_stored(db_handler):
 def test_same_survey_date_is_stored_once(db_handler):
     add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0), datetime(2026, 5, 15, 9, 0)])
 
-    assert db_handler.query_subscribers_by_date_survey("2026-05-15-09:00", SurveyType.DAILY, "daily") == [(123, 0)]
+    assert open_prompts(db_handler, "2026-05-15-09:00", SurveyType.DAILY, "daily") == [(123, 0)]
 
 
-def test_insert_reminder_entries(db_handler):
-    date_str = "2026-05-15-18:00"
+def test_reminders_belong_to_their_prompt(db_handler):
+    date_str = "2099-05-15-18:00"
+    ids = [*plan_reminder(db_handler, [111], date_str, "final", condition=0),
+           *plan_reminder(db_handler, [222], date_str, "final", condition=1)]
 
-    db_handler.insert_reminder_entries("final", [(111, 0), (222, 1)], date_str)
-
-    assert db_handler.get_reminder_condition(111, date_str, "final") == 0
-    assert db_handler.get_reminder_condition(222, date_str, "final") == 1
+    assert [(p.id, p.chat_id, p.condition) for p in db_handler.query_open_reminders(ids)] == [
+        (ids[0], 111, 0), (ids[1], 222, 1)]
+    assert [p.id for p in db_handler.query_open_reminders([ids[1]])] == [ids[1]]
     # reminders are not survey dates: a broadcast of the survey at that time must not find them
-    assert db_handler.query_subscribers_by_date_survey(date_str, SurveyType.END, "final") == []
+    assert open_prompts(db_handler, date_str, SurveyType.END, "final") == []
 
 
-def test_get_reminder_condition_raises_for_unknown_entry(db_handler):
-    db_handler.insert_reminder_entries("final", [(123, 0)], "2026-05-15-18:00")
+def test_prompt_of_a_reminder_answer(db_handler):
+    date_str = "2099-05-15-18:00"
+    [prompt_id] = plan_reminder(db_handler, [123], date_str, "final")
 
+    assert db_handler.get_prompt_of_running_subscription(123, prompt_id).survey == "final"
+    # the buttons of questions sent by v3.0.0 contain the reminder date and the survey
+    assert db_handler.get_prompt_by_reminder(123, date_str, "final").id == prompt_id
+    for chat_id, survey_name in ((999, "final"), (123, "other")):
+        with pytest.raises(LookupError):
+            db_handler.get_prompt_by_reminder(chat_id, date_str, survey_name)
     with pytest.raises(LookupError):
-        db_handler.get_reminder_condition(999, "2026-05-15-18:00", "final")
+        db_handler.get_prompt_of_running_subscription(999, prompt_id)  # prompt of someone else
+
+    db_handler.unsubscribe(123)
     with pytest.raises(LookupError):
-        db_handler.get_reminder_condition(123, "2026-05-15-18:00", "other")
+        db_handler.get_prompt_of_running_subscription(123, prompt_id)
 
 
 def test_query_survey_dates(db_handler):
@@ -118,12 +127,17 @@ def test_query_survey_dates(db_handler):
     assert db_handler.query_survey_dates() == [(datetime(2026, 5, 15, 9, 0), "daily")]
 
 
-def test_delete_all_subscribers(db_handler):
+def test_unsubscribe_all(db_handler):
     add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2)
+    add_dates(db_handler, 456, [datetime(2026, 5, 15, 9, 0)], condition=2)
+    db_handler.set_condition(456, 2)
 
-    db_handler.delete_all_subscribers()
+    db_handler.unsubscribe_all()
 
     assert db_handler.is_already_subscribed(123) is False
+    assert db_handler.is_already_subscribed(456) is False
+    assert db_handler.query_survey_dates() == []
+    assert db_handler.get_used_conditions() == []
 
 
 def test_set_and_get_used_condition(db_handler):
@@ -144,14 +158,14 @@ def test_get_used_conditions(db_handler):
     assert sorted(db_handler.get_used_conditions()) == [0, 2]
 
 
-def test_remove_subscriber_removes_subscriber_messages_and_condition(db_handler):
+def test_unsubscribe_ends_the_subscription_and_frees_the_condition(db_handler):
     chat_id = 123
 
     add_dates(db_handler, chat_id, [datetime(2026, 5, 15, 9, 0)], condition=2)
     db_handler.insert_message_id(chat_id, 555, "DAILY:daily")
     db_handler.set_condition(chat_id, 2)
 
-    db_handler.remove_subscriber(chat_id)
+    db_handler.unsubscribe(chat_id)
 
     assert db_handler.is_already_subscribed(chat_id) is False
     assert db_handler.get_tracked_messages([chat_id], "DAILY:daily") == []
@@ -175,7 +189,9 @@ def test_subscribers_table_from_before_named_surveys_is_migrated(tmp_path, monke
 
     # the old dates belong to no survey of the config any more, but the participant stays subscribed
     assert migrated.query_survey_dates() == [(datetime(2099, 1, 1, 9, 0), "")]
-    assert migrated.query_reminders() == {(datetime(2099, 1, 2, 10, 0), ""): [1]}
+    [((reminder_date, name), prompt_ids)] = migrated.query_reminders().items()
+    assert (reminder_date, name) == (datetime(2099, 1, 2, 10, 0), "")
+    assert [prompt.chat_id for prompt in migrated.query_open_reminders(prompt_ids)] == [1]
     assert migrated.is_already_subscribed(1) is True
     assert migrated.get_condition(1) == 1
     migrated.insert_survey_dates(1, SurveyType.DAILY, "morning", [datetime(2099, 1, 1, 9, 0)], 1)
@@ -252,7 +268,7 @@ def test_participant_history_and_outbound_messages_are_persistent(db_handler, mo
         },
     ]
 
-    db_handler.remove_subscriber(123)
+    db_handler.unsubscribe(123)
 
     participant = db_handler.get_participant_overview()[0]
     assert participant["is_active"] is False
@@ -347,8 +363,8 @@ def test_participant_keeps_number_across_calls_unsubscribe_and_restart(db_handle
     number = db_handler.assign_participant_number(123, 5)
 
     assert db_handler.assign_participant_number(123, 5) == number
-    db_handler.remove_subscriber(123)
-    db_handler.delete_all_subscribers()
+    db_handler.unsubscribe(123)
+    db_handler.unsubscribe_all()
     assert db_handler.get_participant_number(123) == number
 
     restarted_db_handler = DbHandler()
@@ -456,14 +472,14 @@ def test_participant_whose_dates_are_all_over_is_finished_but_still_subscribed(d
 
 def test_pending_reminder_keeps_a_participant_active(db_handler):
     subscribe(db_handler, 1, datetime(2020, 1, 1, 9, 0))
-    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
+    plan_reminder(db_handler, [1], "2099-01-01-10:00", "final")
 
     assert status_of(db_handler, 1) == "active"
 
 
 def test_unsubscribed_participant_is_unsubscribed(db_handler):
     subscribe(db_handler, 1, datetime(2099, 1, 1, 9, 0))
-    db_handler.remove_subscriber(1)
+    db_handler.unsubscribe(1)
 
     assert status_of(db_handler, 1) == "unsubscribed"
 
@@ -482,7 +498,7 @@ def test_summary_counts_active_finished_and_unsubscribed(db_handler):
     subscribe(db_handler, 2, datetime(2099, 1, 1, 9, 0))
     subscribe(db_handler, 3, datetime(2020, 1, 1, 9, 0))
     subscribe(db_handler, 4, datetime(2099, 1, 1, 9, 0))
-    db_handler.remove_subscriber(4)
+    db_handler.unsubscribe(4)
 
     summary = db_handler.get_dashboard_summary()
 
@@ -499,35 +515,112 @@ def test_summary_counts_active_finished_and_unsubscribed(db_handler):
 
 def test_survey_date_query_does_not_return_reminders_as_surveys(db_handler):
     add_dates(db_handler, 1, [datetime(2099, 1, 1, 9, 0)], survey_type=SurveyType.END, survey_name="final")
-    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
+    plan_reminder(db_handler, [1], "2099-01-01-10:00", "final")
 
     assert db_handler.query_survey_dates() == [(datetime(2099, 1, 1, 9, 0), "final")]
 
 
-def test_query_reminders_groups_participants_by_date_and_survey(db_handler):
-    db_handler.insert_reminder_entries("final", [(2, 0), (1, 0)], "2099-01-01-10:00")
-    db_handler.insert_reminder_entries("start", [(5, 0)], "2099-01-01-10:00")
-    db_handler.insert_reminder_entries("final", [(3, 1)], "2099-01-01-11:30")
+def test_query_reminders_groups_prompts_by_date_and_survey(db_handler):
+    second, first = plan_reminder(db_handler, [2, 1], "2099-01-01-10:00", "final")
+    start = plan_reminder(db_handler, [5], "2099-01-01-10:00", "start")
+    later = plan_reminder(db_handler, [3], "2099-01-01-11:30", "final")
     add_dates(db_handler, 4, [datetime(2099, 1, 1, 10, 0)], survey_type=SurveyType.END, survey_name="final")
 
     assert db_handler.query_reminders() == {
-        (datetime(2099, 1, 1, 10, 0), "final"): [1, 2],
-        (datetime(2099, 1, 1, 10, 0), "start"): [5],
-        (datetime(2099, 1, 1, 11, 30), "final"): [3],
+        (datetime(2099, 1, 1, 10, 0), "final"): [first, second],
+        (datetime(2099, 1, 1, 10, 0), "start"): start,
+        (datetime(2099, 1, 1, 11, 30), "final"): later,
     }
-    assert REMINDER_TYPE == "REMINDER"
 
 
-def test_unsubscribe_removes_pending_reminders(db_handler):
-    date_str = "2099-01-01-10:00"
-    db_handler.insert_reminder_entries("final", [(1, 0), (2, 0)], date_str)
-    assert db_handler.query_reminder_recipients(date_str, "final") == [1, 2]
-    assert db_handler.query_reminder_recipients(date_str, "other") == []
+def test_unsubscribe_cancels_pending_reminders(db_handler):
+    first, second = plan_reminder(db_handler, [1, 2], "2099-01-01-10:00", "final")
 
-    db_handler.remove_subscriber(1)
+    db_handler.unsubscribe(1)
 
-    assert db_handler.query_reminder_recipients(date_str, "final") == [2]
-    assert db_handler.query_reminders() == {(datetime(2099, 1, 1, 10, 0), "final"): [2]}
+    assert [prompt.id for prompt in db_handler.query_open_reminders([first, second])] == [second]
+    assert db_handler.query_reminders() == {(datetime(2099, 1, 1, 10, 0), "final"): [second]}
+
+
+# ---------------------------------------------------------------------------
+# Delivery protocol
+# ---------------------------------------------------------------------------
+
+
+def rows(db_handler, table="prompts"):
+    with db_handler.create_connection() as connection:
+        return [dict(row) for row in connection.execute(f"SELECT * FROM {table}")]
+
+
+def test_every_prompt_has_its_own_id_with_eight_digits(db_handler):
+    dates = [datetime(2099, 1, 1) + timedelta(days=day) for day in range(200)]
+    add_dates(db_handler, 1, dates)
+    add_dates(db_handler, 2, dates)
+
+    ids = [row["prompt"] for row in rows(db_handler)]
+    assert len(set(ids)) == 400
+    assert all(len(str(prompt_id)) == 8 for prompt_id in ids)
+    assert ids != sorted(ids)  # drawn at random
+
+
+def test_a_prompt_id_that_is_taken_is_drawn_again(db_handler, monkeypatch):
+    drawn = iter([10000001, 10000001, 10000002])
+    monkeypatch.setattr(db_module.random, "randint", lambda low, high: next(drawn))
+
+    add_dates(db_handler, 1, [datetime(2099, 1, 1), datetime(2099, 1, 2)])
+
+    assert [row["prompt"] for row in rows(db_handler)] == [10000001, 10000002]
+
+
+def test_unsubscribing_deletes_nothing_and_a_new_subscription_is_kept_apart(db_handler):
+    sent_date, open_date = datetime(2099, 1, 1, 9, 0), datetime(2099, 1, 2, 9, 0)
+    db_handler.register_participant(1, 0)
+    add_dates(db_handler, 1, [sent_date, open_date])
+    [prompt] = db_handler.query_open_prompts("2099-01-01-09:00", SurveyType.DAILY, "daily")
+    db_handler.set_prompt_url(prompt.id, "https://example.com/daily")
+    db_handler.set_prompt_sent(prompt.id, 77, "daily")
+
+    db_handler.unsubscribe(1)
+
+    first, second = rows(db_handler)
+    assert (first["state"], first["url"], first["message_id"]) == ("sent", "https://example.com/daily", 77)
+    assert second["state"] == "cancelled"
+    [subscription] = rows(db_handler, "subscriptions")
+    assert subscription["unsubscribed_at"] is not None
+
+    db_handler.register_participant(1, 1)
+    add_dates(db_handler, 1, [sent_date, open_date], condition=1)
+
+    assert [(row["subscription"], row["condition"], row["state"]) for row in rows(db_handler)] == [
+        (1, 0, "sent"), (1, 0, "cancelled"), (2, 1, "open"), (2, 1, "open")]
+    assert db_handler.get_condition(1) == 1
+    assert [row["unsubscribed_at"] is None for row in rows(db_handler, "subscriptions")] == [False, True]
+
+
+def test_a_failed_attempt_keeps_the_error_text(db_handler):
+    add_dates(db_handler, 1, [datetime(2099, 1, 1, 9, 0)])
+    [prompt] = db_handler.query_open_prompts("2099-01-01-09:00", SurveyType.DAILY, "daily")
+
+    db_handler.set_prompt_state([prompt.id], DeliveryState.OPEN, "NetworkError: offline")
+    db_handler.set_prompt_state([prompt.id], DeliveryState.MISSED)
+
+    [row] = rows(db_handler)
+    assert (row["state"], row["error"]) == ("missed", "NetworkError: offline")
+
+
+def test_the_deletion_of_a_link_is_stored_with_its_prompt(db_handler):
+    add_dates(db_handler, 1, [datetime(2099, 1, 1, 9, 0)])
+    [prompt] = db_handler.query_open_prompts("2099-01-01-09:00", SurveyType.DAILY, "daily")
+    db_handler.set_prompt_sent(prompt.id, 77, "daily")
+
+    db_handler.set_link_deleted(1, 78)  # another message
+    assert rows(db_handler)[0]["link_deleted_at"] is None
+    db_handler.set_link_deleted(1, 77)
+    assert rows(db_handler)[0]["link_deleted_at"] is not None
+
+    db_handler.set_prompt_resent(prompt.id, 79)  # visible again
+    [row] = rows(db_handler)
+    assert (row["link_deleted_at"], row["message_id"], row["resent_count"]) == (None, 79, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -584,7 +677,7 @@ def test_planned_deletions_are_kept_when_unsubscribing(db_handler):
     db_handler.insert_message_id(1, 10, SurveyType.DAILY, delete_at=datetime(2026, 5, 15, 12, 0))
     db_handler.insert_message_id(1, 11, SurveyType.DAILY)  # would only be deleted at the next link
 
-    db_handler.remove_subscriber(1)
+    db_handler.unsubscribe(1)
 
     assert [m for _, m, _ in db_handler.get_tracked_messages([1], SurveyType.DAILY)] == [10]
 

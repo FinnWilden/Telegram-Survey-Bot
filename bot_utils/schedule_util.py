@@ -50,6 +50,13 @@ def survey_job_id(date: datetime, survey: Survey) -> str:
     return f"{date.strftime(SURVEY_DATE_FORMAT)} {survey.name}"
 
 
+def start_links_job_id(chat_id: int) -> str:
+    """
+    Id of the scheduler job that tries again to send the start links to a participant.
+    """
+    return f"start links {chat_id} retry"
+
+
 def survey_deadline(date: datetime, survey: Survey, config: Config) -> datetime:
     """
     Until when the link of a survey date may be sent: 'maxSendDelayMinutes' after the latest
@@ -61,8 +68,8 @@ def survey_deadline(date: datetime, survey: Survey, config: Config) -> datetime:
 
 def reminder_deadline(date: datetime, config: Config) -> datetime:
     """
-    Until when a reminder may be sent. The stored reminder date has no seconds, so the reminder
-    is regularly sent up to one minute after it.
+    Until when a reminder or a start link may be sent. The stored date has no seconds, so it is
+    regularly sent up to one minute after it.
     """
     return date + timedelta(minutes=1 + config.maxSendDelayMinutes)
 
@@ -92,45 +99,40 @@ class ScheduleUtil:
     def schedule_reminder(self,
                           exec_function: Callable,
                           survey: Survey,
-                          recipients: list[tuple[int, int]]) -> None:
+                          prompt_ids: list[int]) -> None:
         """
         Schedules the reminder of a survey whose link was just sent.
 
         :param exec_function: The execution function to send the reminder
         :param survey: The survey whose link was sent
-        :param recipients: list of (chat id, condition) of the participants who got the link
+        :param prompt_ids: The prompts whose link was sent
         :return: None
         """
-        if not recipients:
+        if not prompt_ids:
             return
         run_date = TimeUtil.get_date_time_in(hours=survey.reminder.delayHours)
-        date_str = self.schedule_reminder_at(
-            exec_function,
-            run_date,
-            [chat_id for chat_id, _ in recipients],
-            survey,
-        )
-        self.db_handler.insert_reminder_entries(survey.name, recipients, date_str)
+        date_str = self.schedule_reminder_at(exec_function, run_date, prompt_ids, survey)
+        self.db_handler.plan_reminders(prompt_ids, date_str)
 
     def schedule_reminder_at(self,
                              exec_function: Callable,
                              run_date: datetime,
-                             chat_ids: list[int],
+                             prompt_ids: list[int],
                              survey: Survey) -> str:
         """
-        Schedules a reminder of a survey for the given participants at run_date.
+        Schedules a reminder of a survey for the given prompts at run_date.
         Used for new reminders and to reschedule stored reminders after a restart.
 
         :param exec_function: The execution function to send the reminder
         :param run_date: When the reminder is sent
-        :param chat_ids: The participants to remind
+        :param prompt_ids: The prompts the reminder belongs to, one per participant
         :param survey: The survey the reminder belongs to
-        :return: The reminder date string, which identifies the reminder in the database
+        :return: The reminder date string, which is stored with the prompts
         """
         date_str = run_date.strftime(SURVEY_DATE_FORMAT)
         self.scheduler.add_job(exec_function,
                                trigger=DateTrigger(run_date=run_date),
-                               args=[chat_ids, date_str, survey.name])
+                               args=[prompt_ids, date_str, survey.name])
         return date_str
 
     def schedule_retry(self, exec_function: Callable, delay_seconds: float, args: list, job_id: str) -> None:
@@ -251,8 +253,10 @@ class ScheduleUtil:
         Assigns a condition to a subscriber.
 
         :param chat_id: The chat id of the subscriber
-        :return: None
+        :return: False when every condition is taken
         """
+        if self.db_handler.has_used_condition(chat_id):  # the bot was stopped during the subscription
+            return True
         used_conditions = set(self.db_handler.get_used_conditions())
         all_conditions = range(self.config.surveys.condition_count)
         free_conditions = [condition for condition in all_conditions if condition not in used_conditions]

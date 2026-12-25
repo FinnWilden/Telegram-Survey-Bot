@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 import bot_utils.db_handler as db_module
-from conftest import survey_entry
+from conftest import plan_reminder, survey_entry
 
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import Config
@@ -17,6 +17,10 @@ def broadcast(*args):
 
 
 def reminder(*args):
+    pass
+
+
+def start_links(*args):
     pass
 
 
@@ -82,21 +86,22 @@ def add_survey(db_handler, chat_id, date, survey_type=SurveyType.DAILY, name=Non
 
 
 def add_reminder(db_handler, chat_ids, date, name="end"):
-    db_handler.insert_reminder_entries(name, [(chat_id, 0) for chat_id in chat_ids], date.strftime("%Y-%m-%d-%H:%M"))
+    """Plans the reminder of a link that was already sent; returns the prompt IDs."""
+    return plan_reminder(db_handler, chat_ids, date.strftime("%Y-%m-%d-%H:%M"), name)
 
 
 def test_yes_reschedules_surveys_and_reminders_as_reminders(db_handler, answers, schedule_util):
     end_date, reminder_date = minutes(30), minutes(90)
     add_survey(db_handler, 1, end_date, SurveyType.END)
     add_survey(db_handler, 2, end_date, SurveyType.END)
-    add_reminder(db_handler, [1, 2], reminder_date)
+    prompt_ids = add_reminder(db_handler, [1, 2], reminder_date)
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_called_once_with(end_date, broadcast, survey(schedule_util, "end"))
     schedule_util.schedule_reminder_at.assert_called_once_with(
-        reminder, reminder_date, [1, 2], survey(schedule_util, "end"))
+        reminder, reminder_date, prompt_ids, survey(schedule_util, "end"))
 
 
 def test_each_survey_at_the_same_time_is_rescheduled(db_handler, answers, schedule_util):
@@ -106,7 +111,7 @@ def test_each_survey_at_the_same_time_is_rescheduled(db_handler, answers, schedu
     add_survey(db_handler, 2, date, SurveyType.END)
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert sorted(call.args[2].name for call in schedule_util.add_job.call_args_list) == ["daily", "end"]
 
@@ -115,7 +120,7 @@ def test_reminder_is_never_rescheduled_as_a_survey(db_handler, answers, schedule
     add_reminder(db_handler, [1], minutes(90))
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_not_called()
 
@@ -124,7 +129,7 @@ def test_only_pending_reminders_still_ask_and_get_rescheduled(db_handler, answer
     add_reminder(db_handler, [1], minutes(90))
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert len(answers.asked) == 1
     schedule_util.schedule_reminder_at.assert_called_once()
@@ -134,7 +139,7 @@ def test_past_dates_and_reminders_are_ignored_without_asking(db_handler, answers
     add_survey(db_handler, 1, minutes(-30))
     add_reminder(db_handler, [1], minutes(-30))
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert answers.asked == []
     schedule_util.add_job.assert_not_called()
@@ -144,14 +149,14 @@ def test_past_dates_and_reminders_are_ignored_without_asking(db_handler, answers
 def test_dates_that_are_only_a_little_late_are_rescheduled(db_handler, answers, schedule_util):
     late_survey, late_reminder = minutes(-10), minutes(-5)
     add_survey(db_handler, 1, late_survey)
-    add_reminder(db_handler, [1], late_reminder)
+    prompt_ids = add_reminder(db_handler, [1], late_reminder)
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_called_once_with(late_survey, broadcast, survey(schedule_util, "daily"))
     schedule_util.schedule_reminder_at.assert_called_once_with(
-        reminder, late_reminder, [1], survey(schedule_util, "end"))
+        reminder, late_reminder, prompt_ids, survey(schedule_util, "end"))
 
 
 def test_dates_that_are_too_late_are_reported_once_as_missed(db_handler, answers, schedule_util, caplog):
@@ -159,7 +164,7 @@ def test_dates_that_are_too_late_are_reported_once_as_missed(db_handler, answers
         add_survey(db_handler, chat_id, minutes(-30))
     add_reminder(db_handler, [1], minutes(-30))
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     [warning] = [r.getMessage() for r in caplog.records if "While the bot was not running" in r.getMessage()]
     assert "link of 'daily' (2)" in warning
@@ -168,16 +173,17 @@ def test_dates_that_are_too_late_are_reported_once_as_missed(db_handler, answers
     assert db_handler.is_already_subscribed(1)
 
     caplog.clear()
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)  # the next restart
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)  # the next restart
     assert caplog.records == []
 
 
 def test_dates_that_were_already_sent_are_not_rescheduled(db_handler, answers, schedule_util):
     date = minutes(5)  # sent early because of the random time shift
     add_survey(db_handler, 1, date)
-    db_handler.set_delivery_state([1], date.strftime("%Y-%m-%d-%H:%M"), "DAILY", "daily", DeliveryState.SENT)
+    [prompt] = db_handler.query_open_prompts(date.strftime("%Y-%m-%d-%H:%M"), SurveyType.DAILY, "daily")
+    db_handler.set_prompt_state([prompt.id], DeliveryState.SENT)
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert answers.asked == []
     schedule_util.add_job.assert_not_called()
@@ -188,7 +194,7 @@ def test_reminders_are_skipped_when_the_survey_has_no_reminder(db_handler, answe
     add_reminder(db_handler, [1], minutes(90), name="daily")
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_called_once()
     schedule_util.schedule_reminder_at.assert_not_called()
@@ -202,7 +208,7 @@ def test_dates_of_surveys_that_are_not_in_the_config_are_reported_and_skipped(
     add_survey(db_handler, 1, minutes(40))
     answers.set("y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_called_once_with(minutes(40), broadcast, survey(schedule_util, "daily"))
     schedule_util.schedule_reminder_at.assert_not_called()
@@ -215,7 +221,7 @@ def test_dates_of_surveys_that_are_not_in_the_config_are_reported_and_skipped(
 def test_only_unknown_surveys_ask_nothing(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30), name="renamed")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert answers.asked == []
     schedule_util.add_job.assert_not_called()
@@ -226,7 +232,7 @@ def test_no_then_yes_unsubscribes_everyone_including_reminders(db_handler, answe
     add_reminder(db_handler, [2], minutes(90))
     answers.set("n", "y")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert len(answers.asked) == 2
     assert not db_handler.is_already_subscribed(1)
@@ -239,7 +245,7 @@ def test_no_then_no_keeps_entries_but_schedules_nothing(db_handler, answers, sch
     add_reminder(db_handler, [1], minutes(90))
     answers.set("n", "n")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert db_handler.is_already_subscribed(1)
     schedule_util.add_job.assert_not_called()
@@ -250,10 +256,32 @@ def test_invalid_answer_is_asked_again(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(30))
     answers.set("maybe", "yes")
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert len(answers.asked) == 2
     schedule_util.add_job.assert_called_once()
+
+
+def test_start_links_that_did_not_arrive_are_sent_after_the_restart(db_handler, answers, schedule_util):
+    db_handler.add_start_prompts(1, ["start"], 0)
+    db_handler.add_start_prompts(2, ["start"], 0)
+    answers.set("y")
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
+
+    assert [call.args[:3] for call in schedule_util.schedule_retry.call_args_list] == [
+        (start_links, 0, [1]), (start_links, 0, [2])]
+
+
+def test_start_links_that_are_too_late_are_missed(db_handler, answers, schedule_util, monkeypatch, caplog):
+    monkeypatch.setattr(db_handler, "_survey_date_now", lambda: minutes(-30).strftime("%Y-%m-%d-%H:%M"))
+    db_handler.add_start_prompts(1, ["start"], 0)
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
+
+    assert "link of 'start' (1)" in caplog.text
+    assert db_handler.query_open_start_prompts() == []
+    schedule_util.schedule_retry.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -278,6 +306,7 @@ async def test_bot_start_passes_the_functions_and_the_language(monkeypatch):
     args = emergency_start.call_args.args
     assert args[2] is bot.send_notification_broadcast
     assert args[3] is bot.send_survey_reminder
+    assert args[4] is bot.send_start_links
     assert dashboard.call_args.kwargs["language"] == "de"
 
 
@@ -290,7 +319,7 @@ def test_without_a_terminal_open_dates_are_rescheduled_instead_of_crashing(db_ha
 
     monkeypatch.setattr("builtins.input", no_terminal)
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     schedule_util.add_job.assert_called_once()
     schedule_util.schedule_reminder_at.assert_called_once()
@@ -309,6 +338,6 @@ def test_database_cleanup_is_never_answered_automatically(db_handler, monkeypatc
 
     monkeypatch.setattr("builtins.input", answer_then_no_terminal)
 
-    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
     assert db_handler.is_already_subscribed(1)  # nothing deleted without an explicit "y"

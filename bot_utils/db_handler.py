@@ -29,6 +29,9 @@ from typing import TypedDict
 
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
+from bot_utils.db_migration import SubscribersConversion, has_old_table
+from bot_utils.message_types import START
+from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, Prompt
 from bot_utils.sql_statements import *
 
 from bot_utils.logging_strings import *
@@ -44,13 +47,6 @@ TrackedMessage = tuple[int, int, "datetime | None"]
 # Up to this range size the free participant numbers are listed and one is chosen;
 # for larger ranges random numbers are drawn until a free one is found.
 FREE_NUMBER_ENUMERATION_LIMIT = 100_000
-
-# Type of the subscriber entries of scheduled reminders ("Have you already filled out the
-# survey?"); their 'survey' column names the survey the reminder belongs to.
-REMINDER_TYPE = "REMINDER"
-
-# Types of the subscriber entries of planned survey dates
-SURVEY_DATE_TYPES = (SurveyType.DAILY.name, SurveyType.END.name)
 
 SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"
 
@@ -104,8 +100,13 @@ class DbHandler:
         self.logger = logging.getLogger(__name__)
         DB_FILE.parent.mkdir(parents=True, exist_ok=True)
 
+        self._save_copy_before_conversion()
         with self.create_connection() as connection:
-            self.create_table(connection, CREATE_TABLE_SUBSCRIBER)
+            connection.execute("BEGIN IMMEDIATE")  # a conversion happens completely or not at all
+            self.create_table(connection, CREATE_TABLE_PROMPTS)
+            self.create_table(connection, CREATE_TABLE_SUBSCRIPTIONS)
+            for statement in CREATE_INDEXES_PROMPTS:
+                self.create_table(connection, statement)
             self.create_table(connection, CREATE_TABLE_MESSAGES)
             self.create_table(connection, CREATE_TABLE_OFFSETS)
             self.create_table(connection, CREATE_TABLE_CONDITIONS)
@@ -114,9 +115,10 @@ class DbHandler:
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
             self.create_table(connection, CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID)
             self._migrate_participants_table(connection)
-            self._migrate_subscribers_table(connection)
-            self._add_delivery_state(connection)
             self._add_missing_columns(connection, "messages", MESSAGE_MIGRATION_COLUMNS)
+            if has_old_table(connection):
+                SubscribersConversion(
+                    connection, SURVEY_DATE_FORMAT, lambda: self._new_prompt_id(connection)).run()
             connection.execute(BACKFILL_PARTICIPANTS)
             connection.execute(BACKFILL_PARTICIPANT_CONDITIONS)
             connection.commit()
@@ -131,28 +133,26 @@ class DbHandler:
             if column not in existing_columns:
                 connection.execute(statement)
 
-    @staticmethod
-    def _migrate_subscribers_table(connection: sqlite3.Connection) -> None:
+    def _save_copy_before_conversion(self) -> None:
         """
-        Rebuild the subscribers table of a database from before named surveys, which has no
-        'survey' column. Its entries keep their dates but belong to no survey any more.
+        Save a copy of a database of an older version before it is converted, so nothing is lost
+        if someone wants to go back to that version.
         """
-        columns = {row["name"] for row in connection.execute("PRAGMA table_info(subscribers)")}
-        if "survey" in columns:
+        if not DB_FILE.exists():
             return
-        for statement in MIGRATE_SUBSCRIBERS_TO_SURVEYS:
-            connection.execute(statement)
-
-    @staticmethod
-    def _add_delivery_state(connection: sqlite3.Connection) -> None:
-        """
-        Add the 'state' column to the subscribers table of a database from before it existed.
-        """
-        columns = {row["name"] for row in connection.execute("PRAGMA table_info(subscribers)")}
-        if "state" in columns:
-            return
-        DbHandler._add_missing_columns(connection, "subscribers", SUBSCRIBERS_MIGRATION_COLUMNS)
-        connection.execute(SET_PAST_DATES_UNKNOWN, (DbHandler._survey_date_now(),))
+        connection = self.create_connection()
+        try:
+            if not has_old_table(connection):
+                return
+            label = f"before_update_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}"
+            copy = sqlite3.connect(self.archive_file(label))
+            try:
+                connection.backup(copy)
+            finally:
+                copy.close()
+        finally:
+            connection.close()
+        self.logger.info(DB_CONVERTED.format(self.archive_file(label)))
 
     @staticmethod
     def _migrate_participants_table(connection: sqlite3.Connection) -> None:
@@ -191,32 +191,125 @@ class DbHandler:
             self.logger.exception("Could not create database table")
             raise
 
-    def insert_reminder_entries(
-        self,
-        survey_name: str,
-        recipients: list[tuple[int, int]],
-        date_str: str,
-    ) -> None:
+    # ------------------------------------------------------------------
+    # Subscriptions
+    # ------------------------------------------------------------------
+
+    def _running_subscription(self, connection: sqlite3.Connection, chat_id: int, condition: int) -> int:
         """
-        Inserts the entries of a scheduled reminder of a survey.
+        The number of the participant's running subscription; a new one begins if there is none.
+        """
+        row = connection.execute(SELECT_LAST_SUBSCRIPTION, (chat_id,)).fetchone()
+        if row is not None and row["unsubscribed_at"] is None:
+            return row["number"]
+        number = 1 if row is None else row["number"] + 1
+        connection.execute(INSERT_SUBSCRIPTION, (chat_id, number, condition, None))
+        return number
 
-        They use their own type, so a restart reschedules them as reminders. The condition is
-        kept for the reminder's "No" button, which sends the survey link again.
+    def is_already_subscribed(self, chat_id: int) -> bool:
+        """
+        Returns if the given chat id is already subscribed.
 
-        :param survey_name: The name of the survey the reminder belongs to
-        :param recipients: list of (chat id, condition)
-        :param date_str: The reminder date ("%Y-%m-%d-%H:%M")
-        :return: None
+        :param chat_id: The chat id to check
+        :return: if the chat id is already subscribed (bool)
         """
         with self.create_connection() as connection:
-            connection.executemany(
-                INSERT_SUBSCRIBER,
-                [
-                    (chat_id, date_str, REMINDER_TYPE, survey_name, condition, DeliveryState.OPEN.value)
-                    for chat_id, condition in recipients
-                ],
-            )
+            row = connection.execute(SELECT_LAST_SUBSCRIPTION, (chat_id,)).fetchone()
+        return row is not None and row["unsubscribed_at"] is None
+
+    def get_condition(self, chat_id: int) -> int:
+        """
+        Returns the condition of a participant who is subscribed.
+
+        :param chat_id: The chat id
+        :raises LookupError: when nobody with this chat id is subscribed
+        :return: The condition (int)
+        """
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_LAST_SUBSCRIPTION, (chat_id,)).fetchone()
+        if row is None or row["unsubscribed_at"] is not None:
+            raise LookupError(f"No subscriber found for chat_id={chat_id}")
+        return row["condition"]
+
+    def unsubscribe(self, chat_id: int) -> None:
+        """
+        Ends the subscription of a participant. Nothing is deleted from the delivery protocol:
+        prompts and reminders that are still to come are marked as cancelled.
+
+        :param chat_id: The chat id
+        :return: None
+        """
+        now = self._timestamp_now()
+        with self.create_connection() as connection:
+            connection.execute(MARK_PARTICIPANT_UNSUBSCRIBED, (now, chat_id))
+            connection.execute(END_SUBSCRIPTION, (now, chat_id))
+            connection.execute(CANCEL_PROMPTS + OF_CHAT, (chat_id,))
+            connection.execute(CANCEL_REMINDERS + OF_CHAT, (chat_id,))
+            connection.execute(DELETE_MESSAGE, (chat_id,))
+            connection.execute(DELETE_CONDITION, (chat_id,))
             connection.commit()
+
+    def unsubscribe_all(self) -> None:
+        """
+        Ends the subscriptions of all participants, like unsubscribe().
+
+        :return: None
+        """
+        now = self._timestamp_now()
+        with self.create_connection() as connection:
+            connection.execute(MARK_ALL_PARTICIPANTS_UNSUBSCRIBED, (now,))
+            connection.execute(END_ALL_SUBSCRIPTIONS, (now,))
+            connection.execute(CANCEL_PROMPTS)
+            connection.execute(CANCEL_REMINDERS)
+            connection.execute(DELETE_ALL_CONDITIONS)
+            connection.commit()
+
+    # ------------------------------------------------------------------
+    # Prompts (delivery protocol)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _new_prompt_id(connection: sqlite3.Connection) -> int:
+        """
+        A random prompt ID that no other prompt has. Call it inside of a transaction.
+        """
+        while True:
+            prompt = random.randint(FIRST_PROMPT_ID, LAST_PROMPT_ID)
+            if connection.execute(SELECT_PROMPT_EXISTS, (prompt,)).fetchone() is None:
+                return prompt
+
+    def _insert_prompts(
+        self,
+        chat_id: int,
+        kind: str,
+        entries: list[tuple[str, str, DeliveryState]],
+        condition: int,
+    ) -> list[Prompt]:
+        """
+        Add prompts to the running subscription of a participant. A date a survey already has is
+        not added a second time.
+
+        :param entries: (survey name, date, state) of each prompt
+        """
+        prompts = []
+        with self.create_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            subscription = self._running_subscription(connection, chat_id, condition)
+            known: dict[str, set[str]] = {}
+            for survey_name, date_str, state in entries:
+                if kind != REQUEST:
+                    if survey_name not in known:
+                        rows = connection.execute(SELECT_PROMPT_DATES, (chat_id, subscription, kind, survey_name))
+                        known[survey_name] = {row["date"] for row in rows}
+                    if date_str in known[survey_name]:
+                        continue
+                    known[survey_name].add(date_str)
+                prompt = Prompt(self._new_prompt_id(connection), chat_id, kind, survey_name, condition, date_str)
+                connection.execute(INSERT_PROMPT, (
+                    prompt.id, chat_id, subscription, kind, survey_name, condition, date_str, state.value))
+                prompts.append(prompt)
+            connection.commit()
+        return prompts
 
     def insert_survey_dates(
         self,
@@ -241,146 +334,200 @@ class DbHandler:
         """
         self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY)
 
-        rows = []
+        entries = []
         for date in date_list:
             date_str = date.strftime(SURVEY_DATE_FORMAT)
             self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY_DATA.format(chat_id, date_str, survey_name, condition))
             skipped = skip_until is not None and date <= skip_until
-            state = DeliveryState.SKIPPED if skipped else DeliveryState.OPEN
-            rows.append((chat_id, date_str, survey_type.name, survey_name, condition, state.value))
+            entries.append((survey_name, date_str, DeliveryState.SKIPPED if skipped else DeliveryState.OPEN))
+        self._insert_prompts(chat_id, survey_type.name, entries, condition)
 
-        with self.create_connection() as connection:
-            connection.executemany(INSERT_SUBSCRIBER, rows)
-            connection.commit()
-
-    def update_subscriber_condition(self, chat_id: int, condition: int) -> None:
+    def add_start_prompts(self, chat_id: int, survey_names: list[str], condition: int) -> list[Prompt]:
         """
-        Updates the condition number of one subscriber.
-
-        :param chat_id: The chat id of the subscriber
-        :param condition: The new entered condition of the subscriber
-        :return: None
+        Adds the start surveys of a new subscriber, which are sent right away.
         """
-        self.logger.debug(DB_UPDATE_CONDITION.format(chat_id, condition))
+        now = self._survey_date_now()
+        return self._insert_prompts(
+            chat_id, START, [(name, now, DeliveryState.OPEN) for name in survey_names], condition)
 
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(UPDATE_SUBSCRIBER, (condition, chat_id))
-            connection.commit()
-
-    def is_already_subscribed(self, chat_id: int) -> bool:
+    def add_requested_prompt(self, chat_id: int, survey_name: str, condition: int) -> Prompt:
         """
-        Returns if the given chat id is already subscribed.
-
-        :param chat_id: The chat id to check
-        :return: if the chat id is already subscribed (bool)
+        Adds a link that a participant requested with /survey. It counts as failed until
+        set_prompt_sent() is called, because it is not sent later if this does not work.
         """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_SUBSCRIBER_CHAT_ID, (chat_id,))
-            return cursor.fetchone() is not None
+        [prompt] = self._insert_prompts(
+            chat_id, REQUEST, [(survey_name, self._survey_date_now(), DeliveryState.FAILED)], condition)
+        return prompt
 
-    def query_subscribers_by_date_survey(
-        self,
-        date_str: str,
-        survey_type: SurveyType,
-        survey_name: str,
-    ) -> list[tuple[int, int]]:
+    def query_open_prompts(self, date_str: str, survey_type: SurveyType, survey_name: str) -> list[Prompt]:
         """
-        Query all participants who still have to get a survey planned for a specific date.
+        Query the prompts of a survey at a planned date that are still to be sent.
 
         :param date_str: The date string ("%Y-%m-%d-%H:%M")
         :param survey_type: DAILY or END
         :param survey_name: The name of the survey
-        :return: list of (chat id, condition)
+        :return: one prompt per participant
         """
         with self.create_connection() as connection:
             rows = connection.execute(
-                SELECT_OPEN_SUBSCRIBERS_AT, (date_str, survey_type.name, survey_name)
-            ).fetchall()
-        return [(row["chat_id"], row["condition"]) for row in rows]
+                SELECT_OPEN_PROMPTS_AT, (date_str, survey_type.name, survey_name)).fetchall()
+        return [Prompt.from_row(row) for row in rows]
+
+    def query_open_start_prompts(self, chat_id: int | None = None) -> list[Prompt]:
+        """
+        Query the start links that are still to be sent, in the order of the config.
+
+        :param chat_id: only those of this participant (default: of everyone)
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_OPEN_START_PROMPTS).fetchall()
+        return [Prompt.from_row(row) for row in rows if chat_id is None or row["chat_id"] == chat_id]
 
     def query_survey_dates(self) -> list[tuple[datetime, str]]:
         """
-        Query all survey dates that are still to be sent, to reschedule them after a restart.
-        Reminders are not included; see query_reminders().
+        Query all dates of daily and end surveys that are still to be sent, to reschedule them
+        after a restart.
 
         :return: list of (date, survey name), each pair once
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_SUBSCRIBER_EMERGENCY).fetchall()
+            rows = connection.execute(SELECT_OPEN_SURVEY_DATES).fetchall()
+        return [(datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"]) for row in rows]
 
-        return [
-            (datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"])
-            for row in rows
-            if row["type"] in SURVEY_DATE_TYPES
-        ]
+    def set_prompt_url(self, prompt_id: int, url: str) -> None:
+        """
+        Store the complete link of a prompt, right before it is sent.
+        """
+        self._execute(SET_PROMPT_URL, (url, prompt_id))
+
+    def set_prompt_sent(self, prompt_id: int, message_id: int, survey_name: str) -> None:
+        """
+        :param message_id: the Telegram message with the link
+        :param survey_name: the survey whose link was sent
+        """
+        self._execute(SET_PROMPT_SENT, (self._timestamp_now(), message_id, survey_name, prompt_id))
+
+    def set_prompt_state(self, prompt_ids: list[int], state: DeliveryState, error: str | None = None) -> None:
+        """
+        Store what happened to prompts that were not sent. Without an error text, an earlier one
+        is kept.
+        """
+        self._execute_many(SET_PROMPT_STATE, [(state.value, error, prompt_id) for prompt_id in prompt_ids])
+
+    def set_unknown_surveys_missed(self, known_surveys: list[str], date_str: str) -> None:
+        """
+        Mark open prompts and reminders up to a date as missed if their survey is not one of the
+        known ones, i.e. not in the config any more.
+        """
+        with self.create_connection() as connection:
+            for row in connection.execute(SELECT_OPEN_SURVEYS).fetchall():
+                if row["survey"] not in known_surveys:
+                    connection.execute(SET_OPEN_PROMPTS_MISSED, (row["survey"], date_str))
+                    connection.execute(SET_OPEN_REMINDERS_MISSED, (row["survey"], date_str))
+            connection.commit()
+
+    def set_prompt_resent(self, prompt_id: int, message_id: int) -> None:
+        """
+        Store that the link of a prompt was sent again after "No" to its reminder.
+        """
+        self._execute(SET_PROMPT_RESENT, (self._timestamp_now(), message_id, prompt_id))
+
+    def set_link_deleted(self, chat_id: int, message_id: int) -> None:
+        """
+        Store that a message was deleted from the chat, if it contained the link of a prompt.
+        """
+        self._execute(SET_LINK_DELETED, (self._timestamp_now(), chat_id, message_id))
+
+    def _execute(self, statement: str, values: tuple) -> None:
+        self._execute_many(statement, [values])
+
+    def _execute_many(self, statement: str, values: list[tuple]) -> None:
+        with self.create_connection() as connection:
+            connection.executemany(statement, values)
+            connection.commit()
+
+    # ------------------------------------------------------------------
+    # Reminders of prompts
+    # ------------------------------------------------------------------
+
+    def plan_reminders(self, prompt_ids: list[int], date_str: str) -> None:
+        """
+        Plan the reminder of prompts whose link was sent.
+
+        :param date_str: The reminder date ("%Y-%m-%d-%H:%M")
+        """
+        self._execute_many(SET_REMINDER_PLANNED, [(date_str, prompt_id) for prompt_id in prompt_ids])
 
     def query_reminders(self) -> dict[tuple[datetime, str], list[int]]:
         """
         Query all reminders that are still to be sent, to reschedule them after a restart.
 
-        :return: (reminder date, survey name) -> chat ids of the participants to remind
+        :return: (reminder date, survey name) -> prompt IDs
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_OPEN_SUBSCRIBERS_BY_TYPE, (REMINDER_TYPE,)).fetchall()
+            rows = connection.execute(SELECT_OPEN_REMINDERS).fetchall()
 
         reminders: dict[tuple[datetime, str], list[int]] = {}
         for row in rows:
-            key = (datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"])
-            reminders.setdefault(key, []).append(row["chat_id"])
+            key = (datetime.strptime(row["reminder_date"], SURVEY_DATE_FORMAT), row["survey"])
+            reminders.setdefault(key, []).append(row["prompt"])
         return reminders
 
-    def query_reminder_recipients(self, date_str: str, survey_name: str) -> list[int]:
+    def query_open_reminders(self, prompt_ids: list[int]) -> list[Prompt]:
         """
-        Query the participants who still have to get a planned reminder. Those who unsubscribed
-        after it was planned are not included.
-
-        :param date_str: The reminder date string ("%Y-%m-%d-%H:%M")
-        :param survey_name: The name of the survey the reminder belongs to
-        :return: list of chat ids
+        Those of the given prompts whose reminder is still to be sent. The reminders of participants
+        who unsubscribed after the link are not included.
         """
+        wanted = set(prompt_ids)
         with self.create_connection() as connection:
-            rows = connection.execute(
-                SELECT_OPEN_SUBSCRIBERS_AT, (date_str, REMINDER_TYPE, survey_name)
-            ).fetchall()
-        return [row["chat_id"] for row in rows]
+            rows = connection.execute(SELECT_OPEN_REMINDERS).fetchall()
+        return [Prompt.from_row(row) for row in rows if row["prompt"] in wanted]
 
-    def set_delivery_state(
-        self,
-        chat_ids: list[int],
-        date_str: str,
-        entry_type: str,
-        survey_name: str,
-        state: DeliveryState,
-    ) -> None:
+    def set_reminder_state(self, prompt_ids: list[int], state: DeliveryState) -> None:
         """
-        Store what happened to a planned survey date or reminder of some participants.
+        Store what happened to the reminders of some prompts.
+        """
+        if state == DeliveryState.SENT:
+            now = self._timestamp_now()
+            self._execute_many(SET_REMINDER_SENT, [(now, prompt_id) for prompt_id in prompt_ids])
+        else:
+            self._execute_many(SET_REMINDER_STATE, [(state.value, prompt_id) for prompt_id in prompt_ids])
 
-        :param chat_ids: The participants
-        :param date_str: The planned date ("%Y-%m-%d-%H:%M")
-        :param entry_type: "DAILY", "END" or REMINDER_TYPE
-        :param survey_name: The name of the survey
-        :param state: The new state
+    def set_reminder_answer(self, chat_id: int, prompt_id: int, answer: str) -> None:
         """
+        :param answer: "yes" or "no"
+        """
+        self._execute(SET_REMINDER_ANSWER, (answer, self._timestamp_now(), prompt_id, chat_id))
+
+    def get_prompt_of_running_subscription(self, chat_id: int, prompt_id: int) -> Prompt:
+        """
+        Returns a prompt, for the "No" button of its reminder.
+
+        :raises LookupError: when the participant has unsubscribed since then, or a new survey was started
+        """
+        return self._running_prompt(chat_id, "AND prompts.prompt=?", (prompt_id,))
+
+    def get_prompt_by_reminder(self, chat_id: int, date_str: str, survey_name: str) -> Prompt:
+        """
+        Returns the prompt of a reminder question sent by v3.0.0, whose buttons name the reminder
+        date and the survey instead of the prompt ID.
+
+        :raises LookupError: see get_prompt_of_running_subscription
+        """
+        return self._running_prompt(
+            chat_id, "AND prompts.reminder_date=? AND prompts.survey=?", (date_str, survey_name))
+
+    def _running_prompt(self, chat_id: int, condition: str, values: tuple) -> Prompt:
         with self.create_connection() as connection:
-            connection.executemany(
-                SET_DELIVERY_STATE,
-                [(state.value, chat_id, date_str, entry_type, survey_name) for chat_id in chat_ids],
-            )
-            connection.commit()
+            row = connection.execute(
+                SELECT_PROMPT_OF_RUNNING_SUBSCRIPTION + condition, (chat_id, *values)).fetchone()
+        if row is None:
+            raise LookupError(f"No prompt of a running subscription found for chat_id={chat_id}: {values}")
+        return Prompt.from_row(row)
 
-    def delete_all_subscribers(self) -> None:
-        """
-        Delete all subscribers from the subscribers table.
-
-        :return: None
-        """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(MARK_ALL_PARTICIPANTS_UNSUBSCRIBED, (self._timestamp_now(),))
-            cursor.execute(DELETE_ALL_SUBSCRIBERS)
-            connection.commit()
+    # ------------------------------------------------------------------
+    # Starting a new survey
+    # ------------------------------------------------------------------
 
     @staticmethod
     def archive_file(label: str) -> Path:
@@ -445,23 +592,6 @@ class DbHandler:
 
         self.logger.info(DB_SURVEY_ARCHIVED.format(archive_file))
 
-    def get_condition(self, chat_id: int) -> int:
-        """
-        Returns the condition of a given chat id.
-
-        :param chat_id: The chat id
-        :return: The condition (int)
-        """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_SUBSCRIBER_CHAT_ID, (chat_id,))
-            row = cursor.fetchone()
-
-        if row is None:
-            raise LookupError(f"No subscriber found for chat_id={chat_id}")
-
-        return row["condition"]
-
     def set_condition(self, chat_id: int, condition: int) -> None:
         """
         Sets the condition of a given chat id.
@@ -492,6 +622,13 @@ class DbHandler:
 
         return row["condition"]
 
+    def has_used_condition(self, chat_id: int) -> bool:
+        try:
+            self.get_used_condition(chat_id)
+        except LookupError:
+            return False
+        return True
+
     def get_used_conditions(self) -> list[int]:
         with self.create_connection() as connection:
             cursor = connection.cursor()
@@ -499,43 +636,6 @@ class DbHandler:
             rows = cursor.fetchall()
 
         return [row["condition"] for row in rows]
-
-    def get_reminder_condition(self, chat_id: int, date_str: str, survey_name: str) -> int:
-        """
-        Returns the condition stored with a planned reminder, for the reminder's "No" button.
-
-        :param chat_id: The chat id
-        :param date_str: The reminder date string
-        :param survey_name: The name of the survey the reminder belongs to
-        :raises LookupError: when the reminder no longer belongs to a running survey
-        :return: The condition (int)
-        """
-        with self.create_connection() as connection:
-            row = connection.execute(
-                SELECT_SUBSCRIBER_CONDITION_AT, (chat_id, date_str, REMINDER_TYPE, survey_name)
-            ).fetchone()
-
-        if row is None:
-            raise LookupError(
-                f"No reminder entry found for chat_id={chat_id}, date={date_str}, survey={survey_name}"
-            )
-
-        return row["condition"]
-
-    def remove_subscriber(self, chat_id: int) -> None:
-        """
-        Removes a subscriber from the database.
-
-        :param chat_id: The chat id
-        :return: None
-        """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(MARK_PARTICIPANT_UNSUBSCRIBED, (self._timestamp_now(), chat_id))
-            cursor.execute(DELETE_MESSAGE, (chat_id,))
-            cursor.execute(DELETE_SUBSCRIBER_CHAT_ID, (chat_id,))
-            cursor.execute(DELETE_CONDITION, (chat_id,))
-            connection.commit()
 
     @staticmethod
     def _timestamp_now() -> str:
@@ -553,7 +653,7 @@ class DbHandler:
         """
         "active": subscribed and still has survey dates ahead,
         "finished": subscribed, but all survey dates (incl. end reminders) are over,
-        "unsubscribed": sent /unsubscribe or was removed.
+        "unsubscribed": sent /unsubscribe or was unsubscribed by the operator.
 
         Finished participants still count as subscribed, so they cannot subscribe again.
         """
@@ -576,6 +676,9 @@ class DbHandler:
         """
         timestamp = self._timestamp_now()
         with self.create_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            number = self._running_subscription(connection, chat_id, 0 if condition is None else condition)
+            connection.execute(COMPLETE_SUBSCRIPTION, (condition, timestamp, chat_id, number))
             connection.execute(
                 UPSERT_PARTICIPANT,
                 (chat_id, timestamp, timestamp, condition, wakeup_time),
@@ -648,6 +751,16 @@ class DbHandler:
         logging.info(PARTICIPANT_NUMBER_ASSIGNED.format(chat_id, code))
         return code
 
+    def assign_missing_participant_numbers(self, digits: int) -> None:
+        """
+        Give a number to participants who have none yet, because they subscribed with an older
+        version and the links of their study do not contain the number. The analysis files need it.
+        """
+        with self.create_connection() as connection:
+            chat_ids = [row["chat_id"] for row in connection.execute(SELECT_CHATS_WITHOUT_NUMBER)]
+        for chat_id in chat_ids:
+            self.assign_participant_number(chat_id, digits)
+
     @staticmethod
     def _draw_free_number(
         used_numbers: set[int],
@@ -684,8 +797,7 @@ class DbHandler:
         Return persistent participant and outbound-message counts for the console.
         """
         with self.create_connection() as connection:
-            now = self._survey_date_now()
-            summary_row = connection.execute(SELECT_PARTICIPANT_SUMMARY, (now, now)).fetchone()
+            summary_row = connection.execute(SELECT_PARTICIPANT_SUMMARY, {"now": self._survey_date_now()}).fetchone()
             message_rows = connection.execute(SELECT_OUTBOUND_MESSAGE_COUNTS).fetchall()
 
         return {
@@ -706,7 +818,7 @@ class DbHandler:
         Return all known participants with their message totals and latest delivery.
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_PARTICIPANT_OVERVIEW, (self._survey_date_now(),)).fetchall()
+            rows = connection.execute(SELECT_PARTICIPANT_OVERVIEW, {"now": self._survey_date_now()}).fetchall()
 
         return [
             {
@@ -724,6 +836,22 @@ class DbHandler:
             }
             for row in rows
         ]
+
+    def get_analysis_data(self) -> tuple[list[dict], list[dict]]:
+        """
+        Return all participants and all prompts for the files for the data analysis, as they are
+        at the same moment. Participants need a number, see assign_missing_participant_numbers().
+        """
+        with self.create_connection() as connection:
+            connection.execute("BEGIN")  # both queries see the same state of the database
+            participants = connection.execute(
+                SELECT_ANALYSIS_PARTICIPANTS, {"now": self._survey_date_now()}).fetchall()
+            prompts = connection.execute(SELECT_ANALYSIS_PROMPTS).fetchall()
+            connection.commit()
+        return [
+            {**row, "status": self._participant_status(bool(row["is_active"]), bool(row["has_open_survey_dates"]))}
+            for row in map(dict, participants)
+        ], [dict(row) for row in prompts]
 
     def get_outbound_messages(self) -> list[dict]:
         """

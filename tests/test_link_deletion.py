@@ -350,11 +350,11 @@ async def test_reminder_answer_works_when_the_question_can_no_longer_be_deleted(
     study = make_study(tmp_path, config_dict, monkeypatch, survey_settings={"end": reminder})
     await study.subscribe(101)
     await study.send_end()
-    [(reminder_date, survey_name)] = study.reminders()
+    [[prompt_id]] = study.reminders().values()
     study.telegram.clear()
     study.telegram.delete_message.side_effect = BadRequest("Message can't be deleted for everyone")
 
-    await study.answer_reminder(101, reminder_date, survey_name, message_id=77)
+    await study.answer_reminder(101, prompt_id, message_id=77)
 
     assert len(study.telegram.urls_for(101)) == 1  # the end link was still sent
 

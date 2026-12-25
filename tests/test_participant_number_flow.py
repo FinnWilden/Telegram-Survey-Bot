@@ -149,16 +149,27 @@ class Study:
     async def send_end(self):
         await self.send("end", self.end_date_str)
 
-    def reminders(self):
-        """The planned reminders: {(date string, survey name): chat ids}."""
-        return {(date.strftime("%Y-%m-%d-%H:%M"), name): chat_ids
-                for (date, name), chat_ids in self.db_handler.query_reminders().items()}
+    def prompts(self, chat_id=None, **values):
+        """The rows of the delivery protocol with these values, e.g. survey="daily"."""
+        with self.db_handler.create_connection() as connection:
+            rows = [dict(row) for row in connection.execute("SELECT * FROM prompts ORDER BY id")]
+        if chat_id is not None:
+            values["chat_id"] = chat_id
+        return [row for row in rows if all(row[name] == value for name, value in values.items())]
 
-    async def answer_reminder(self, chat_id, date_str, survey_name, answer=bot.ER_NO, message_id=55):
+    def reminders(self):
+        """The planned reminders: {(date string, survey name): prompt IDs}."""
+        return {(date.strftime("%Y-%m-%d-%H:%M"), name): prompt_ids
+                for (date, name), prompt_ids in self.db_handler.query_reminders().items()}
+
+    def chat_ids(self, prompt_ids):
+        return [prompt["chat_id"] for prompt_id in prompt_ids for prompt in self.prompts(prompt=prompt_id)]
+
+    async def answer_reminder(self, chat_id, prompt_id, answer=bot.ER_NO, message_id=55):
         """The participant presses a button of a reminder question."""
         query = SimpleNamespace(
             answer=AsyncMock(),
-            data="+".join((answer, date_str, survey_name)),
+            data=f"{answer}+{prompt_id}",
             message=SimpleNamespace(message_id=message_id),
         )
         update = SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id), callback_query=query)
@@ -262,10 +273,10 @@ async def test_end_reminder_no_button_sends_end_link_with_number(tmp_path, confi
     await study.subscribe(101)
     number = study.number(101)
     await study.send_end()
-    [(reminder_date, survey_name)] = study.reminders()
+    [[prompt_id]] = study.reminders().values()
     study.telegram.clear()
 
-    await study.answer_reminder(101, reminder_date, survey_name)
+    await study.answer_reminder(101, prompt_id)
 
     assert study.telegram.urls_for(101) == [link(END_URL, number)]
 
@@ -407,7 +418,8 @@ async def test_links_are_unchanged_when_feature_is_disabled(tmp_path, config_dic
         "https://survey.example/daily-1",
         "https://survey.example/end-1",
     ]
-    assert study.number(101) is None
+    # the files for the data analysis need a number nevertheless
+    assert len(study.number(101)) == 3
 
 
 @pytest.mark.asyncio
@@ -477,23 +489,24 @@ async def test_restart_keeps_a_pending_end_reminder_a_reminder(tmp_path, config_
     monkeypatch.setattr(bot, "schedule_util", ScheduleUtil(restarted_scheduler, study.config_handler.config,
                                                            study.db_handler))
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    EmergencyStart(bot.schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_survey_reminder)
+    EmergencyStart(bot.schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_survey_reminder,
+                   bot.send_start_links)
 
     calls = restarted_scheduler.add_job.call_args_list
-    [(chat_ids, reminder_date, survey_name)] = [c.kwargs["args"] for c in calls if c.args[0] is bot.send_survey_reminder]
+    [(prompt_ids, reminder_date, survey_name)] = [c.kwargs["args"] for c in calls if c.args[0] is bot.send_survey_reminder]
     survey_dates = [c.kwargs["args"][2] for c in calls if c.args[0] is bot.send_notification_broadcast]
-    assert chat_ids == [101]
+    assert study.chat_ids(prompt_ids) == [101]
     assert survey_name == "end"
     assert reminder_date not in survey_dates  # the reminder is not planned as an end survey
 
     # the rescheduled job fires: the participant gets the reminder question, not the end link
     study.telegram.clear()
-    await bot.send_survey_reminder_async(chat_ids, reminder_date, survey_name)
+    await bot.send_survey_reminder_async(prompt_ids, reminder_date, survey_name)
     [question] = study.telegram.sent
     assert question.text == "End survey reminder"
     assert question.url is None  # answer buttons, no survey link
 
     # pressing "No" sends the end survey link again, with the participant number
     study.telegram.clear()
-    await study.answer_reminder(101, reminder_date, survey_name)
+    await study.answer_reminder(101, prompt_ids[0])
     assert study.telegram.urls_for(101) == [link(END_URL, number)]

@@ -15,8 +15,9 @@ from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, Time
 import bot
 import bot_utils.db_handler as db_module
 from bot_utils.bot_enums import SurveyType
-from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler
+from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.schedule_util import reminder_deadline, survey_deadline
+from conftest import plan_reminder
 from test_participant_number_flow import END_REMINDER, Study
 
 
@@ -28,11 +29,9 @@ def minutes_ago(count):
     return (datetime.now() - timedelta(minutes=count)).strftime(SURVEY_DATE_FORMAT)
 
 
-def states(study, survey_name="daily", entry_type="DAILY"):
-    with study.db_handler.create_connection() as connection:
-        rows = connection.execute(
-            "SELECT chat_id, state FROM subscribers WHERE survey=? AND type=?", (survey_name, entry_type)).fetchall()
-    return {row["chat_id"]: row["state"] for row in rows}
+def states(study, survey_name="daily", column="state"):
+    """{chat id: state} of the prompts of a survey that belong to a running subscription."""
+    return {prompt["chat_id"]: prompt[column] for prompt in study.prompts(survey=survey_name) if prompt[column]}
 
 
 class Outage:
@@ -82,7 +81,7 @@ def outage(study):
 
 def add_due_survey(study, date_str, survey_type=SurveyType.DAILY, name="daily", chat_ids=PARTICIPANTS):
     with study.db_handler.create_connection() as connection:
-        connection.execute("DELETE FROM subscribers")
+        connection.execute("DELETE FROM prompts")
     for chat_id in chat_ids:
         study.db_handler.insert_survey_dates(
             chat_id, survey_type, name, [datetime.strptime(date_str, SURVEY_DATE_FORMAT)], 0)
@@ -228,7 +227,7 @@ async def test_unsubscribed_participants_are_left_out_of_the_next_attempt(study,
     outage.errors = {102: TimedOut(), 104: TimedOut()}
     await study.send_daily()
     [(_, _, args)] = planned_retries(study)
-    study.db_handler.remove_subscriber(102)
+    study.db_handler.unsubscribe(102)
 
     outage.errors = {}
     study.telegram.clear()
@@ -253,17 +252,17 @@ async def test_reminders_are_only_planned_for_participants_who_got_the_link(stud
 
     await study.send_end()
 
-    [chat_ids] = study.reminders().values()
-    assert chat_ids == [103, 104, 105]
+    [prompt_ids] = study.reminders().values()
+    assert study.chat_ids(prompt_ids) == [103, 104, 105]
 
 
 @pytest.mark.asyncio
 async def test_reminders_are_tried_again_as_well(study, outage):
     date = minutes_ago(1)
-    study.db_handler.insert_reminder_entries("end", [(101, 0), (102, 0)], date)
+    prompt_ids = plan_reminder(study.db_handler, [101, 102], date)
     outage.errors = {102: TimedOut()}
 
-    await bot.send_survey_reminder_async([101, 102], date, "end")
+    await bot.send_survey_reminder_async(prompt_ids, date, "end")
     [(function, _, args)] = planned_retries(study)
     assert function is bot.send_survey_reminder
 
@@ -272,7 +271,7 @@ async def test_reminders_are_tried_again_as_well(study, outage):
     await bot.send_survey_reminder_async(*args)
 
     assert [message.chat_id for message in study.telegram.sent] == [102]
-    assert states(study, "end", REMINDER_TYPE) == {101: "sent", 102: "sent"}
+    assert states(study, "end", "reminder_state") == {101: "sent", 102: "sent"}
 
 
 @pytest.mark.asyncio
@@ -328,13 +327,13 @@ async def test_a_second_run_of_the_same_date_sends_nothing(study):
 @pytest.mark.asyncio
 async def test_no_reminder_after_unsubscribing(study):
     await study.send_end()
-    [((date, survey_name), chat_ids)] = study.reminders().items()
-    assert chat_ids == PARTICIPANTS
+    [((date, survey_name), prompt_ids)] = study.reminders().items()
+    assert study.chat_ids(prompt_ids) == PARTICIPANTS
     await bot.unsubscribe(study.update(102, "/unsubscribe"), study.context())
     study.telegram.clear()
 
-    # the job still has the participants from when the reminder was planned
-    await bot.send_survey_reminder_async(chat_ids, date, survey_name)
+    # the job still has all prompts from when the reminder was planned
+    await bot.send_survey_reminder_async(prompt_ids, date, survey_name)
 
     assert [message.chat_id for message in study.telegram.sent] == [101, 103, 104, 105]
 
@@ -342,12 +341,12 @@ async def test_no_reminder_after_unsubscribing(study):
 @pytest.mark.asyncio
 async def test_no_old_reminder_after_subscribing_again(study):
     await study.send_end()
-    [((date, survey_name), chat_ids)] = study.reminders().items()
+    [((date, survey_name), prompt_ids)] = study.reminders().items()
     await bot.unsubscribe(study.update(102, "/unsubscribe"), study.context())
     await study.subscribe(102)
     study.telegram.clear()
 
-    await bot.send_survey_reminder_async(chat_ids, date, survey_name)
+    await bot.send_survey_reminder_async(prompt_ids, date, survey_name)
 
     assert study.telegram.sent and 102 not in [message.chat_id for message in study.telegram.sent]
 
@@ -355,11 +354,11 @@ async def test_no_old_reminder_after_subscribing_again(study):
 @pytest.mark.asyncio
 async def test_unsubscribed_participants_get_no_further_attempt_of_a_reminder(study, outage):
     date = minutes_ago(1)
-    study.db_handler.insert_reminder_entries("end", [(101, 0), (102, 0)], date)
+    prompt_ids = plan_reminder(study.db_handler, [101, 102], date)
     outage.errors = {"all": NetworkError("offline")}
-    await bot.send_survey_reminder_async([101, 102], date, "end")
+    await bot.send_survey_reminder_async(prompt_ids, date, "end")
     [(_, _, args)] = planned_retries(study)
-    study.db_handler.remove_subscriber(101)
+    study.db_handler.unsubscribe(101)
 
     outage.errors = {}
     await bot.send_survey_reminder_async(*args)

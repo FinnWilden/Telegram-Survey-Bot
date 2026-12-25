@@ -21,9 +21,72 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 # TABLE CREATION
 # ============================================================
 
-# One row per planned survey date (type DAILY or END) and per planned reminder (type REMINDER)
-# of a participant; 'survey' is the name of the survey in the config, 'state' says whether it is
-# still to be sent (see DeliveryState).
+# The delivery protocol: one row per prompt, i.e. per planned date of a daily or end survey (type
+# DAILY or END), per start survey (START) and per link requested with /survey (REQUEST). See
+# bot_utils/prompts.py. Rows are never deleted, also not when a participant unsubscribes.
+#
+# prompt:            the prompt ID in the links
+# subscription:      which subscription of the participant the prompt belongs to (1, 2, ...)
+# date:              planned date, on the clock of the computer (SURVEY_DATE_FORMAT)
+# state:             see DeliveryState; only open prompts are sent
+# sent_at:           when the link was sent
+# message_id:        the Telegram message with the newest link of the prompt
+# link_deleted_at:   when this message was deleted from the chat
+# url:               the complete link
+# error:             the last problem while sending
+# resent_count, last_resent_at:  links sent again after "No" to the reminder
+# reminder_...:      the reminder of this prompt, if its survey has one
+# probability, draw, sent_survey:  room for the randomisation within a participant
+CREATE_TABLE_PROMPTS = """
+CREATE TABLE IF NOT EXISTS prompts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prompt INTEGER NOT NULL UNIQUE,
+    chat_id INTEGER NOT NULL,
+    subscription INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    survey TEXT NOT NULL,
+    condition INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open',
+    sent_at TEXT,
+    message_id INTEGER,
+    link_deleted_at TEXT,
+    url TEXT,
+    error TEXT,
+    resent_count INTEGER NOT NULL DEFAULT 0,
+    last_resent_at TEXT,
+    reminder_date TEXT,
+    reminder_state TEXT,
+    reminder_sent_at TEXT,
+    reminder_answer TEXT,
+    reminder_answered_at TEXT,
+    probability REAL,
+    draw INTEGER,
+    sent_survey TEXT
+);
+"""
+
+CREATE_INDEXES_PROMPTS = [
+    "CREATE INDEX IF NOT EXISTS idx_prompts_date ON prompts (date, survey, type);",
+    "CREATE INDEX IF NOT EXISTS idx_prompts_chat_id ON prompts (chat_id, subscription);",
+]
+
+# One row per subscription of a participant, so the history stays complete when someone
+# unsubscribes and subscribes again. A participant is subscribed while a row has no
+# unsubscribed_at. subscribed_at is unknown (NULL) for subscriptions of old versions.
+CREATE_TABLE_SUBSCRIPTIONS = """
+CREATE TABLE IF NOT EXISTS subscriptions (
+    chat_id INTEGER NOT NULL,
+    number INTEGER NOT NULL,
+    condition INTEGER,
+    subscribed_at TEXT,
+    unsubscribed_at TEXT,
+    PRIMARY KEY (chat_id, number)
+);
+"""
+
+# Table of the versions up to v3.0.0, which had one row per planned survey date and per planned
+# reminder (type REMINDER). It is converted to 'prompts' and 'subscriptions', see db_migration.py.
 CREATE_TABLE_SUBSCRIBER = """
 CREATE TABLE IF NOT EXISTS subscribers (
     chat_id INTEGER NOT NULL,
@@ -37,8 +100,8 @@ CREATE TABLE IF NOT EXISTS subscribers (
 """
 
 # Databases of versions before named surveys have no 'survey' column and a primary key without
-# it, so the table is rebuilt. Their entries get an empty survey name: they belong to no survey
-# of the config and are not sent any more (the bot names them at startup).
+# it, so the table is rebuilt first. Their entries get an empty survey name: they belong to no
+# survey of the config and are not sent any more (the bot names them at startup).
 SUBSCRIBERS_BEFORE_SURVEYS = "subscribers_before_surveys"
 MIGRATE_SUBSCRIBERS_TO_SURVEYS = [
     f"ALTER TABLE subscribers RENAME TO {SUBSCRIBERS_BEFORE_SURVEYS}",
@@ -128,34 +191,91 @@ ON outbound_messages (chat_id);
 
 BACKFILL_PARTICIPANTS = """
 INSERT OR IGNORE INTO participants (chat_id, first_registered_at, last_registered_at, is_active, condition)
-SELECT chat_id, NULL, NULL, 1, MIN(condition)
-FROM subscribers
-GROUP BY chat_id;
+SELECT chat_id, NULL, NULL, 1, condition
+FROM subscriptions
+WHERE unsubscribed_at IS NULL;
 """
 
 BACKFILL_PARTICIPANT_CONDITIONS = """
 UPDATE participants
 SET condition=(
-    SELECT MIN(subscribers.condition)
-    FROM subscribers
-    WHERE subscribers.chat_id=participants.chat_id
+    SELECT subscriptions.condition
+    FROM subscriptions
+    WHERE subscriptions.chat_id=participants.chat_id
+    ORDER BY number DESC
+    LIMIT 1
 )
 WHERE condition IS NULL;
 """
 
 
 # ============================================================
-# SUBSCRIBERS
+# SUBSCRIPTIONS
 # ============================================================
 
-INSERT_SUBSCRIBER = """
-INSERT OR IGNORE INTO subscribers (chat_id, date, type, survey, condition, state)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT_SUBSCRIPTION = """
+INSERT INTO subscriptions (chat_id, number, condition, subscribed_at)
+VALUES (?, ?, ?, ?)
 """
 
-SELECT_OPEN_SUBSCRIBERS_AT = """
-SELECT chat_id, condition
-FROM subscribers
+SELECT_LAST_SUBSCRIPTION = """
+SELECT number, condition, unsubscribed_at
+FROM subscriptions
+WHERE chat_id=?
+ORDER BY number DESC
+LIMIT 1
+"""
+
+COMPLETE_SUBSCRIPTION = """
+UPDATE subscriptions
+SET condition=?, subscribed_at=?
+WHERE chat_id=?
+AND number=?
+"""
+
+END_SUBSCRIPTION = """
+UPDATE subscriptions
+SET unsubscribed_at=?
+WHERE chat_id=?
+AND unsubscribed_at IS NULL
+"""
+
+END_ALL_SUBSCRIPTIONS = """
+UPDATE subscriptions
+SET unsubscribed_at=?
+WHERE unsubscribed_at IS NULL
+"""
+
+
+# ============================================================
+# PROMPTS
+# ============================================================
+
+INSERT_PROMPT = """
+INSERT INTO prompts (prompt, chat_id, subscription, type, survey, condition, date, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+SELECT_PROMPT_EXISTS = """
+SELECT 1
+FROM prompts
+WHERE prompt=?
+"""
+
+SELECT_PROMPT_DATES = """
+SELECT date
+FROM prompts
+WHERE chat_id=?
+AND subscription=?
+AND type=?
+AND survey=?
+"""
+
+PROMPT_COLUMNS = "prompts.prompt, prompts.chat_id, prompts.type, prompts.survey, prompts.condition, prompts.date"
+
+SELECT_OPEN_PROMPTS_AT = f"""
+SELECT {PROMPT_COLUMNS}
+FROM prompts
 WHERE date=?
 AND type=?
 AND survey=?
@@ -163,58 +283,133 @@ AND state='open'
 ORDER BY chat_id
 """
 
-SELECT_SUBSCRIBER_CONDITION_AT = """
-SELECT condition
-FROM subscribers
-WHERE chat_id=?
-AND date=?
-AND type=?
-AND survey=?
+# in the order in which the start surveys were planned, which is the order of the config
+SELECT_OPEN_START_PROMPTS = f"""
+SELECT {PROMPT_COLUMNS}
+FROM prompts
+WHERE type='START'
+AND state='open'
+ORDER BY id
 """
 
-SELECT_SUBSCRIBER_EMERGENCY = """
-SELECT DISTINCT date, type, survey
-FROM subscribers
+SELECT_OPEN_SURVEY_DATES = """
+SELECT DISTINCT date, survey
+FROM prompts
+WHERE type IN ('DAILY', 'END')
+AND state='open'
+ORDER BY date
+"""
+
+SELECT_OPEN_REMINDERS = f"""
+SELECT {PROMPT_COLUMNS}, prompts.reminder_date
+FROM prompts
+WHERE reminder_state='open'
+ORDER BY reminder_date, chat_id
+"""
+
+# The prompt whose reminder was answered; only while the subscription it belongs to is running
+SELECT_PROMPT_OF_RUNNING_SUBSCRIPTION = f"""
+SELECT {PROMPT_COLUMNS}
+FROM prompts
+JOIN subscriptions
+    ON subscriptions.chat_id=prompts.chat_id
+    AND subscriptions.number=prompts.subscription
+WHERE prompts.chat_id=?
+AND subscriptions.unsubscribed_at IS NULL
+"""
+
+SET_PROMPT_URL = """
+UPDATE prompts
+SET url=?
+WHERE prompt=?
+"""
+
+SET_PROMPT_STATE = """
+UPDATE prompts
+SET state=?, error=COALESCE(?, error)
+WHERE prompt=?
+"""
+
+SET_PROMPT_SENT = """
+UPDATE prompts
+SET state='sent', sent_at=?, message_id=?, link_deleted_at=NULL, sent_survey=?
+WHERE prompt=?
+"""
+
+SET_PROMPT_RESENT = """
+UPDATE prompts
+SET resent_count=resent_count+1, last_resent_at=?, message_id=?, link_deleted_at=NULL
+WHERE prompt=?
+"""
+
+SET_LINK_DELETED = """
+UPDATE prompts
+SET link_deleted_at=?
+WHERE chat_id=?
+AND message_id=?
+"""
+
+SET_REMINDER_PLANNED = """
+UPDATE prompts
+SET reminder_date=?, reminder_state='open'
+WHERE prompt=?
+"""
+
+SET_REMINDER_STATE = """
+UPDATE prompts
+SET reminder_state=?
+WHERE prompt=?
+"""
+
+SET_REMINDER_SENT = """
+UPDATE prompts
+SET reminder_state='sent', reminder_sent_at=?
+WHERE prompt=?
+"""
+
+SET_REMINDER_ANSWER = """
+UPDATE prompts
+SET reminder_answer=?, reminder_answered_at=?
+WHERE prompt=?
+AND chat_id=?
+"""
+
+SELECT_OPEN_SURVEYS = """
+SELECT DISTINCT survey
+FROM prompts
+WHERE state='open'
+OR reminder_state='open'
+"""
+
+SET_OPEN_PROMPTS_MISSED = """
+UPDATE prompts
+SET state='missed'
+WHERE state='open'
+AND survey=?
+AND date<=?
+"""
+
+SET_OPEN_REMINDERS_MISSED = """
+UPDATE prompts
+SET reminder_state='missed'
+WHERE reminder_state='open'
+AND survey=?
+AND reminder_date<=?
+"""
+
+CANCEL_PROMPTS = """
+UPDATE prompts
+SET state='cancelled'
 WHERE state='open'
 """
 
-SELECT_OPEN_SUBSCRIBERS_BY_TYPE = """
-SELECT chat_id, date, survey
-FROM subscribers
-WHERE type=?
-AND state='open'
-ORDER BY date, chat_id
+CANCEL_REMINDERS = """
+UPDATE prompts
+SET reminder_state='cancelled'
+WHERE reminder_state='open'
 """
 
-SELECT_SUBSCRIBER_CHAT_ID = """
-SELECT chat_id, date, type, survey, condition
-FROM subscribers
-WHERE chat_id=?
-"""
-
-UPDATE_SUBSCRIBER = """
-UPDATE subscribers
-SET condition=?
-WHERE chat_id=?
-"""
-
-SET_DELIVERY_STATE = """
-UPDATE subscribers
-SET state=?
-WHERE chat_id=?
-AND date=?
-AND type=?
-AND survey=?
-"""
-
-DELETE_SUBSCRIBER_CHAT_ID = """
-DELETE FROM subscribers
-WHERE chat_id=?
-"""
-
-DELETE_ALL_SUBSCRIBERS = """
-DELETE FROM subscribers
-"""
+OF_CHAT = "AND chat_id=?"
 
 
 # ============================================================
@@ -274,19 +469,15 @@ AND delete_at IS NULL
 # OFFSETS
 # ============================================================
 
+# replaces the offset of an earlier subscription
 INSERT_OFFSET = """
-INSERT INTO offsets (chat_id, offset)
+INSERT OR REPLACE INTO offsets (chat_id, offset)
 VALUES (?, ?)
 """
 
 SELECT_OFFSET = """
 SELECT offset
 FROM offsets
-WHERE chat_id=?
-"""
-
-DELETE_OFFSET = """
-DELETE FROM offsets
 WHERE chat_id=?
 """
 
@@ -316,6 +507,15 @@ DELETE FROM conditions
 WHERE chat_id=?
 """
 
+DELETE_ALL_CONDITIONS = """
+DELETE FROM conditions
+"""
+
+
+# ============================================================
+# PARTICIPANTS
+# ============================================================
+
 UPSERT_PARTICIPANT = """
 INSERT INTO participants (
     chat_id,
@@ -339,6 +539,7 @@ MARK_PARTICIPANT_UNSUBSCRIBED = """
 UPDATE participants
 SET is_active=0, unsubscribed_at=?
 WHERE chat_id=?
+AND is_active=1
 """
 
 MARK_ALL_PARTICIPANTS_UNSUBSCRIBED = """
@@ -352,14 +553,17 @@ INSERT INTO outbound_messages (chat_id, message_id, message_type, sent_at)
 VALUES (?, ?, ?, ?)
 """
 
-# True while a participant still has a survey or end reminder date after the given time
-# (parameter: "%Y-%m-%d-%H:%M", the format of subscribers.date, which sorts like a date).
+# True while a participant still has a survey or reminder date after the given time
+# (parameter :now in SURVEY_DATE_FORMAT, which sorts like a date).
 HAS_OPEN_SURVEY_DATES = """
 EXISTS (
     SELECT 1
-    FROM subscribers
-    WHERE subscribers.chat_id=participants.chat_id
-    AND subscribers.date>?
+    FROM prompts
+    WHERE prompts.chat_id=participants.chat_id
+    AND (
+        (prompts.date>:now AND prompts.state!='cancelled')
+        OR (prompts.reminder_date>:now AND prompts.reminder_state!='cancelled')
+    )
 )
 """
 
@@ -404,6 +608,34 @@ ORDER BY
     participants.chat_id
 """
 
+# For the files for the data analysis; the chat ID is only needed to connect the tables
+SELECT_ANALYSIS_PARTICIPANTS = f"""
+SELECT
+    participants.*,
+    {HAS_OPEN_SURVEY_DATES} AS has_open_survey_dates,
+    offsets.offset AS time_offset,
+    participant_numbers.code AS participant_number,
+    (SELECT COUNT(*) FROM subscriptions WHERE subscriptions.chat_id=participants.chat_id) AS subscriptions,
+    (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
+        AND prompts.state='sent') AS prompts_sent,
+    (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
+        AND prompts.state IN ('missed', 'failed')) AS prompts_not_sent,
+    (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
+        AND prompts.state='open') AS prompts_open
+FROM participants
+JOIN participant_numbers ON participants.chat_id=participant_numbers.chat_id
+LEFT JOIN offsets ON participants.chat_id=offsets.chat_id
+ORDER BY participant_numbers.number
+"""
+
+SELECT_ANALYSIS_PROMPTS = """
+SELECT prompts.*, participant_numbers.code AS participant_number
+FROM prompts
+JOIN participants ON prompts.chat_id=participants.chat_id
+JOIN participant_numbers ON prompts.chat_id=participant_numbers.chat_id
+ORDER BY participant_numbers.number, prompts.date, prompts.id
+"""
+
 SELECT_ALL_OUTBOUND_MESSAGES = """
 SELECT
     outbound_messages.sent_at,
@@ -430,6 +662,13 @@ SELECT_PARTICIPANT_NUMBER = """
 SELECT code
 FROM participant_numbers
 WHERE chat_id=?
+"""
+
+SELECT_CHATS_WITHOUT_NUMBER = """
+SELECT chat_id
+FROM participants
+WHERE chat_id NOT IN (SELECT chat_id FROM participant_numbers)
+ORDER BY first_registered_at IS NULL, first_registered_at, chat_id
 """
 
 COUNT_PARTICIPANT_NUMBERS = """
