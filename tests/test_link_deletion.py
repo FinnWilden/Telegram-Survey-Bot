@@ -264,7 +264,9 @@ async def test_setup_messages_of_every_question_are_deleted_after_the_last_answe
     tmp_path, config_dict, monkeypatch, clock
 ):
     study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
-                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE}},
+                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE,
+                                                  "url": ["https://a.example/{participant}",
+                                                          "https://b.example/{participant}"]}},
                        useTimeZoneCalculation=True, participantsEnterCondition=True)
     context = study.context()
     await bot.subscribe(study.update(101), context)

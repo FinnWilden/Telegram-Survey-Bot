@@ -126,12 +126,20 @@ class ConfigValidator:
     @staticmethod
     def validate_urls(config: Config) -> list[str]:
         """
-        Validates that all surveys have the same number of conditions.
+        Validates that all surveys have the same number of conditions, and that there are several
+        conditions when a setting needs them. With a single one, 'uniqueConditions' would let only
+        one participant subscribe, and 'participantsEnterCondition' would only accept the answer 0.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
         counts = {len(survey.url) for survey in config.surveys.all()} - {1}
+        if config.surveys.all() and not counts:
+            return [
+                f"'{name}: true' needs several conditions, but every survey has only one url. Give at least one "
+                "survey a list with one url per condition, or remove the setting."
+                for name in ("uniqueConditions", "participantsEnterCondition") if getattr(config, name) is True
+            ]
         if len(counts) <= 1:
             return []
         details = ", ".join(

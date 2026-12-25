@@ -428,6 +428,16 @@ def test_single_urls_can_be_mixed_with_url_lists(config_dict):
     assert config.surveys.condition_count == 2
 
 
+@pytest.mark.parametrize("name", ["uniqueConditions", "participantsEnterCondition"])
+def test_condition_settings_need_several_conditions(config_dict, name):
+    [error] = validation_errors(Config(**config_dict(surveys=surveys(), **{name: True})))
+    assert error.startswith(f"'{name}: true' needs several conditions, but every survey has only one url.")
+
+    # one survey with a url per condition is enough
+    start = [survey_entry("start", "start", url=["https://example.com/a", "https://example.com/b"])]
+    ConfigValidator.validate_config(Config(**config_dict(surveys=surveys(start=start), **{name: True})))
+
+
 # ---------------------------------------------------------------------------
 # Old config format
 # ---------------------------------------------------------------------------
