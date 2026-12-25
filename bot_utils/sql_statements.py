@@ -820,3 +820,104 @@ UPDATE prompts
 SET draw=?, probability=?, drawn_at=?
 WHERE prompt=?
 """
+
+# ============================================================
+# Problem reports, see problem_reports.py
+# ============================================================
+
+# condition:     of the person at that time; NULL if they were not subscribed
+# photo:         Telegram's ID of the screenshot, which is only passed on, not stored
+# forwarded_at:  when the report was sent to the group of the study team
+CREATE_TABLE_PROBLEM_REPORTS = """
+CREATE TABLE IF NOT EXISTS problem_reports (
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    reported_at TEXT NOT NULL,
+    condition INTEGER,
+    description TEXT NOT NULL,
+    photo TEXT,
+    forwarded_at TEXT
+);
+"""
+
+# The messages in the group that belong to a report, so replies to them can be passed on
+CREATE_TABLE_PROBLEM_REPORT_MESSAGES = """
+CREATE TABLE IF NOT EXISTS problem_report_messages (
+    group_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    report INTEGER NOT NULL,
+    PRIMARY KEY (group_id, message_id)
+);
+"""
+
+CREATE_TABLE_PROBLEM_REPORT_ANSWERS = """
+CREATE TABLE IF NOT EXISTS problem_report_answers (
+    report INTEGER NOT NULL,
+    answered_at TEXT NOT NULL,
+    answer TEXT NOT NULL
+);
+"""
+
+INSERT_PROBLEM_REPORT = """
+INSERT INTO problem_reports (chat_id, reported_at, condition, description, photo)
+VALUES (?, ?, (SELECT condition FROM participants WHERE chat_id=?), ?, ?)
+"""
+
+SELECT_PROBLEM_REPORT_TIMES = """
+SELECT reported_at
+FROM problem_reports
+WHERE chat_id=?
+"""
+
+SELECT_PROBLEM_REPORTS = """
+SELECT
+    problem_reports.*,
+    participant_numbers.code AS participant_number,
+    (SELECT MIN(answered_at) FROM problem_report_answers WHERE report=problem_reports.number) AS answered_at
+FROM problem_reports
+LEFT JOIN participants ON problem_reports.chat_id=participants.chat_id
+LEFT JOIN participant_numbers ON participants.chat_id=participant_numbers.chat_id
+"""
+
+IS_OPEN_PROBLEM_REPORT = "WHERE problem_reports.forwarded_at IS NULL "
+ORDER_OF_PROBLEM_REPORTS = "ORDER BY problem_reports.number"
+
+SELECT_PROBLEM_REPORT_ANSWERS = """
+SELECT report, answer
+FROM problem_report_answers
+ORDER BY rowid
+"""
+
+SELECT_RECENT_LINKS = """
+SELECT COALESCE(sent_survey, survey) AS survey, sent_at
+FROM prompts
+WHERE chat_id=?
+AND state='sent'
+AND sent_at<=?
+ORDER BY sent_at DESC, id DESC
+LIMIT ?
+"""
+
+SET_PROBLEM_REPORT_FORWARDED = """
+UPDATE problem_reports
+SET forwarded_at=?
+WHERE number=?
+"""
+
+INSERT_PROBLEM_REPORT_MESSAGE = """
+INSERT OR REPLACE INTO problem_report_messages (group_id, message_id, report)
+VALUES (?, ?, ?)
+"""
+
+SELECT_PROBLEM_REPORT_BY_MESSAGE = """
+SELECT problem_reports.number, problem_reports.chat_id
+FROM problem_report_messages
+JOIN problem_reports ON problem_reports.number=problem_report_messages.report
+WHERE problem_report_messages.group_id=?
+AND problem_report_messages.message_id=?
+"""
+
+INSERT_PROBLEM_REPORT_ANSWER = """
+INSERT INTO problem_report_answers (report, answered_at, answer)
+VALUES (?, ?, ?)
+"""

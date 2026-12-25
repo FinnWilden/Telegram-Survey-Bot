@@ -1,0 +1,164 @@
+# =============================================================================
+#  FIELD TEST 11: PARTICIPANTS REPORT TECHNICAL PROBLEMS
+#  Participants tap a button and describe a problem. The report goes to a Telegram group
+#  of the study team, without their name. An answer in the group goes back to them.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - the button "Report a technical problem" below /help
+#    - the report in a group, with participant number and last links, but without a name
+#    - an answer from the group
+#    - reports as a file: problem_reports.csv
+#    - the commands of the bot in the Telegram menu
+#
+#  TIME NEEDED:  about 15 minutes
+#  TESTERS:      1 to 3 people with Telegram on their phone; one of them is the study team
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\11-problem-reports.yml config\local-11-problem-reports.yml
+#       macOS / Linux:         cp config/field-tests/11-problem-reports.yml config/local-11-problem-reports.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-11-problem-reports.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-11-problem-reports.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-11-problem-reports.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-11-problem-reports.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-11-problem-reports.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  First, find the ID of the group (computer running the bot and one phone):
+#  [ ]  1. Create a new group in Telegram and add the bot to it, while the bot is running.
+#          -> The log says: "The bot is in the group '...' now. Its ID for
+#             'problemReports.groupId' is -...".
+#  [ ]  2. Stop the bot. Replace the line  problemReports: true  below with these lines, with
+#          the ID from the log:
+#              problemReports:
+#                groupId: -1001234567890
+#                allowScreenshots: true
+#          Start the bot again.
+#          -> The log does NOT say "The bot cannot write to the group".
+#
+#  A participant, in the private chat with the bot:
+#  [ ]  3. Opens the menu next to the text field. -> It lists the commands of the bot.
+#          (Close the chat and open it again if the menu is missing.)
+#  [ ]  4. Sends /subscribe. -> The "start" link comes.
+#  [ ]  5. Sends /help and taps "Report a technical problem".
+#          -> The bot asks for a description.
+#  [ ]  6. Writes: The link does not work.
+#          -> "Thank you. Your report has been saved for the study team."
+#
+#  The study team, in the group:
+#  [ ]  7. The report arrived, with number, participant number, time and the link
+#          "start". It does NOT show the name of the participant.
+#  [ ]  8. Replies to this message (press and hold it, then "Reply"): Please try again.
+#          -> The bot confirms it, and the participant gets the answer.
+#  [ ]  9. Writes something in the group without "Reply". -> Nothing happens.
+#
+#  The participant again:
+#  [ ] 10. Writes "Thanks" without the button.
+#          -> The usual answer to unknown messages, with the button below it.
+#  [ ] 11. Taps the button and sends a screenshot with a caption.
+#          -> The group gets the picture and the caption.
+#  [ ] 12. Taps the button and then "Cancel". -> The question disappears.
+#
+#  On the computer running the bot:
+#  [ ] 13. python bot.py config/local-11-problem-reports.yml --export analysis
+#          (precompiled: ./Survey-Bot config/local-11-problem-reports.yml --export analysis)
+#          -> analysis/problem_reports.csv contains both reports and the answer.
+#  [ ] 14. The file of this run in the "log" folder does not contain any text that somebody
+#          wrote.
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Internet outage: disconnect the computer after step 5, send the description, and
+#     connect the computer again.
+#     [ ] The report arrives in the group afterwards.
+#
+#  b) Limit: send 5 reports on one day.
+#     [ ] The 6th time, the bot asks the person to try again tomorrow.
+#
+#  c) Mistakes: write groupId: 12345, start the bot and read the error message.
+#     [ ] "'problemReports.groupId' must be the ID of a Telegram group, a negative number ..."
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# Step 1 needs only this line. For step 2, replace it as described above.
+problemReports: true
+
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "daily"
+      url: "https://example.com/daily?id={participant}"
+      message: "DAILY: here is the survey of today."
+      schedule:
+        surveyDays: [1]              # tomorrow
+        times: ["10:00"]
+      surveyCommand: true            # /survey sends this link
+
+texts:
+  welcome: "Welcome to field test 11! Send /subscribe to take part."

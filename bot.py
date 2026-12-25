@@ -34,7 +34,17 @@ import yaml
 from rich.console import Console
 from rich.highlighter import NullHighlighter
 from rich.logging import RichHandler
-from telegram import Bot, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
+from telegram import (
+    Bot,
+    BotCommand,
+    BotCommandScopeAllPrivateChats,
+    CallbackQuery,
+    Chat,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    Update,
+)
 from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
@@ -55,6 +65,7 @@ from bot_utils.config import PROMPT_PLACEHOLDER, Survey
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
+from bot_utils.default_texts import COMMAND_DESCRIPTIONS
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
@@ -62,6 +73,7 @@ from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
+from bot_utils.problem_reports import ProblemReports
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
 from bot_utils.schedule_check import ends_too_early, largest_safe_shift, shift_overtakes
@@ -147,7 +159,9 @@ overview_exporter: OverviewExporter | None = None
 EXPORT_JOB_ID = "overview-export"
 DELETION_JOB_ID = "link-deletion"
 ANALYSIS_JOB_ID = "analysis-export"
-BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID}  # kept when a new survey is started
+PROBLEM_JOB_ID = "problem-reports"
+PROBLEM_RETRY_SECONDS = 60       # reports that did not reach the group of the study team
+BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID}  # kept when a new survey is started
 TELEGRAM_DELETE_LIMIT = timedelta(hours=48)
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
@@ -179,6 +193,7 @@ scheduler: BackgroundScheduler
 db_handler: DbHandler
 application: Application
 application_loop: AbstractEventLoop | None = None
+problem_reports: ProblemReports | None = None    # None: participants cannot report problems
 dashboard_task: asyncio.Task[None] | None = None
 dashboard_stop_event: asyncio.Event | None = None
 
@@ -250,6 +265,14 @@ def init_handlers(app: Application) -> None:
     """
     Initializes all handlers for the bot.
     """
+    global problem_reports
+
+    settings = config_handler.config.problemReports
+    problem_reports = None if settings is None else ProblemReports(
+        settings, config_handler.config, db_handler, send_tracked_message, repeat_question)
+    if problem_reports is not None:
+        problem_reports.register(app)
+
     subscribe_handler = CommandHandler("subscribe", subscribe)
 
     app.add_handler(CommandHandler("unsubscribe", unsubscribe))
@@ -350,9 +373,37 @@ async def post_init(app: Application) -> None:
     )
     schedule_notifications()
 
+    await register_commands(app.bot)
+    if problem_reports is not None:
+        await problem_reports.check_group(app.bot)
+
     logging.info("Start scheduler...")
     scheduler.start()
     logging.info(BOT_RUNNING)
+
+
+async def register_commands(bot: Bot) -> None:
+    """
+    Shows the commands of this study in the menu of the chat with the bot. If there is already a
+    menu that was made by hand with @BotFather, it stays.
+    """
+    config = config_handler.config
+    available = {
+        "survey": config.surveys.survey_command is not None,
+        "help": config.help.helpEnabled,
+    }
+    commands = [
+        BotCommand(name, description)
+        for name, description in COMMAND_DESCRIPTIONS[config.language].items() if available.get(name, True)
+    ]
+    scope = BotCommandScopeAllPrivateChats()   # @BotFather uses another one, which this one would hide
+    try:
+        if await bot.get_my_commands():
+            await bot.delete_my_commands(scope=scope)
+        else:
+            await bot.set_my_commands(commands, scope=scope)
+    except TelegramError as err:   # the bot also works without the menu
+        logging.warning(COMMANDS_NOT_REGISTERED.format(err))
 
 
 async def post_shutdown(_: Application) -> None:
@@ -455,7 +506,26 @@ def schedule_notifications() -> None:
         coalesce=True,
     )
 
+    if problem_reports is not None and problem_reports.group_id is not None:
+        scheduler.add_job(
+            forward_problem_reports,
+            "interval",
+            seconds=PROBLEM_RETRY_SECONDS,
+            id=PROBLEM_JOB_ID,
+            next_run_time=datetime.now(),
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
     schedule_analysis_export()
+
+
+def forward_problem_reports() -> None:
+    """
+    Sends problem reports that did not reach the group of the study team yet. Called by APScheduler.
+    """
+    submit_async(problem_reports.forward_open_reports(application.bot))
 
 
 def schedule_analysis_export() -> None:
@@ -917,6 +987,14 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     return state
 
 
+async def repeat_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    """
+    Asks the current question of a subscription again, if something else came in between.
+    """
+    if SUBSCRIPTION_ANSWERS in context.user_data and "subscribe_state" in context.user_data:
+        await ask_question(context, chat_id, context.user_data["subscribe_state"])
+
+
 def working_days_markup(context: ContextTypes.DEFAULT_TYPE) -> InlineKeyboardMarkup:
     """
     The buttons for the working days, with a check mark at the days chosen so far.
@@ -1170,6 +1248,15 @@ async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await send_tracked_message(context.bot, chat_id, config_handler.config.texts.unsubscribe)
 
 
+def problem_button(update: Update) -> InlineKeyboardMarkup | None:
+    """
+    The button to report a technical problem, if the study has it. Not in groups.
+    """
+    if problem_reports is None or update.effective_chat.type != Chat.PRIVATE:
+        return None
+    return problem_reports.report_markup()
+
+
 async def answer_unknown_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Answers messages the bot does not understand, e.g. a question of a participant.
@@ -1180,7 +1267,8 @@ async def answer_unknown_message(update: Update, context: ContextTypes.DEFAULT_T
     chat_id = update.effective_chat.id
     logging.info(UNKNOWN_MESSAGE.format(chat_id))
     try:
-        await send_tracked_message(context.bot, chat_id, config_handler.config.texts.unknown_message)
+        await send_tracked_message(
+            context.bot, chat_id, config_handler.config.texts.unknown_message, reply_markup=problem_button(update))
     except TelegramError as err:
         logging.warning(UNKNOWN_MESSAGE_NOT_ANSWERED.format(chat_id, err))
 
@@ -1195,7 +1283,7 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if config_handler.config.surveys.survey_command is not None:
         help_text += config_handler.config.help.surveyCommandHelp
 
-    await send_tracked_message(context.bot, chat_id, help_text)
+    await send_tracked_message(context.bot, chat_id, help_text, reply_markup=problem_button(update))
 
 
 async def send_survey(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

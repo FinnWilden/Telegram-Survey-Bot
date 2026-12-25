@@ -326,3 +326,42 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         ),
     ),
 }
+
+# Problem reports in the Telegram group of the study team, see problem_reports.py
+PROBLEM_GROUP_TEXTS: dict[str, dict[str, str]] = {
+    "en": {
+        "title": "Technical problem no. {}",
+        "participant": "Participant",
+        "not_subscribed": "not subscribed",
+        "condition": "Condition",
+        "time": "Time",
+        "date_time": "%Y-%m-%d %H:%M",
+        "last_surveys": "Last survey links",
+        "no_description": "(screenshot without a description)",
+        "screenshot": "Screenshot of problem no. {}",
+        "how_to_answer": "To answer this person, reply to this message. Your name is not passed on.",
+        "answer_passed_on": "Passed on to the person who sent report no. {}.",
+        "answer_failed": "This answer did not reach the person: {}",
+        "answer_text_only": "This answer was not passed on. Only text is possible.",
+        "unknown_report": "This was not passed on. To answer a person, reply to the message with the report. "
+                          "Reports of an earlier study can no longer be answered.",
+    },
+    "de": {
+        "title": "Technisches Problem Nr. {}",
+        "participant": "Person",
+        "not_subscribed": "nicht angemeldet",
+        "condition": "Bedingung",
+        "time": "Zeit",
+        "date_time": "%d.%m.%Y, %H:%M",
+        "last_surveys": "Letzte Umfrage-Links",
+        "no_description": "(Screenshot ohne Beschreibung)",
+        "screenshot": "Screenshot zu Problem Nr. {}",
+        "how_to_answer": "Um der Person zu antworten, antworte auf diese Nachricht. Dein Name wird nicht "
+                         "weitergegeben.",
+        "answer_passed_on": "Weitergeleitet an die Person, von der Meldung Nr. {} stammt.",
+        "answer_failed": "Diese Antwort hat die Person nicht erreicht: {}",
+        "answer_text_only": "Diese Antwort wurde nicht weitergeleitet. Es ist nur Text möglich.",
+        "unknown_report": "Das wurde nicht weitergeleitet. Um einer Person zu antworten, antworte auf die Nachricht "
+                          "mit der Meldung. Meldungen einer früheren Studie können nicht mehr beantwortet werden.",
+    },
+}

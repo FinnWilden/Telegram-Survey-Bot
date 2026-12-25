@@ -1,6 +1,6 @@
 # Field Tests
 
-Ten example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
+Eleven example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
 
 - runs a short study of 15 to 30 minutes, with all surveys on the day of subscription;
 - explains its settings in comments, so you see how to use them in your own study (settings that are not in the file have their default value);
@@ -19,12 +19,13 @@ Ten example configurations for trying out the bot with real people before a stud
 | [8-groups-and-codes.yml](8-groups-and-codes.yml) | Conditions assigned in blocks of equal size, codes instead of the condition in the links, one url for all surveys, consecutive participant numbers, participant limit | 15 min | 2 or more, best 4 or 5 |
 | [9-randomisation-within.yml](9-randomisation-within.yml) | Micro-randomised trials: at every date, the bot draws which survey is sent, whether a link is sent, or which version the link opens | 20 min | 1 |
 | [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 15 min | 2 |
+| [11-problem-reports.yml](11-problem-reports.yml) | Participants report technical problems with a button; the reports go to a Telegram group, and answers in the group go back to them | 15 min | 1 to 3 |
 
 Start with field test 1. The others can be run in any order.
 
 ## What You Need
 
-- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files. Field tests 7 to 10 need a version newer than v3.0.0.
+- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files. Field tests 7 to 11 need a version newer than v3.0.0.
 - **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
 - **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test. In field test 6, you switch its internet connection off for a few minutes.
 - **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.
@@ -57,7 +58,7 @@ Only one bot can run with the same token at a time. Run the field tests one afte
 - **Times are on the clock of the computer running the bot.** Testers should be in the same time zone, except in field test 5, which simulates another time zone.
 - **The bot does not start when the config has an error.** The error messages name the survey and the setting, e.g. `Survey 'evening' in 'surveys.daily': unknown setting 'mesage'.` Field test 1 shows a few on purpose.
 - **More details:** add `--debug` to the start command. The log then also shows every planned survey date.
-- **Telegram menu (optional):** with `/setcommands` at @BotFather, the commands `subscribe`, `survey`, `unsubscribe` and `help` appear as a menu in the chat.
+- **Telegram menu:** the bot shows its commands in the menu of the chat (versions newer than v3.0.0). If the menu is not there yet, close the chat and open it again. A menu you made with `/setcommands` at @BotFather is not changed.
 
 ## From Field Test to Study
 

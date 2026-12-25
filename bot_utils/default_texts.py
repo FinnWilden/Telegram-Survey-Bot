@@ -51,6 +51,15 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
                            "questionnaires. If you have any questions, please contact the authors of the study.",
         "reminderYes": "Yes",
         "reminderNo": "No",
+        "problem_button": "Report a technical problem",
+        "problem_ask": "What does not work? Please describe the problem in one message. The study team receives it "
+                       "with your participant number, but without your name.",
+        "problem_ask_screenshot": "You can also send a screenshot. Please make sure that it shows nothing personal.",
+        "problem_cancel": "Cancel",
+        "problem_text_only": "Please describe the problem in words. I cannot pass on this kind of message.",
+        "problem_thanks": "Thank you. Your report has been saved for the study team.",
+        "problem_limit": "You have already sent several reports today. Please try again tomorrow.",
+        "problem_answer": "Answer from the study team to your report:",
     },
     "de": {
         "welcome": "Willkommen beim Umfrage-Bot.",
@@ -74,6 +83,17 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
                            "Fragebögen zu verschicken. Bei Fragen wende dich bitte an die Verantwortlichen der Studie.",
         "reminderYes": "Ja",
         "reminderNo": "Nein",
+        "problem_button": "Technisches Problem melden",
+        "problem_ask": "Was funktioniert nicht? Bitte beschreibe das Problem in einer Nachricht. Das Studienteam "
+                       "bekommt sie mit deiner Teilnehmernummer, aber ohne deinen Namen.",
+        "problem_ask_screenshot": "Du kannst auch einen Screenshot schicken. Bitte achte darauf, dass darauf nichts "
+                                  "Persönliches zu sehen ist.",
+        "problem_cancel": "Abbrechen",
+        "problem_text_only": "Bitte beschreibe das Problem in Worten. Diese Art von Nachricht kann ich nicht "
+                             "weitergeben.",
+        "problem_thanks": "Danke. Deine Meldung wurde für das Studienteam gespeichert.",
+        "problem_limit": "Du hast heute schon mehrere Meldungen geschickt. Bitte versuche es morgen wieder.",
+        "problem_answer": "Antwort des Studienteams auf deine Meldung:",
     },
 }
 
@@ -98,3 +118,19 @@ DEFAULT_REMINDER_MESSAGES: dict[str, str] = {
 }
 
 LANGUAGES = tuple(DEFAULT_TEXTS)
+
+# The commands in the menu of Telegram. A menu made by hand with @BotFather is not changed.
+COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
+    "en": {
+        "subscribe": "Take part in the study",
+        "survey": "Get a survey link",
+        "help": "Show all commands",
+        "unsubscribe": "Leave the study",
+    },
+    "de": {
+        "subscribe": "Zur Studie anmelden",
+        "survey": "Umfrage-Link anfordern",
+        "help": "Alle Befehle anzeigen",
+        "unsubscribe": "Von der Studie abmelden",
+    },
+}

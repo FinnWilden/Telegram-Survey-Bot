@@ -34,7 +34,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from bot_utils.bot_enums import DeliveryState
-from bot_utils.codebook import CONDITION_WORD, PARTICIPANT_COLUMNS, PROMPT_COLUMNS, Column
+from bot_utils.codebook import CONDITION_WORD, PARTICIPANT_COLUMNS, PROBLEM_REPORT_COLUMNS, PROMPT_COLUMNS, Column
 from bot_utils.config import Config
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.message_types import DAILY, END, START
@@ -45,6 +45,7 @@ ANALYSIS_FOLDER = EXPORT_FOLDER / "analysis"   # automatic exports, one folder p
 PARTICIPANTS_FILE = "participants.csv"
 PROMPTS_FILE = "prompts.csv"
 CODEBOOK_FILE = "codebook.csv"
+PROBLEM_REPORTS_FILE = "problem_reports.csv"   # only if participants can report problems
 CODEBOOK_COLUMNS = ["file", "column", "meaning", "format", "values"]
 
 PROMPT_TYPE_NAMES = {START: "start", DAILY: "daily", END: "end", REQUEST: "request"}
@@ -120,11 +121,16 @@ class AnalysisExporter:
         """
         # the files are connected by the participant number, so everybody needs one
         self.db_handler.assign_missing_participant_numbers(**self.config.number_settings)
-        participants, prompts = self.db_handler.get_analysis_data()
+        participants, prompts, reports = self.db_handler.get_analysis_data()
+        tables = {
+            PARTICIPANTS_FILE: (PARTICIPANT_COLUMNS, [self._participant(row) for row in participants]),
+            PROMPTS_FILE: (PROMPT_COLUMNS, [self._prompt(row) for row in prompts]),
+        }
+        if self.config.problemReports is not None or reports:
+            tables[PROBLEM_REPORTS_FILE] = (PROBLEM_REPORT_COLUMNS, [self._problem_report(row) for row in reports])
         return {
-            PARTICIPANTS_FILE: self._csv(PARTICIPANT_COLUMNS, [self._participant(row) for row in participants]),
-            PROMPTS_FILE: self._csv(PROMPT_COLUMNS, [self._prompt(row) for row in prompts]),
-            CODEBOOK_FILE: self._codebook(),
+            **{file: self._csv(columns, rows) for file, (columns, rows) in tables.items()},
+            CODEBOOK_FILE: self._codebook({file: columns for file, (columns, _) in tables.items()}),
         }
 
     def _csv(self, columns: list[Column], rows: list[dict[str, object]]) -> bytes:
@@ -188,9 +194,22 @@ class AnalysisExporter:
             "reminder_answered_at": iso_time(row["reminder_answered_at"]),
         }
 
-    def _codebook(self) -> bytes:
+    def _problem_report(self, row: dict) -> dict[str, object]:
+        return {
+            "report": row["number"],
+            "participant": row["participant_number"],
+            "reported_at": iso_time(row["reported_at"]),
+            "condition": self.config.condition_number(row["condition"]),
+            "description": without_formula(row["description"]),
+            "screenshot": "yes" if row["photo"] else "no",
+            "forwarded_at": iso_time(row["forwarded_at"]),
+            "answered_at": iso_time(row["answered_at"]),
+            "answers": without_formula("\n".join(row["answers"])),
+        }
+
+    def _codebook(self, tables: dict[str, list[Column]]) -> bytes:
         rows: list[list[object]] = []
-        for file, columns in ((PARTICIPANTS_FILE, PARTICIPANT_COLUMNS), (PROMPTS_FILE, PROMPT_COLUMNS)):
+        for file, columns in tables.items():
             for column in columns:
                 rows.append([file, column.name, column.meaning[self.language], column.format[self.language],
                              self._possible_values(column)])
@@ -211,6 +230,14 @@ class AnalysisExporter:
             return " | ".join(f"{code} = {word} {self.config.condition_number(number)}"
                               for number, code in sorted(self.config.conditions.codes.items()))
         return " | ".join(f"{value} = {meaning[self.language]}" for value, meaning in column.values.items())
+
+
+def without_formula(text: str) -> str:
+    """
+    A text that somebody wrote, for a CSV file. Excel would execute one that begins like a formula,
+    so it gets an apostrophe in front, which Excel understands as "this is a text".
+    """
+    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
 def check_folder(folder: Path) -> None:
