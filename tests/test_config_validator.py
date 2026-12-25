@@ -518,17 +518,70 @@ def test_every_url_must_contain_the_placeholder(config_dict):
     config = participant_number_config(config_dict, surveys=data)
 
     assert ConfigValidator.validate_participant_numbers(config) == [
-        "Url 'https://example.com/daily?id=' must contain '{participant}' because 'useParticipantNumbers' is true.",
-        "Url 'https://example.com/end-b' must contain '{participant}' because 'useParticipantNumbers' is true.",
+        "Url 'https://example.com/daily?id=' must contain '{participant}', because another url contains it.",
+        "Url 'https://example.com/end-b' must contain '{participant}', because another url contains it.",
     ]
 
 
-def test_placeholder_without_participant_numbers_is_invalid(config_dict):
+def test_switch_without_any_placeholder_is_invalid(config_dict):
+    config = Config(**config_dict(useParticipantNumbers=True, surveys=surveys()))
+
+    errors = ConfigValidator.validate_participant_numbers(config)
+
+    assert len(errors) == len(config.surveys.urls)
+    assert all("must contain '{participant}', because 'useParticipantNumbers' is true." in text for text in errors)
+
+
+def test_placeholder_switches_the_participant_numbers_on(config_dict):
     config = Config(**config_dict(surveys=placeholder_surveys()))
 
+    ConfigValidator.validate_config(config)
+    assert config.useParticipantNumbers is True
+
+
+def test_placeholder_missing_in_one_url_is_reported_without_the_switch(config_dict):
+    data = placeholder_surveys()
+    data["end"] = [survey_entry("end", "end", url="https://example.com/end")]
+    config = Config(**config_dict(surveys=data))
+
     assert ConfigValidator.validate_participant_numbers(config) == [
-        "A url contains the placeholder '{participant}', but 'useParticipantNumbers' is false."
+        "Url 'https://example.com/end' must contain '{participant}', because another url contains it."
     ]
+
+
+def test_placeholder_with_the_numbers_switched_off_is_invalid(config_dict):
+    config = participant_number_config(config_dict, useParticipantNumbers=False)
+
+    [error] = ConfigValidator.validate_participant_numbers(config)
+    assert error.startswith("A url contains the placeholder '{participant}', but 'useParticipantNumbers' is false.")
+
+
+@pytest.mark.parametrize("written", [
+    "{particpant}", "{Participant}", "{participants}", "{ participant }", "{participant", "participant}",
+    "{participantNumber}", "{partcipant_id}",
+])
+@pytest.mark.parametrize("switch", [{}, {"useParticipantNumbers": True}])
+def test_misspelled_placeholder_is_reported_once(config_dict, written, switch):
+    data = placeholder_surveys() if switch else surveys()
+    data["daily"] = [survey_entry("daily", url=f"https://example.com/daily?id={written}&x=1")]
+    config = Config(**config_dict(surveys=data, **switch))
+
+    assert ConfigValidator.validate_participant_numbers(config) == [
+        f"Url 'https://example.com/daily?id={written}&x=1' contains '{written}'. "
+        "Write '{participant}' exactly like this to insert the participant's number."
+    ]
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.com/participant?participant=1",
+    "https://example.com/daily?lang={language}",
+    "https://example.com/{id}/{}",
+])
+def test_other_urls_are_not_mistaken_for_a_misspelled_placeholder(config_dict, url):
+    config = Config(**config_dict(surveys=surveys(daily=[survey_entry("daily", url=url)])))
+
+    assert ConfigValidator.validate_participant_numbers(config) == []
+    assert config.useParticipantNumbers is False
 
 
 def test_participant_number_errors_are_reported_by_validate_config(config_dict):

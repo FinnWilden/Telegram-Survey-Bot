@@ -24,6 +24,7 @@ from bot_utils.config import (
     PARTICIPANT_PLACEHOLDER,
     Config,
     ConfigValidationException,
+    find_misspelled_placeholder,
 )
 
 __all__ = ["ConfigValidationException", "ConfigValidator"]
@@ -135,25 +136,32 @@ class ConfigValidator:
         ]
 
     @staticmethod
-    def _all_urls(config: Config) -> list[str]:
-        return [url for survey in config.surveys.all() for url in survey.url]
-
-    @staticmethod
     def validate_participant_numbers(config: Config) -> list[str]:
         """
-        Validates the participant number settings and the urls they are inserted into.
+        Validates the participant number settings and the urls the numbers are inserted into.
+
+        One url with the placeholder switches the numbers on, so a forgotten or misspelled
+        placeholder in another url is reported: its answers could not be matched to a participant.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
         error_list: list[str] = []
-        urls = ConfigValidator._all_urls(config)
+        urls = config.surveys.urls
+
+        for url in urls:
+            misspelled = find_misspelled_placeholder(url)
+            if misspelled:
+                error_list.append(
+                    f"Url '{url}' contains '{misspelled}'. Write '{PARTICIPANT_PLACEHOLDER}' exactly like this to "
+                    "insert the participant's number."
+                )
 
         if not config.useParticipantNumbers:
-            if any(PARTICIPANT_PLACEHOLDER in str(url) for url in urls):
+            if any(PARTICIPANT_PLACEHOLDER in url for url in urls):
                 error_list.append(
-                    "A url contains the placeholder '" + PARTICIPANT_PLACEHOLDER
-                    + "', but 'useParticipantNumbers' is false."
+                    f"A url contains the placeholder '{PARTICIPANT_PLACEHOLDER}', but 'useParticipantNumbers' is "
+                    "false. Remove 'useParticipantNumbers' to use participant numbers, or remove the placeholder."
                 )
             return error_list
 
@@ -168,11 +176,11 @@ class ConfigValidator:
                 + str(MAX_PARTICIPANT_NUMBER_DIGITS)
             )
 
-        for url in urls:
-            if not isinstance(url, str) or PARTICIPANT_PLACEHOLDER not in url:
-                error_list.append(
-                    "Url '" + str(url) + "' must contain '" + PARTICIPANT_PLACEHOLDER
-                    + "' because 'useParticipantNumbers' is true."
-                )
+        some_url_has_it = any(PARTICIPANT_PLACEHOLDER in url for url in urls)
+        reason = "another url contains it" if some_url_has_it else "'useParticipantNumbers' is true"
+        error_list.extend(
+            f"Url '{url}' must contain '{PARTICIPANT_PLACEHOLDER}', because {reason}."
+            for url in urls if PARTICIPANT_PLACEHOLDER not in url and not find_misspelled_placeholder(url)
+        )
 
         return error_list

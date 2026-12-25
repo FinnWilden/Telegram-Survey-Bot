@@ -119,8 +119,8 @@ class ConfigHandler:
         """
         Return the link of a survey for a condition.
 
-        With 'useParticipantNumbers' the participant's number replaces the
-        placeholder in the configured url.
+        The participant's number replaces the placeholder in the configured url, if the
+        study uses participant numbers.
         """
         url = survey.url_for(condition)
 
@@ -128,6 +128,6 @@ class ConfigHandler:
             return url
 
         if participant_number is None:
-            raise ValueError("A participant number is required when 'useParticipantNumbers' is enabled")
+            raise ValueError("A participant number is required because the urls contain '{participant}'")
 
         return url.replace(PARTICIPANT_PLACEHOLDER, participant_number)

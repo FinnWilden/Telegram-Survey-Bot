@@ -34,9 +34,11 @@ from bot_utils.default_texts import (
 )
 
 
-# Placeholder that every survey url must contain when 'useParticipantNumbers' is
-# enabled. It is replaced by the participant's number and may stand anywhere in the url.
+# Placeholder in the survey urls that is replaced by the participant's number. It may stand
+# anywhere in the url and switches the participant numbers on; every url must contain it then.
 PARTICIPANT_PLACEHOLDER = "{participant}"
+# Text in curly brackets, also with one bracket missing: "{name}", "{name" or "name}"
+_PLACEHOLDER_LIKE = re.compile(r"\{[^{}/?&=#]*\}?|[^{}/?&=#]*\}")
 
 DEFAULT_PARTICIPANT_NUMBER_DIGITS = 5
 
@@ -144,6 +146,18 @@ class ConfigValidationException(Exception):
         """
         self.message_list = message_list
         super().__init__("\n".join(message_list))
+
+
+def find_misspelled_placeholder(url: str) -> str | None:
+    """
+    A misspelled '{participant}' in a url, e.g. "{particpant}" or "{Participant}", or None.
+    Other text in curly brackets is not reported; it may belong to the survey tool.
+    """
+    word = PARTICIPANT_PLACEHOLDER.strip("{}")
+    for candidate in _PLACEHOLDER_LIKE.findall(url.replace(PARTICIPANT_PLACEHOLDER, "")):
+        if get_close_matches(candidate.strip("{} ").lower(), [word]):
+            return candidate
+    return None
 
 
 def find_old_format_settings(data: dict) -> list[str]:
@@ -276,6 +290,10 @@ class Surveys:
 
     def get(self, name: str) -> Survey | None:
         return next((survey for survey in self.all() if survey.name == name), None)
+
+    @property
+    def urls(self) -> list[str]:
+        return [url for survey in self.all() for url in survey.url]
 
     @property
     def condition_count(self) -> int:
@@ -762,7 +780,8 @@ class Config:
     participantsEnterCondition: bool = False
     uniqueConditions: bool = False
     linkDeletionSettings: LinkDeletionSettings | dict | None = None
-    useParticipantNumbers: bool = False
+    # Without the switch, the placeholder '{participant}' in the urls decides. Older configs have it.
+    useParticipantNumbers: bool | None = None
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
 
@@ -805,6 +824,9 @@ class Config:
 
         if errors:
             raise ConfigValidationException(errors)
+
+        if self.useParticipantNumbers is None:
+            self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
 
     @property
     def asks_wakeup_time(self) -> bool:
