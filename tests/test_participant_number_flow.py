@@ -313,10 +313,10 @@ async def test_broadcast_continues_when_one_participant_number_cannot_be_stored(
     study.schedule_util.add_new_subscriber(202, 0, bot.send_notification_broadcast)
     real_assign = study.db_handler.assign_participant_number
 
-    def assign(chat_id, digits, rng=None):
+    def assign(chat_id, **settings):
         if chat_id == 201:
             raise sqlite3.OperationalError("database is locked")
-        return real_assign(chat_id, digits, rng)
+        return real_assign(chat_id, **settings)
 
     monkeypatch.setattr(study.db_handler, "assign_participant_number", assign)
 

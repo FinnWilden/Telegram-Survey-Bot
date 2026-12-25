@@ -442,7 +442,7 @@ async def test_subscribe_passes_participant_number_to_start_link(
 
     await bot.subscribe(update, context)
 
-    mock_db_handler.assign_participant_number.assert_called_with(123, 5)
+    mock_db_handler.assign_participant_number.assert_called_with(123, digits=5, start=None, prefix="")
     survey, condition, number, prompt_id = mock_config_handler.get_url.call_args.args
     assert (survey.name, condition, number, prompt_id) == ("start", 1, "04711", 10000001)
 
@@ -458,4 +458,4 @@ def test_link_number_uses_configured_digits(mock_config_handler, mock_db_handler
     mock_db_handler.assign_participant_number.return_value = "0000042"
 
     assert bot.get_link_participant_number(123) == "0000042"
-    mock_db_handler.assign_participant_number.assert_called_once_with(123, 7)
+    mock_db_handler.assign_participant_number.assert_called_once_with(123, digits=7, start=None, prefix="")

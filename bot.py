@@ -57,6 +57,7 @@ from bot_utils.config_validator import ConfigValidationException
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
+from bot_utils.link_codes import complete_link_codes
 from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
@@ -316,16 +317,7 @@ async def post_init(app: Application) -> None:
     application = app
     application_loop = asyncio.get_running_loop()
 
-    dashboard = ConsoleDashboard(
-        db_handler,
-        console,
-        participant_number_digits=(
-            config_handler.config.participantNumberDigits
-            if config_handler.config.useParticipantNumbers else None
-        ),
-        new_survey=start_new_survey,
-        language=config_handler.config.language,
-    )
+    dashboard = ConsoleDashboard(db_handler, console, new_survey=start_new_survey, **overview_settings())
     if dashboard.is_available(console):
         dashboard_stop_event = asyncio.Event()
         dashboard_task = asyncio.create_task(
@@ -395,6 +387,18 @@ def submit_async(coro: Awaitable[None]) -> None:
 # -----------------------------------------------------------------------------
 
 
+def overview_settings() -> dict[str, object]:
+    """
+    How the operator console and the overview files show the study.
+    """
+    config = config_handler.config
+    return {
+        "participant_number_digits": config.participantNumberDigits if config.useParticipantNumbers else None,
+        "language": config.language,
+        "first_condition": config.first_condition,
+    }
+
+
 def schedule_notifications() -> None:
     """
     Schedules all time triggers with APScheduler.
@@ -409,13 +413,7 @@ def schedule_notifications() -> None:
 
     # readable copies of the operator console in the export folder, written at startup and every minute
     global overview_exporter
-    overview_exporter = OverviewExporter(
-        db_handler,
-        participant_number_digits=(
-            config_handler.config.participantNumberDigits if config_handler.config.useParticipantNumbers else None
-        ),
-        language=config_handler.config.language,
-    )
+    overview_exporter = OverviewExporter(db_handler, **overview_settings())
     scheduler.add_job(
         export_overview,
         "interval",
@@ -517,12 +515,7 @@ def start_new_survey() -> str:
 
     try:
         # final overview of the old survey; the database copy below is the complete record
-        OverviewExporter(
-            db_handler,
-            folder=export_folder,
-            participant_number_digits=overview_exporter.participant_number_digits if overview_exporter else None,
-            language=config_handler.config.language,
-        ).export()
+        OverviewExporter(db_handler, folder=export_folder, **overview_settings()).export()
         AnalysisExporter(db_handler, config_handler.config).export(export_folder / "analysis")
         db_handler.archive_and_reset(archive_file)
     except Exception:
@@ -668,7 +661,7 @@ def assign_number(chat_id: int) -> str:
     """
     The participant's number; a new one is drawn if the participant has none yet.
     """
-    return db_handler.assign_participant_number(chat_id, config_handler.config.number_digits)
+    return db_handler.assign_participant_number(chat_id, **config_handler.config.number_settings)
 
 
 async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: bool = False) -> None:
@@ -776,6 +769,10 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         )
         return ConversationHandler.END
 
+    if study_is_full(chat_id):
+        await reject_because_study_is_full(context, chat_id)
+        return ConversationHandler.END
+
     if config_handler.config.uniqueConditions and not schedule_util.assign_condition(chat_id):
         await subscribe_rejected(
             context,
@@ -789,6 +786,24 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     context.user_data[SUBSCRIPTION_ANSWERS] = {}
     return await continue_subscription(context, chat_id)
+
+
+def study_is_full(chat_id: int) -> bool:
+    """
+    True if 'maxParticipants' other people have already subscribed. Those who unsubscribed count
+    too, and can subscribe again.
+    """
+    limit = config_handler.config.maxParticipants
+    return (
+        limit is not None
+        and not db_handler.is_participant(chat_id)
+        and db_handler.count_other_participants(chat_id) >= limit
+    )
+
+
+async def reject_because_study_is_full(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    await subscribe_rejected(
+        context, chat_id, SUBSCRIPTION_LIMIT_REACHED, config_handler.config.texts.subscribe_max_participants)
 
 
 def next_question(answers: dict[int, object]) -> int | None:
@@ -933,8 +948,15 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
     if answers:
         await delete_subscribe_messages(chat_id)
 
+    if study_is_full(chat_id):  # someone else was faster while this person answered the questions
+        await reject_because_study_is_full(context, chat_id)
+        return
+
     config = config_handler.config
-    if config.uniqueConditions:
+    assign_number(chat_id)
+    if config.conditions is not None:
+        condition = draw_condition(chat_id)
+    elif config.uniqueConditions:
         condition = db_handler.get_used_condition(chat_id)
     elif CONDITION_STATE in answers:
         condition = answers[CONDITION_STATE]
@@ -942,7 +964,6 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
         condition = config_handler.get_condition()
     wakeup_time: time | None = answers.get(TIME_STATE)
 
-    assign_number(chat_id)
     db_handler.register_participant(chat_id, condition, wakeup_time.strftime("%H:%M") if wakeup_time else None)
     prompts = db_handler.add_start_prompts(chat_id, [survey.name for survey in config.surveys.start], condition)
     schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast, wakeup_time)
@@ -950,6 +971,22 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
     logging.info(SUBSCRIPTION_FINISHED.format(chat_id))
     await delete_links_before_new_link([chat_id], None, bot=context.bot)
     await send_start_links_async(prompts, context.bot)
+
+
+def draw_condition(chat_id: int) -> int:
+    """
+    The condition of a participant in a study with the block 'conditions': drawn at the first
+    subscription, the same at every later one.
+    """
+    config = config_handler.config
+    condition, block, is_new = db_handler.draw_condition(
+        chat_id, config.conditions.count, config.conditions.blockSize)
+    number = config.condition_number(condition)
+    if is_new:
+        logging.info(CONDITION_ASSIGNED.format(number, chat_id, "-" if block is None else block))
+    else:
+        logging.info(CONDITION_KEPT.format(chat_id, number))
+    return condition
 
 
 async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1522,7 +1559,9 @@ def export_and_exit(folder: Path) -> None:
         ))
         raise SystemExit(1)
     try:
-        AnalysisExporter(DbHandler(), config_handler.config).export(folder)
+        db_handler = DbHandler()
+        complete_link_codes(config_handler.config, db_handler)
+        AnalysisExporter(db_handler, config_handler.config).export(folder)
     except ExportError as err:
         report(StartupError("The files for the data analysis could not be written.", fix=str(err)))
         raise SystemExit(1)
@@ -1560,7 +1599,8 @@ def main() -> None:
     scheduler = init_scheduler()
 
     db_handler = DbHandler()
-    db_handler.assign_missing_participant_numbers(config_handler.config.number_digits)
+    db_handler.assign_missing_participant_numbers(**config_handler.config.number_settings)
+    complete_link_codes(config_handler.config, db_handler)
     schedule_util = ScheduleUtil(scheduler, config_handler.config, db_handler)
 
     try:

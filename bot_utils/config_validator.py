@@ -19,10 +19,15 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
+from bot_utils.conditions import is_whole_number
 from bot_utils.config import (
+    CONDITION_PLACEHOLDER,
     MAX_PARTICIPANT_NUMBER_DIGITS,
+    MAX_PARTICIPANT_NUMBER_START,
+    PARTICIPANT_NUMBER_PREFIX,
     PARTICIPANT_PLACEHOLDER,
     PROMPT_PLACEHOLDER,
+    SURVEY_PLACEHOLDER,
     Config,
     ConfigValidationException,
     find_misspelled_placeholder,
@@ -31,6 +36,8 @@ from bot_utils.config import (
 PLACEHOLDER_MEANING = {
     PARTICIPANT_PLACEHOLDER: "the participant's number",
     PROMPT_PLACEHOLDER: "the prompt ID, which is different for every link",
+    SURVEY_PLACEHOLDER: "the name of the survey",
+    CONDITION_PLACEHOLDER: "the participant's condition",
 }
 
 __all__ = ["ConfigValidationException", "ConfigValidator"]
@@ -68,6 +75,7 @@ class ConfigValidator:
         error_list.extend(ConfigValidator.validate_general_settings(config))
         error_list.extend(ConfigValidator.validate_surveys(config))
         error_list.extend(ConfigValidator.validate_urls(config))
+        error_list.extend(ConfigValidator.validate_url_template(config))
         error_list.extend(ConfigValidator.validate_participant_numbers(config))
         if error_list:
             raise ConfigValidationException(error_list)
@@ -88,6 +96,13 @@ class ConfigValidator:
             error_list.append("subscription start date is after subscription deadline")
         if config.uniqueConditions and config.participantsEnterCondition:
             error_list.append("You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time.")
+        for name in ("uniqueConditions", "participantsEnterCondition"):
+            if config.conditions is not None and getattr(config, name) is True:
+                error_list.append(f"'conditions' and '{name}' cannot be used together. With 'conditions', the bot "
+                                  "assigns the conditions; remove one of the two settings.")
+        if config.maxParticipants is not None and not is_whole_number(config.maxParticipants, 1):
+            error_list.append("'maxParticipants' must be a whole number of at least 1. After this many participants, "
+                              "nobody else can subscribe. Remove the line if there is no limit.")
         delay = config.maxSendDelayMinutes
         if not isinstance(delay, int) or isinstance(delay, bool) or delay < 1:
             error_list.append(
@@ -139,6 +154,14 @@ class ConfigValidator:
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
+        if config.conditions is not None:
+            count = config.conditions.count
+            return [
+                f"Survey '{survey.name}' has {len(survey.url)} urls, but 'conditions.count' is {count}. Give it one "
+                f"url for all conditions or a list with {count} urls, one per condition."
+                for survey in config.surveys.all() if len(survey.url) not in (1, count)
+            ]
+
         counts = {len(survey.url) for survey in config.surveys.all()} - {1}
         if config.surveys.all() and not counts:
             return [
@@ -157,6 +180,31 @@ class ConfigValidator:
         ]
 
     @staticmethod
+    def validate_url_template(config: Config) -> list[str]:
+        """
+        Validates that the links of different surveys differ, and that '{condition}' has a meaning.
+
+        :param config: The config instance
+        :return: The list of error messages. Empty when there are no errors
+        """
+        error_list: list[str] = []
+        template = config.urlTemplate
+        if template is not None and SURVEY_PLACEHOLDER not in template:
+            names = [survey.name for survey in config.surveys.all() if survey.url == [template]]
+            if len(names) > 1:
+                error_list.append(
+                    f"'urlTemplate' must contain '{SURVEY_PLACEHOLDER}', because it is used for several surveys ("
+                    + ", ".join(names) + "), which would all have the same link. The bot replaces it with the name "
+                    "of the survey."
+                )
+        if config.condition_count == 1 and any(CONDITION_PLACEHOLDER in url for url in config.surveys.urls):
+            error_list.append(
+                f"A url contains '{CONDITION_PLACEHOLDER}', but the study has only one condition. Remove it, or add "
+                "the block 'conditions' with the number of conditions, e.g. conditions: {count: 2}."
+            )
+        return error_list
+
+    @staticmethod
     def validate_participant_numbers(config: Config) -> list[str]:
         """
         Validates the participant number settings and the urls the numbers are inserted into.
@@ -168,7 +216,20 @@ class ConfigValidator:
         :return: The list of error messages. Empty when there are no errors
         """
         error_list: list[str] = []
-        urls = config.surveys.urls
+        urls = list(dict.fromkeys(config.surveys.urls))  # surveys can share one, e.g. 'urlTemplate'
+
+        start = config.participantNumberStart
+        if start is not None and not is_whole_number(start, 1, MAX_PARTICIPANT_NUMBER_START):
+            error_list.append(
+                "'participantNumberStart' must be a whole number of at least 1. Participants then get consecutive "
+                "numbers from this one on. Remove the line for random numbers."
+            )
+        prefix = config.participantNumberPrefix
+        if prefix != "" and (not isinstance(prefix, str) or not PARTICIPANT_NUMBER_PREFIX.match(prefix)):
+            error_list.append(
+                "'participantNumberPrefix' must be a text in quotes with at most 10 characters and may only contain "
+                "letters (a-z, A-Z), digits, '-' and '_', e.g. \"P\"."
+            )
 
         for url in urls:
             misspelled = find_misspelled_placeholder(url)
@@ -188,11 +249,7 @@ class ConfigValidator:
             return error_list
 
         digits = config.participantNumberDigits
-        if (
-            not isinstance(digits, int)
-            or isinstance(digits, bool)
-            or not 1 <= digits <= MAX_PARTICIPANT_NUMBER_DIGITS
-        ):
+        if not is_whole_number(digits, 1 if start is None else 0, MAX_PARTICIPANT_NUMBER_DIGITS):
             error_list.append(
                 "'participantNumberDigits' must be a whole number from 1 to "
                 + str(MAX_PARTICIPANT_NUMBER_DIGITS)

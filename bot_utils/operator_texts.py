@@ -48,7 +48,14 @@ class OperatorTexts:
     end_links: str
     other_messages: str
     digits: str
+    consecutive: str
     unknown: str
+
+    def number_format(self, digits: int) -> str:
+        """
+        Length of the participant numbers; 0 stands for consecutive numbers without leading zeros.
+        """
+        return self.digits.format(digits) if digits else self.consecutive
 
     # dashboard
     dashboard_title: str
@@ -140,6 +147,7 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         end_links="End links",
         other_messages="Other messages",
         digits="{} digits",
+        consecutive="consecutive",
         unknown="Unknown",
         dashboard_title="Telegram Survey Bot · Live overview",
         participants_total="Participants in total",
@@ -232,6 +240,7 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         end_links="End-Links",
         other_messages="Andere Nachrichten",
         digits="{} Stellen",
+        consecutive="fortlaufend",
         unknown="Unbekannt",
         dashboard_title="Telegram Survey Bot · Live-Übersicht",
         participants_total="Teilnehmende gesamt",

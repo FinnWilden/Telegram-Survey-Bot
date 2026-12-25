@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from bot_utils.bot_enums import DeliveryState, SurveyType
+from bot_utils.conditions import generate_code
 from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.db_migration import SubscribersConversion, has_old_table
 from bot_utils.message_types import START
@@ -51,8 +52,9 @@ FREE_NUMBER_ENUMERATION_LIMIT = 100_000
 SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"
 
 # Tables that keep their rows when a new survey is started: the messages the bot still has
-# to delete, so links of the closed survey disappear as planned.
-SURVEY_RESET_KEPT_TABLES = {"messages"}
+# to delete, so links of the closed survey disappear as planned, and the generated codes, because
+# the links in the survey tool stay the same.
+SURVEY_RESET_KEPT_TABLES = {"messages", "link_codes"}
 
 
 class DashboardSummary(TypedDict):
@@ -113,6 +115,8 @@ class DbHandler:
             self.create_table(connection, CREATE_TABLE_PARTICIPANTS)
             self.create_table(connection, CREATE_TABLE_OUTBOUND_MESSAGES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
+            self.create_table(connection, CREATE_TABLE_CONDITION_ASSIGNMENTS)
+            self.create_table(connection, CREATE_TABLE_LINK_CODES)
             self.create_table(connection, CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID)
             self._migrate_participants_table(connection)
             self._add_missing_columns(connection, "messages", MESSAGE_MIGRATION_COLUMNS)
@@ -637,6 +641,102 @@ class DbHandler:
 
         return [row["condition"] for row in rows]
 
+    def draw_condition(
+        self,
+        chat_id: int,
+        count: int,
+        block_size: int | None,
+        rng: random.Random | None = None,
+    ) -> tuple[int, int | None, bool]:
+        """
+        Return the condition of a participant in a study with the block 'conditions'; it is drawn
+        when they subscribe for the first time and stays the same afterwards.
+
+        With a block size, the condition is drawn among the places that are still free in the
+        current block, so every complete block contains each condition equally often. Nobody can
+        take the place of someone who unsubscribed. Without a block size, every condition has the
+        same chance each time.
+
+        :return: condition (from 0), block (from 1) or None, True if it was drawn just now
+        """
+        rng = rng or random
+        with self.create_connection() as connection:
+            # Lock the database so two subscriptions cannot take the same place.
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(SELECT_CONDITION_ASSIGNMENT, (chat_id,)).fetchone()
+            if row is not None and row["condition"] < count:
+                return row["condition"], row["block"], False
+
+            condition, block, is_new = None, None, True
+            earlier = connection.execute(SELECT_LAST_SUBSCRIPTION, (chat_id,)).fetchone()
+            if row is None and earlier is not None and earlier["condition"] < count:
+                # subscribed before the study got its block 'conditions'
+                condition, is_new = earlier["condition"], False
+            elif block_size is None:
+                condition = rng.randrange(count)
+            else:
+                rows = connection.execute(SELECT_LAST_BLOCK).fetchall()
+                block = rows[0]["block"] if rows else 1
+                taken = {row["condition"]: row["participants"] for row in rows}
+                places = self._free_places(taken, count, block_size)
+                if not places:
+                    block, places = block + 1, self._free_places({}, count, block_size)
+                condition = rng.choice(places)
+            connection.execute(UPSERT_CONDITION_ASSIGNMENT, (chat_id, condition, block, self._timestamp_now()))
+            connection.commit()
+        return condition, block, is_new
+
+    @staticmethod
+    def _free_places(taken: dict[int, int], count: int, block_size: int) -> list[int]:
+        """
+        The conditions of the free places of a block, e.g. [0, 1, 1].
+        """
+        return [
+            condition for condition in range(count)
+            for _ in range(block_size // count - taken.get(condition, 0))
+        ]
+
+    def complete_link_codes(self, kind: str, codes: dict[int, str | None]) -> dict[int, str]:
+        """
+        Fill in missing codes: with those generated earlier, or with new ones that are stored.
+
+        :param kind: what the codes stand for, e.g. "condition"
+        :param codes: value -> code of the config, or None if the bot is to generate it
+        """
+        used = {code for code in codes.values() if code is not None}
+        result: dict[int, str] = {}
+        created = False
+        with self.create_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            stored = {row["value"]: row["code"] for row in connection.execute(SELECT_LINK_CODES, (kind,))}
+            for value, code in codes.items():
+                if code is None:
+                    code = stored.get(value)
+                    if code is None or code in used:  # the config uses it for another value now
+                        code = generate_code(used | set(stored.values()))
+                        connection.execute(UPSERT_LINK_CODE, (kind, value, code, self._timestamp_now()))
+                        created = True
+                    used.add(code)
+                result[value] = code
+            connection.commit()
+        if created:
+            self.logger.info(LINK_CODES_CREATED.format(kind))
+        return result
+
+    def is_participant(self, chat_id: int) -> bool:
+        """
+        True if this person has ever subscribed, also when they have unsubscribed since then.
+        """
+        with self.create_connection() as connection:
+            return connection.execute(SELECT_IS_PARTICIPANT, (chat_id,)).fetchone() is not None
+
+    def count_other_participants(self, chat_id: int) -> int:
+        """
+        How many other people have ever subscribed.
+        """
+        with self.create_connection() as connection:
+            return connection.execute(COUNT_OTHER_PARTICIPANTS, (chat_id,)).fetchone()["count"]
+
     @staticmethod
     def _timestamp_now() -> str:
         return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -708,50 +808,67 @@ class DbHandler:
         chat_id: int,
         digits: int,
         rng: random.Random | None = None,
+        start: int | None = None,
+        prefix: str = "",
     ) -> str:
         """
-        Return the participant's permanent number, drawing a new one if necessary.
+        Return the participant's permanent number, assigning a new one if necessary.
 
-        A new number is drawn at random among the numbers with 'digits' digits
-        (leading zeros included, e.g. 00042) that no other participant has. When
-        all of them are taken, the number gets one more digit, so the number of
-        participants is unlimited. The number is stored exactly as it appears in
-        the links and never released, so it stays the same after unsubscribing,
-        re-subscribing, restarts and changes of 'digits'.
+        Without 'start', a new number is drawn at random among the numbers with 'digits' digits
+        (leading zeros included, e.g. 00042) that no other participant has. When all of them are
+        taken, the number gets one more digit, so the number of participants is unlimited. With
+        'start', participants get the numbers from there on, one after the other, filled with
+        leading zeros up to 'digits' digits.
 
+        The number is stored exactly as it appears in the links and never released, so it stays
+        the same after unsubscribing, re-subscribing, restarts and changes of the settings.
+
+        :param prefix: text in front of the number, e.g. "P" for P00042
         :return: The participant number as used in the links
         """
         rng = rng or random
         with self.create_connection() as connection:
-            # Lock the database so two subscriptions cannot draw the same number.
+            # Lock the database so two subscriptions cannot get the same number.
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(SELECT_PARTICIPANT_NUMBER, (chat_id,)).fetchone()
             if row is not None:
                 return row["code"]
 
-            for length in range(digits, MAX_PARTICIPANT_NUMBER_DIGITS + 1):
-                # the first length also covers the numbers that need leading zeros
-                min_number = 1 if length == digits else 10 ** (length - 1)
-                max_number = 10 ** length - 1
-                used_numbers = {
-                    used_row["number"]
-                    for used_row in connection.execute(SELECT_PARTICIPANT_NUMBERS_IN_RANGE, (min_number, max_number))
-                }
-                number = self._draw_free_number(used_numbers, min_number, max_number, rng)
-                if number is not None:
+            while True:
+                if start is None:
+                    number = self._random_number(connection, digits, rng)
+                else:
+                    number = connection.execute(SELECT_NEXT_PARTICIPANT_NUMBER, {"start": start}).fetchone()["number"]
+                code = prefix + str(number).zfill(digits)
+                # after a change of the prefix, different numbers can look the same, e.g. "1" + "23"
+                if connection.execute(SELECT_PARTICIPANT_NUMBER_CODE, (code,)).fetchone() is None:
                     break
-                logging.warning(PARTICIPANT_NUMBERS_LENGTH_FULL.format(length, length + 1))
-            else:
-                raise RuntimeError("No participant number with up to %d digits left" % MAX_PARTICIPANT_NUMBER_DIGITS)
-
-            code = str(number).zfill(digits)
+                start = None if start is None else number + 1
             connection.execute(INSERT_PARTICIPANT_NUMBER, (chat_id, number, code, self._timestamp_now()))
             connection.commit()
 
         logging.info(PARTICIPANT_NUMBER_ASSIGNED.format(chat_id, code))
         return code
 
-    def assign_missing_participant_numbers(self, digits: int) -> None:
+    def _random_number(self, connection: sqlite3.Connection, digits: int, rng: random.Random) -> int:
+        """
+        A random number with at least 'digits' digits that nobody has.
+        """
+        for length in range(digits, MAX_PARTICIPANT_NUMBER_DIGITS + 1):
+            # the first length also covers the numbers that need leading zeros
+            min_number = 1 if length == digits else 10 ** (length - 1)
+            max_number = 10 ** length - 1
+            used_numbers = {
+                used_row["number"]
+                for used_row in connection.execute(SELECT_PARTICIPANT_NUMBERS_IN_RANGE, (min_number, max_number))
+            }
+            number = self._draw_free_number(used_numbers, min_number, max_number, rng)
+            if number is not None:
+                return number
+            logging.warning(PARTICIPANT_NUMBERS_LENGTH_FULL.format(length, length + 1))
+        raise RuntimeError("No participant number with up to %d digits left" % MAX_PARTICIPANT_NUMBER_DIGITS)
+
+    def assign_missing_participant_numbers(self, digits: int, start: int | None = None, prefix: str = "") -> None:
         """
         Give a number to participants who have none yet, because they subscribed with an older
         version and the links of their study do not contain the number. The analysis files need it.
@@ -759,7 +876,7 @@ class DbHandler:
         with self.create_connection() as connection:
             chat_ids = [row["chat_id"] for row in connection.execute(SELECT_CHATS_WITHOUT_NUMBER)]
         for chat_id in chat_ids:
-            self.assign_participant_number(chat_id, digits)
+            self.assign_participant_number(chat_id, digits, start=start, prefix=prefix)
 
     @staticmethod
     def _draw_free_number(

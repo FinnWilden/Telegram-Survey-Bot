@@ -106,16 +106,19 @@ class OverviewExporter:
         folder: Path = EXPORT_FOLDER,
         participant_number_digits: int | None = None,
         language: str = DEFAULT_LANGUAGE,
+        first_condition: int = 0,
     ) -> None:
         """
-        :param participant_number_digits: configured length of participant numbers, or None
-            when links are not completed with participant numbers
+        :param participant_number_digits: configured length of participant numbers (0: consecutive
+            numbers without leading zeros), or None when links are not completed with participant numbers
         :param language: language of overview.txt, see OPERATOR_TEXTS; the CSV files are always
             in English, so scripts that read them work with every config
+        :param first_condition: number shown for the first condition, see Config.first_condition
         """
         self.db_handler = db_handler
         self.folder = Path(folder)
         self.participant_number_digits = participant_number_digits
+        self.first_condition = first_condition
         self.texts = OPERATOR_TEXTS[language]
         self.logger = logging.getLogger(__name__)
         self._blocked_files: set[str] = set()
@@ -152,7 +155,7 @@ class OverviewExporter:
                 p["status"],
                 format_time(p["first_registered_at"]),
                 format_time(p["last_registered_at"]),
-                blank(p["condition"]),
+                "" if p["condition"] is None else p["condition"] + self.first_condition,
                 blank(p["wakeup_time"]),
                 "" if p["time_offset"] is None else round(p["time_offset"] / 60),
                 p["message_count"],
@@ -221,7 +224,7 @@ class OverviewExporter:
                 "",
                 texts.overview_numbers,
                 line(texts.overview_assigned, self.db_handler.count_participant_numbers()),
-                line(texts.overview_length, texts.digits.format(self.participant_number_digits)),
+                line(texts.overview_length, texts.number_format(self.participant_number_digits)),
             ]
         lines += ["", *texts.overview_notes]
         return "\n".join(lines) + "\n"

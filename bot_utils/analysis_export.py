@@ -33,7 +33,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from bot_utils.codebook import PARTICIPANT_COLUMNS, PROMPT_COLUMNS, Column
+from bot_utils.codebook import CONDITION_WORD, PARTICIPANT_COLUMNS, PROMPT_COLUMNS, Column
 from bot_utils.config import Config
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.message_types import DAILY, END, START
@@ -118,7 +118,7 @@ class AnalysisExporter:
         File name -> content of the file.
         """
         # the files are connected by the participant number, so everybody needs one
-        self.db_handler.assign_missing_participant_numbers(self.config.number_digits)
+        self.db_handler.assign_missing_participant_numbers(**self.config.number_settings)
         participants, prompts = self.db_handler.get_analysis_data()
         return {
             PARTICIPANTS_FILE: self._csv(PARTICIPANT_COLUMNS, [self._participant(row) for row in participants]),
@@ -137,8 +137,7 @@ class AnalysisExporter:
         writer.writerows(rows)   # writes None as an empty cell
         return buffer.getvalue().encode(CSV_ENCODING)
 
-    @staticmethod
-    def _participant(row: dict) -> dict[str, object]:
+    def _participant(self, row: dict) -> dict[str, object]:
         return {
             "participant": row["participant_number"],
             "status": row["status"],
@@ -146,7 +145,10 @@ class AnalysisExporter:
             "first_subscribed_at": iso_time(row["first_registered_at"]),
             "last_subscribed_at": iso_time(row["last_registered_at"]),
             "unsubscribed_at": iso_time(row["unsubscribed_at"]),
-            "condition": row["condition"],
+            "condition": self.config.condition_number(row["condition"]),
+            "condition_code": self.config.condition_code(row["condition"]),
+            "condition_block": row["condition_block"],
+            "condition_assigned_at": iso_time(row["condition_assigned_at"]),
             "wakeup_time": row["wakeup_time"],
             "time_offset_minutes": None if row["time_offset"] is None else round(row["time_offset"] / 60),
             "prompts_sent": row["prompts_sent"],
@@ -154,15 +156,14 @@ class AnalysisExporter:
             "prompts_open": row["prompts_open"],
         }
 
-    @staticmethod
-    def _prompt(row: dict) -> dict[str, object]:
+    def _prompt(self, row: dict) -> dict[str, object]:
         return {
             "prompt": row["prompt"],
             "participant": row["participant_number"],
             "subscription": row["subscription"],
             "survey": row["survey"],
             "type": PROMPT_TYPE_NAMES.get(row["type"], row["type"]),
-            "condition": row["condition"],
+            "condition": self.config.condition_number(row["condition"]),
             "planned_at": iso_time(row["date"]),
             "status": row["state"],
             "sent_at": iso_time(row["sent_at"]),
@@ -189,6 +190,12 @@ class AnalysisExporter:
     def _possible_values(self, column: Column) -> str:
         if column.name == "survey":
             return ", ".join(survey.name for survey in self.config.surveys.all())
+        if column.name == "condition":
+            return ", ".join(str(self.config.condition_number(number)) for number in range(self.config.condition_count))
+        if column.name == "condition_code" and self.config.conditions and self.config.conditions.codes:
+            word = CONDITION_WORD[self.language]
+            return " | ".join(f"{code} = {word} {self.config.condition_number(number)}"
+                              for number, code in sorted(self.config.conditions.codes.items()))
         return " | ".join(f"{value} = {meaning[self.language]}" for value, meaning in column.values.items())
 
 
