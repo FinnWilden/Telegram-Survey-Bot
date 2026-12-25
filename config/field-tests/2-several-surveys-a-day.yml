@@ -22,8 +22,9 @@
 #  TIME NEEDED:  about 20 minutes, plus a short check 1 hour later (reminders)
 #  TESTERS:      1 to 5 people with Telegram on their phone
 #
-#  Lines starting with # are comments; the bot ignores them. They explain every
-#  setting, so you can see how to use it in your own study.
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
 #
 # -----------------------------------------------------------------------------
 #  STEP 1: PREPARE THE CONFIG FILE
@@ -131,9 +132,8 @@
 #  After each change: save, restart the bot, press u and j, and subscribe again.
 #
 #  a) Fixed clock times instead of the wake-up time (variant A): in "ema",
-#     replace the four lines from "useTimeCalculation: true" to
+#     replace the three lines from "delayMinutesAfterWakeup: 4" to
 #     "delayMinutesBetweenSurveys: 3" with
-#         useTimeCalculation: false
 #         times: ["10:30", "10:35", "10:40"]
 #     and set the three times to a few minutes after you restart the bot.
 #     A real study would use e.g. ["10:00", "14:00", "18:00"]. The times apply
@@ -167,16 +167,8 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-participantsEnterCondition: false   # the bot assigns the condition (this test has only one)
-uniqueConditions: false
-useTimeZoneCalculation: false
-
 useParticipantNumbers: true         # a personal number in every link, see field test 1
 participantNumberDigits: 4
-
-linkDeletionSettings:               # nothing is deleted in this test (see field test 3)
-  deleteSubscriptionSetupMessages: false
-  deleteOldLinksBeforeNewLink: false
 
 # -----------------------------------------------------------------------------
 #  SURVEYS
@@ -190,8 +182,7 @@ surveys:
       url: "https://example.com/start?id={participant}"
       message: "Thank you for subscribing! Please fill out the start survey."
       reminder:                         # start surveys can have a reminder, too:
-        enabled: true                   # 1 hour after subscribing
-        delayHours: 1
+        delayHours: 1                   # 1 hour after subscribing
         message: "Have you already filled out the start survey?"
 
   daily:
@@ -200,12 +191,9 @@ surveys:
       url: "https://example.com/morning?id={participant}"
       message: "Good morning! Time for the morning survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 2      # 2 minutes after the wake-up time
       reminder:                         # every survey can have its own reminder
-        enabled: true
         delayHours: 1
         message: "Have you already filled out the morning survey?"
 
@@ -214,9 +202,7 @@ surveys:
       url: "https://example.com/ema?id={participant}"
       message: "How are you right now?"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 4      # 1st link 4 minutes after the wake-up time,
         surveysPerDay: 3                # 3 links a day,
         delayMinutesBetweenSurveys: 3   # 3 minutes apart: +4, +7 and +10 minutes
@@ -227,9 +213,7 @@ surveys:
       url: "https://example.com/mood?id={participant}"
       message: "One more question about your mood."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 7
 
     # Variant B with a random send time.
@@ -237,9 +221,7 @@ surveys:
       url: "https://example.com/afternoon?id={participant}"
       message: "Time for the afternoon survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 14
         randomTimeShiftMinutes: 2       # sent up to 2 minutes earlier or later,
                                         # at random (missing or 0: exactly on time)
@@ -250,41 +232,17 @@ surveys:
       url: "https://example.com/final?id={participant}"
       message: "You made it! Here is the final survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 18
 
     - name: "followUp"
       url: "https://example.com/follow-up?id={participant}"
       message: "And one last follow-up survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]                 # a real study would use e.g. [35]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 20
 
+# Only the texts that differ from the default texts of the bot.
 texts:
   welcome: "Welcome to field test 2! Send /subscribe to take part."
-
-  subscribe_early: "Sorry, the study has not started yet."
-  subscribe_late: "Sorry, the subscription period is over."
-  subscribe_already: "You are already subscribed."
-  subscribe_max_participants: "Sorry, no places are left."
-
   subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
-  subscribe_condition: "Please enter your condition number"
-  subscribe_timezone: "Please enter your current date and time. Format"
-
-  unsubscribe: "You are unsubscribed and will not get any more surveys."
-
-  survey_reply: "Here is your survey link."
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"
-  reminderNo: "No"
-
-help:
-  helpEnabled: true
-  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
-  surveyCommandHelp: "\n/survey - get the link of the short survey"

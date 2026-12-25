@@ -26,8 +26,9 @@
 #  TESTERS:      run 1: 2 or more people; run 2: 3 people (the person running
 #                the bot can take part with their own Telegram account)
 #
-#  Lines starting with # are comments; the bot ignores them. They explain every
-#  setting, so you can see how to use it in your own study.
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
 #
 # -----------------------------------------------------------------------------
 #  STEP 1: PREPARE THE CONFIG FILE
@@ -126,10 +127,9 @@
 #  people can take part at the same time.
 #
 #  a) Press u and j in the running bot (empty database), stop it with Ctrl + C.
-#  b) Change two settings below:
-#       participantsEnterCondition: false
+#  b) Below, replace the line "participantsEnterCondition: true" with
 #       uniqueConditions: true
-#     (The two cannot both be true; the bot would not start.)
+#     (The two cannot be used together; the bot would not start.)
 #  c) Save and start the bot again.
 #
 #  [ ]  1. Tester 1 and tester 2 send /subscribe and enter the current time.
@@ -143,7 +143,7 @@
 #          -> This time tester 3 can subscribe and gets the condition that
 #             tester 1 had.
 #
-#  Without uniqueConditions (both settings false), the bot picks a condition
+#  Without either of the two settings, the bot picks a condition
 #  at random for every participant, with no limit.
 #
 # -----------------------------------------------------------------------------
@@ -183,17 +183,11 @@ subscription_deadline: "2027-12-31 23:59"
 #   uniqueConditions: true              the bot gives out every condition only
 #                                       once; when all are taken, nobody else
 #                                       can subscribe (run 2)
-#   both false                          the bot picks a condition at random
+#   neither of them                     the bot picks a condition at random
 participantsEnterCondition: true
-uniqueConditions: false
-useTimeZoneCalculation: false
 
 useParticipantNumbers: true         # a personal number in every link, see field test 1
 participantNumberDigits: 4
-
-linkDeletionSettings:               # nothing is deleted in this test (see field test 3)
-  deleteSubscriptionSetupMessages: false
-  deleteOldLinksBeforeNewLink: false
 
 # -----------------------------------------------------------------------------
 #  SURVEYS
@@ -217,9 +211,7 @@ surveys:
         - "https://example.com/practice-control?id={participant}"        # condition 1
       message: "Time for today's exercise!"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]                 # on the day of subscription
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 5      # +5 and +8 minutes after the wake-up time
         surveysPerDay: 2
         delayMinutesBetweenSurveys: 3
@@ -229,32 +221,12 @@ surveys:
       url: "https://example.com/final?id={participant}"   # one url: the same for every condition
       message: "You made it! Here is the final survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 12
 
+# Only the texts that differ from the default texts of the bot.
 texts:
   welcome: "Welcome to field test 4! Send /subscribe to take part."
-
-  subscribe_early: "Sorry, the study has not started yet."
-  subscribe_late: "Sorry, the subscription period is over."
-  subscribe_already: "You are already subscribed."
-  subscribe_max_participants: "Sorry, no places are left."   # uniqueConditions: all conditions taken
-
   subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
   subscribe_condition: "Please enter the number of your condition"   # the bot adds e.g. " (0-1)"
-  subscribe_timezone: "Please enter your current date and time. Format"
-
-  unsubscribe: "You are unsubscribed and will not get any more surveys."
-
-  survey_reply: "Here is your survey link."
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"
-  reminderNo: "No"
-
-help:
-  helpEnabled: true
-  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
-  surveyCommandHelp: "\n/survey - get a survey link"    # not used here: no survey has surveyCommand: true
+  subscribe_max_participants: "Sorry, no places are left."   # uniqueConditions: all conditions taken

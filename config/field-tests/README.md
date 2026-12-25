@@ -3,7 +3,7 @@
 Five example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
 
 - runs a short study of 15 to 25 minutes, with all surveys on the day of subscription;
-- explains every setting in comments, so you see how to use it in your own study;
+- explains its settings in comments, so you see how to use them in your own study (settings that are not in the file have their default value);
 - has a checklist of what the testers do and what should happen;
 - ends with ideas to change the file yourself.
 

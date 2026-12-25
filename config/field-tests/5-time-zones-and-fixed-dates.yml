@@ -13,7 +13,7 @@
 #        "fixedTime"  a fixed date and a fixed time, the same for everyone
 #        "final"      days after subscribing, at a fixed time
 #    - links without a participant number, sent exactly as written
-#      ("useParticipantNumbers: false")
+#      (the config has no "useParticipantNumbers: true")
 #    - no answer to /help ("helpEnabled: false") and to /survey (no survey has
 #      "surveyCommand: true")
 #
@@ -22,8 +22,9 @@
 #  WHEN:         not between 00:00 and 01:00 (tester B would be on the previous
 #                day, see STEP 3)
 #
-#  Lines starting with # are comments; the bot ignores them. They explain every
-#  setting, so you can see how to use it in your own study.
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
 #
 # -----------------------------------------------------------------------------
 #  STEP 1: PREPARE THE CONFIG FILE
@@ -154,18 +155,16 @@
 #     Dates that are already over when a participant subscribes are skipped.
 #
 #  b) The fourth combination, a fixed date and a time after the wake-up time:
-#     in "fixedTime", replace the two lines "useTimeCalculation: false" and
-#     "times: [...]" with
-#         useTimeCalculation: true
+#     in "fixedTime", replace the line "times: [...]" with
 #         delayMinutesAfterWakeup: 6
 #     -> The "fixedTime" link comes 6 minutes after the wake-up time, but only
 #        on the dates in "dates".
 #
-#  c) Switch /help on again: set helpEnabled to true. /help now shows
-#     help_text. Without a survey with "surveyCommand: true", the line from
-#     surveyCommandHelp is not added.
+#  c) Switch /help on again: remove the lines "help:" and "helpEnabled: false".
+#     /help now shows the default help text. It does not mention /survey,
+#     because no survey has "surveyCommand: true".
 #
-#  d) Participant numbers on again: set useParticipantNumbers to true and add
+#  d) Participant numbers: add the line "useParticipantNumbers: true" and add
 #     {participant} to every url, e.g. "https://example.com/start?id={participant}".
 #     If one url lacks it, the bot does not start and names that url.
 #
@@ -187,32 +186,21 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-participantsEnterCondition: false
-uniqueConditions: false
-
 # true: the bot asks every participant for their current date and time and
 # sends all surveys at the configured times on the participant's clock.
 useTimeZoneCalculation: true
 
-# false: no participant numbers. The urls are sent exactly as written and must
-# not contain {participant}.
-useParticipantNumbers: false
-participantNumberDigits: 4          # only used with useParticipantNumbers: true
-
-linkDeletionSettings:               # nothing is deleted in this test (see field test 3)
-  deleteSubscriptionSetupMessages: false
-  deleteOldLinksBeforeNewLink: false
-
 # -----------------------------------------------------------------------------
 #  SURVEYS
 #  The "schedule" of a daily or end survey combines two choices:
-#    DAYS   useDayCalculation: true    surveyDays: days after subscribing
-#                                      (0 = the day of subscription)
-#           useDayCalculation: false   dates: fixed dates, "YYYY-MM-DD"
-#    TIMES  useTimeCalculation: true   minutes after the wake-up time the
-#                                      participant enters
-#           useTimeCalculation: false  times: fixed times, "HH:MM", on every day
-#  The bot asks for the wake-up time only if a survey uses useTimeCalculation.
+#    DAYS   surveyDays: days after subscribing (0 = the day of subscription)
+#           or dates: fixed dates, "YYYY-MM-DD"
+#    TIMES  delayMinutesAfterWakeup: minutes after the wake-up time the
+#           participant enters
+#           or times: fixed times, "HH:MM", on every day
+#  The bot asks for the wake-up time only if a survey needs it.
+#  Without "useParticipantNumbers: true", the urls are sent exactly as written
+#  and must not contain {participant}.
 # -----------------------------------------------------------------------------
 surveys:
 
@@ -227,9 +215,7 @@ surveys:
       url: "https://example.com/wake-up"
       message: "Good morning! How did you sleep?"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 3
 
     # Fixed date + fixed time.
@@ -237,9 +223,7 @@ surveys:
       url: "https://example.com/fixed-time"
       message: "This survey comes at the same clock time for everyone."
       schedule:
-        useDayCalculation: false
         dates: ["2026-12-09"]           # STEP 1c: the date of the test day
-        useTimeCalculation: false
         times: ["10:15"]                # STEP 1c: about 15 minutes after subscribing
                                         # (several times a day: ["10:15", "10:45"])
 
@@ -249,32 +233,14 @@ surveys:
       url: "https://example.com/final"
       message: "You made it! Here is the final survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: false
         times: ["10:20"]                # STEP 1c: about 20 minutes after subscribing
 
+# Only the texts that differ from the default texts of the bot.
 texts:
   welcome: "Welcome to field test 5! Send /subscribe to take part."
-
-  subscribe_early: "Sorry, the study has not started yet."
-  subscribe_late: "Sorry, the subscription period is over."
-  subscribe_already: "You are already subscribed."
-  subscribe_max_participants: "Sorry, no places are left."
-
   subscribe_wakeup_time: "Please enter the current time on YOUR clock, as if you had just woken up. Format"
-  subscribe_condition: "Please enter your condition number"
   subscribe_timezone: "Please enter the current date and time on YOUR clock. Format"
 
-  unsubscribe: "You are unsubscribed and will not get any more surveys."
-
-  survey_reply: "Here is your survey link."
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"
-  reminderNo: "No"
-
 help:
-  helpEnabled: false     # the bot does not answer /help
-  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
-  surveyCommandHelp: "\n/survey - get a survey link"
+  helpEnabled: false     # the bot does not answer /help (default: true)

@@ -43,8 +43,9 @@
 #
 #  d) Texte (optional)
 #     Die Nachricht, die mit einem Link kommt, steht bei der jeweiligen Umfrage
-#     (message), alle anderen Nachrichten stehen unter texts. Du kannst sie
-#     frei anpassen.
+#     (message). Alle anderen Nachrichten kommen mit language: "de" auf
+#     Deutsch; unter texts kannst du einzelne davon ersetzen. Die Namen aller
+#     Texte stehen im Wiki auf der Seite "Configure".
 #
 # -----------------------------------------------------------------------------
 #  2. BOT STARTEN
@@ -184,18 +185,14 @@
 
 api_token: "YOUR_TELEGRAM_BOT_TOKEN"
 
-participantsEnterCondition: false   # Kondition wird vom Bot vergeben, nicht abgefragt
-uniqueConditions: false             # beliebig viele Personen pro Kondition
-
 subscription_start_date: "2026-11-22 00:00"
 subscription_deadline: "2027-05-31 23:59"
 
-useTimeZoneCalculation: false
+language: "de"     # Sprache aller Texte, die hier nicht stehen (Standard: "en")
 
 # Jede Person bekommt eine zufällige, feste 5-stellige Nummer (z. B. 04711),
 # die in allen ihren Links an der Stelle von {participant} steht.
 useParticipantNumbers: true
-participantNumberDigits: 5
 
 # Wann ein Link gelöscht wird, steht bei der jeweiligen Umfrage (linkDeletion).
 # Die Zeiten sind kurz, damit jede Lösch-Einstellung im Testlauf sichtbar wird
@@ -214,7 +211,6 @@ surveys:
       url: "https://example.com/start?id={participant}"
       message: "Danke, du bist angemeldet! Bitte fülle zuerst die Start-Umfrage aus. In den nächsten Minuten bekommst du weitere Umfrage-Links."
       linkDeletion:
-        deleteAtSubscriptionDeadline: false   # Anmeldeschluss liegt für einen Test zu weit weg
         deleteTimer: true
         deleteDelayMinutes: 20                # Start-Link 20 Minuten nach Versand löschen
 
@@ -224,9 +220,7 @@ surveys:
       url: "https://example.com/morning?id={participant}"
       message: "Guten Morgen! Zeit für die Morgen-Umfrage."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]                       # Tag 0 = Tag der Anmeldung
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 3            # 3 Minuten nach der Eingabe
       linkDeletion:
         deleteTimer: true
@@ -237,9 +231,7 @@ surveys:
       url: "https://example.com/daytime?id={participant}"
       message: "Zeit für eine kurze Tages-Umfrage!"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 5            # 1. Link 5 Minuten nach der Eingabe ...
         surveysPerDay: 2                      # ... 2 Links ...
         delayMinutesBetweenSurveys: 2         # ... im Abstand von 2 Minuten
@@ -254,39 +246,17 @@ surveys:
       url: "https://example.com/end?id={participant}"
       message: "Zeit für die End-Umfrage!"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 10           # End-Link 10 Minuten nach der Eingabe
       linkDeletion:
         deleteTimer: true
         deleteDelayMinutes: 15                # End-Link 15 Minuten nach Versand löschen
       reminder:
-        enabled: true
         delayHours: 1                         # Erinnerung 1 Stunde nach dem End-Link
         message: "Hast du die End-Umfrage schon ausgefüllt?"
 
+# Nur die Texte, die von den Standardtexten des Bots abweichen.
 texts:
   welcome: "Willkommen beim Test des Umfrage-Bots! Sende /subscribe, um teilzunehmen."
-
-  subscribe_early: "Die Anmeldung ist noch nicht geöffnet."
-  subscribe_late: "Die Anmeldung ist bereits geschlossen."
-  subscribe_already: "Du bist bereits angemeldet."
-  subscribe_max_participants: "Leider sind keine Plätze mehr frei."
-
   subscribe_wakeup_time: "Bitte gib für diesen Test die AKTUELLE Uhrzeit ein, so als wärst du gerade aufgewacht. Format"
-  subscribe_condition: "Bitte gib deine Bedingungsnummer ein"
-  subscribe_timezone: "Bitte gib dein aktuelles Datum und deine aktuelle Uhrzeit ein. Format"
-
-  unsubscribe: "Du bist abgemeldet und bekommst keine Umfragen mehr."
-
   survey_reply: "Hier ist dein Link zur Tages-Umfrage."
-  survey_not_subscribed: "Du bist noch nicht angemeldet. Bitte sende zuerst /subscribe."
-
-  reminderYes: "Ja"     # Knöpfe jeder Erinnerung
-  reminderNo: "Nein"
-
-help:
-  helpEnabled: true
-  help_text: "Verfügbare Befehle:\n/subscribe - zur Studie anmelden\n/unsubscribe - von der Studie abmelden"
-  surveyCommandHelp: "\n/survey - Link zur Tages-Umfrage anfordern"

@@ -13,7 +13,8 @@ First-time setup
 2. Edit config/config.yml, or prepare a different YAML/JSON config file and
    pass its path when starting the bot. The selected file must contain your
    bot token and study settings; the packaged file has only a placeholder
-   token and example URLs. See the project wiki for configuration guidance:
+   token, example URLs and the settings every study needs. All other settings
+   are optional; the project wiki explains them and their default values:
    https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure
 4. Keep the db and log folders. The bot stores its database and logs there.
    Back up the db folder regularly; it contains participant state.

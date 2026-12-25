@@ -21,6 +21,7 @@ from bot_utils.startup_errors import (
     config_syntax_error,
     invalid_token_error,
     network_error,
+    unknown_settings,
 )
 
 
@@ -135,20 +136,28 @@ def test_json_error_message_contains_line_and_column():
 
 def test_missing_setting_is_named(config_dict):
     data = config_dict()
-    data.pop("texts")
-    data.pop("help")
+    data.pop("api_token")
+    data.pop("surveys")
     with pytest.raises(TypeError) as exc_info:
         Config(**data)
 
     title = config_incomplete(exc_info.value, CONFIG_FILE).title
-    assert "is missing the setting(s): texts, help" in title
+    assert "is missing the setting(s): api_token, surveys" in title
 
 
-def test_unknown_setting_is_named(config_dict):
-    with pytest.raises(TypeError) as exc_info:
-        Config(**config_dict(useParticipantNumber=True))  # typo: missing 's'
+def test_unknown_setting_is_named_with_a_suggestion():
+    error = unknown_settings(CONFIG_FILE, {"useParticipantNumber": "useParticipantNumbers"})
 
-    assert "unknown setting 'useParticipantNumber'" in config_incomplete(exc_info.value, CONFIG_FILE).title
+    assert error.title.endswith(
+        "contains an unknown setting: 'useParticipantNumber' (did you mean 'useParticipantNumbers'?).")
+    assert "misspelled" in error.describe()
+
+
+def test_several_unknown_settings_are_named_together():
+    error = unknown_settings(CONFIG_FILE, {"texts.welcom": "texts.welcome", "colour": None})
+
+    assert error.title.endswith(
+        "contains unknown settings: 'texts.welcom' (did you mean 'texts.welcome'?), 'colour'.")
 
 
 def test_other_type_errors_fall_back_to_a_generic_message():
@@ -273,12 +282,45 @@ def test_main_reports_yaml_formatting_error(run_main, caplog):
 
 def test_main_reports_missing_setting(run_main, caplog, config_dict):
     data = config_dict(api_token=SECRET_TOKEN)
-    data.pop("texts")
+    data.pop("surveys")
 
     code, _ = run_main(config_text=yaml.safe_dump(data))
 
     assert code == 1
-    assert "is missing the setting(s): texts" in logged_text(caplog)
+    assert "is missing the setting(s): surveys" in logged_text(caplog)
+
+
+def test_main_reports_misspelled_optional_setting(run_main, caplog):
+    # it must not silently have its default value
+    code, init_application = run_main(useTimezoneCalculation=True)
+
+    assert code == 1
+    assert "'useTimezoneCalculation' (did you mean 'useTimeZoneCalculation'?)" in logged_text(caplog)
+    init_application.assert_not_called()
+
+
+def test_main_starts_with_a_minimal_config(run_main):
+    bot.init_application.return_value.run_polling.side_effect = TimedOut()  # ends main() after the start
+
+    _, init_application = run_main(config_text=f"""
+api_token: "{SECRET_TOKEN}"
+subscription_start_date: "2027-03-01 08:00"
+subscription_deadline: "2027-03-14 20:00"
+surveys:
+  start:
+    - name: "start"
+      url: "https://example.com/start"
+      message: "Welcome!"
+  daily:
+    - name: "daily"
+      url: "https://example.com/daily"
+      message: "Time for the daily survey."
+      schedule:
+        surveyDays: [1, 2, 3]
+        times: ["18:00"]
+""")
+
+    init_application.return_value.run_polling.assert_called_once()
 
 
 def test_main_lists_config_validation_errors(run_main, caplog):

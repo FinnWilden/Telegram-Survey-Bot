@@ -207,7 +207,6 @@ def config_syntax_error(error: yaml.YAMLError | json.JSONDecodeError, config_fil
 def config_incomplete(error: TypeError, config_file: Path) -> StartupError:
     message = str(error)
     missing = re.findall(r"'(\w+)'", message) if "missing" in message else []
-    unknown = re.search(r"unexpected keyword argument '(\w+)'", message)
 
     if missing:
         title = f"The config file {config_file} is missing the setting(s): {', '.join(missing)}."
@@ -215,13 +214,6 @@ def config_incomplete(error: TypeError, config_file: Path) -> StartupError:
             "The setting was deleted or its name was changed.",
             "The setting is indented under the wrong section.",
             "The config file is from an older version of the bot.",
-        ]
-    elif unknown:
-        title = f"The config file {config_file} contains the unknown setting '{unknown.group(1)}'."
-        causes = [
-            "The name of the setting is misspelled (names are case-sensitive).",
-            "The setting is indented under the wrong section.",
-            "The setting belongs to a newer version of the bot than the one you are running.",
         ]
     else:
         title = f"The config file {config_file} contains an invalid setting."
@@ -231,6 +223,29 @@ def config_incomplete(error: TypeError, config_file: Path) -> StartupError:
         title,
         causes=causes,
         fix="Compare your file with the config.yml that comes with the bot or with the wiki: " + WIKI_CONFIGURE,
+    )
+
+
+def unknown_settings(config_file: Path, settings: dict[str, str | None]) -> StartupError:
+    """
+    The config contains settings that do not exist (see config.find_unknown_settings).
+
+    :param settings: unknown setting -> the setting that was probably meant, or None
+    """
+    shown = ", ".join(
+        f"'{name}'" + (f" (did you mean '{suggestion}'?)" if suggestion else "")
+        for name, suggestion in settings.items()
+    )
+    return StartupError(
+        f"The config file {config_file} contains {'an unknown setting' if len(settings) == 1 else 'unknown settings'}: "
+        + shown + ".",
+        causes=[
+            "The name of the setting is misspelled (names are case-sensitive).",
+            "The setting is indented under the wrong section.",
+            "The setting belongs to a newer version of the bot than the one you are running.",
+        ],
+        fix="Correct the name, or remove the setting to use its default value. The wiki lists all settings: "
+            + WIKI_CONFIGURE,
     )
 
 

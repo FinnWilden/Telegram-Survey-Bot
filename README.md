@@ -31,7 +31,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Survey links still arrive after a short internet outage or restart (`maxSendDelayMinutes`)
 * SQLite-based lightweight persistence
 * Logging and emergency restart handling
-* Fully configurable through a single PyYaml configuration file
+* Fully configurable through a single PyYaml configuration file; additional features are off until you use them
+* Default texts in English and German (`language`)
 
 ---
 
@@ -134,6 +135,54 @@ and delivery metadata, so protect it accordingly.
 
 ---
 
+# Configuration
+
+A config file only needs the bot token, the subscription period and the surveys. This is a
+complete config (`config/config.yml` is a slightly longer one):
+
+```yaml
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"
+subscription_start_date: "2027-03-01 08:00"
+subscription_deadline: "2027-03-14 20:00"
+
+surveys:
+  start:
+    - name: "start"
+      url: "https://survey.example/start"
+      message: "Thanks for subscribing! Please fill out the start survey."
+  daily:
+    - name: "daily"
+      url: "https://survey.example/daily"
+      message: "Time for a short survey."
+      schedule:
+        surveyDays: [1, 2, 3]
+        times: ["10:00", "18:00"]
+```
+
+All other settings are optional. Additional features are off by default, so their settings
+are only in the file when a study uses them:
+
+| Setting | Default | Effect |
+|---------|---------|--------|
+| `language` | `"en"` | Language of all texts that are not in the config: `"en"` or `"de"` |
+| `texts` | default texts | Replaces single texts, e.g. `welcome` |
+| `help` | on, with a default text | `/help`; `helpEnabled: false` switches it off |
+| `useParticipantNumbers` | `false` | Personal number in every link, see [below](#participant-numbers-in-survey-links) |
+| `participantNumberDigits` | `5` | Length of the participant numbers |
+| `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
+| `participantsEnterCondition` | `false` | Participants enter their condition themselves |
+| `uniqueConditions` | `false` | Every condition is given to one participant only |
+| `linkDeletionSettings` | all `false` | Deletion settings for all surveys together |
+| `maxSendDelayMinutes` | `15` | See [Late survey links](#late-survey-links) |
+
+* The optional settings of a single survey (`linkDeletion`, `reminder`, `surveyCommand`,
+  `randomTimeShiftMinutes`) work the same way: without them, the feature is off.
+* The bot does not start when the config contains an unknown setting. It names the setting and
+  suggests the right name, so a typo never silently leads to the default value.
+* The default texts are in `bot_utils/default_texts.py`, the default values in `bot_utils/config.py`.
+
+---
+
 # Surveys
 
 All surveys of a study are defined in the `surveys` section of the config, in three
@@ -151,9 +200,7 @@ surveys:
       url: "https://survey.example/morning?id={participant}"
       message: "Good morning!"
       schedule:
-        useDayCalculation: true
         surveyDays: [1, 2, 3, 4, 5, 6, 7]   # days after the subscription
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 30         # 30 minutes after the wake-up time
       linkDeletion:
         deleteAtNewLink: true               # when the next 'morning' link comes
@@ -161,22 +208,17 @@ surveys:
       url: "https://survey.example/daytime?id={participant}"
       message: "Time for a short survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [1, 2, 3, 4, 5, 6, 7]
-        useTimeCalculation: false
-        times: ["12:00", "16:00"]
+        times: ["12:00", "16:00"]           # the same times on every day
       surveyCommand: true                   # /survey sends this link
   end:
     - name: "end"
       url: "https://survey.example/end?id={participant}"
       message: "Time for the end survey."
       schedule:
-        useDayCalculation: false
         dates: ["2027-03-25"]               # a fixed date for everyone
-        useTimeCalculation: false
         times: ["18:00"]
       reminder:
-        enabled: true
         delayHours: 24
         message: "Have you already filled out the end survey?"
 ```
@@ -184,10 +226,13 @@ surveys:
 * Every survey has a unique `name` (letters, digits, `-` and `_`), which appears in
   the log, the operator console and the export files.
 * `url` is one url for all conditions, or a list with one url per condition.
-* Daily and end surveys need a `schedule`; each survey chooses its own time model.
+* Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
+  or `dates`, and `times` or `delayMinutesAfterWakeup`. The switches `useDayCalculation` and
+  `useTimeCalculation` follow from these settings; configs that contain them still work.
   Different times on different days: add the survey twice under two names.
 * `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
-  surveys, `deleteTimer`, `deleteDelayMinutes`) and `reminder` are optional.
+  surveys, `deleteTimer`, `deleteDelayMinutes`) and `reminder` are optional. A `reminder` needs
+  only `delayHours`; without `message`, it asks "Have you already filled out the survey?".
 * Configs of older versions (with `urls`, `daily_times`, `endSurveyReminderEnabled`
   and so on) are no longer read: the bot does not start and lists the old settings.
   `config/config.yml` and the Wiki show the new format. The database is converted
@@ -256,7 +301,7 @@ surveys:
   that has a list) defines several conditions.
 * Participants who subscribed before the option was enabled get their number
   with their next link.
-* With `useParticipantNumbers: false` the urls are sent exactly as written and
+* Without `useParticipantNumbers: true` the urls are sent exactly as written and
   must not contain `{participant}`.
 
 ---

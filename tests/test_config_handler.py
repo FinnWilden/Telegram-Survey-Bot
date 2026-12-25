@@ -258,9 +258,20 @@ def test_old_config_without_surveys_names_the_old_settings_not_the_missing_secti
         ConfigHandler(config_file=config_file)
 
 
-@pytest.mark.parametrize("config_name, uses_participant_numbers", [("config.yml", True), ("test.yml", True)])
+CONFIG_FOLDER = Path(__file__).parent.parent / "config"
+
+
+@pytest.mark.parametrize("config_name, uses_participant_numbers", [
+    ("config.yml", True),
+    ("test.yml", True),
+    ("field-tests/1-first-steps.yml", True),
+    ("field-tests/2-several-surveys-a-day.yml", True),
+    ("field-tests/3-deleting-links.yml", True),
+    ("field-tests/4-conditions.yml", True),
+    ("field-tests/5-time-zones-and-fixed-dates.yml", False),
+])
 def test_shipped_config_templates_are_valid(config_name, uses_participant_numbers):
     # config.yml is packaged with every precompiled release
-    handler = ConfigHandler(config_file=Path(__file__).parent.parent / "config" / config_name)
+    handler = ConfigHandler(config_file=CONFIG_FOLDER / config_name)
 
     assert handler.config.useParticipantNumbers is uses_participant_numbers

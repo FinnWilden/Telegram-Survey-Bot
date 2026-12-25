@@ -16,8 +16,9 @@
 #  TIME NEEDED:  about 15 minutes, plus a short check 1 hour later (reminder)
 #  TESTERS:      1 to 5 people with Telegram on their phone
 #
-#  Lines starting with # are comments; the bot ignores them. They explain every
-#  setting, so you can see how to use it in your own study.
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
 #
 # -----------------------------------------------------------------------------
 #  STEP 1: PREPARE THE CONFIG FILE
@@ -107,10 +108,10 @@
 #  [ ]  9. At any time after subscribing: /survey
 #          -> "Here is your survey link." with the "checkIn" link.
 #  [ ] 10. /subscribe once more
-#          -> "You are already subscribed." This notice disappears after about
+#          -> "Sorry, you are already subscribed." This notice disappears after about
 #             one minute.
 #  [ ] 11. Only after the reminder: /unsubscribe
-#          -> "You are unsubscribed ..." Then /subscribe again and enter the
+#          -> "You will no longer get reminders ..." Then /subscribe again and enter the
 #             current time: the links come again, with the SAME participant
 #             number as before.
 #
@@ -143,9 +144,12 @@
 #         -> "The survey name 'checkIn' is used twice ..."
 #       - misspell a setting, e.g. "mesage" instead of "message"
 #         -> "... unknown setting 'mesage'. Check the spelling ..."
+#       - misspell a setting outside of the surveys, e.g. "useParticipantNumber"
+#         -> "... contains an unknown setting: 'useParticipantNumber' (did you
+#            mean 'useParticipantNumbers'?)."
 #
 #  b) Subscription not open yet: set subscription_start_date to tomorrow and
-#     restart the bot. /subscribe -> "Sorry, the study has not started yet."
+#     restart the bot. /subscribe -> "Sorry, the survey has not started yet."
 #
 #  c) Restart during the test: stop the bot with Ctrl + C after the "final" link
 #     and start it again. The bot asks whether to reschedule the open dates
@@ -176,27 +180,18 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-participantsEnterCondition: false   # the bot assigns the condition (this test has only one)
-uniqueConditions: false             # any number of participants per condition
-useTimeZoneCalculation: false       # no question about the time zone (see field test 5)
-
 # Participant numbers: every participant gets a random number that nobody else
 # has. It replaces {participant} in all links of that participant and never
 # changes, also not after /unsubscribe and /subscribe.
 useParticipantNumbers: true
 participantNumberDigits: 4          # length incl. leading zeros: 4 -> e.g. 0471
 
-# Nothing is deleted in this test: every link stays in the chat.
-# Field test 3 shows how links are deleted automatically.
-linkDeletionSettings:
-  deleteSubscriptionSetupMessages: false
-  deleteOldLinksBeforeNewLink: false
-
 # -----------------------------------------------------------------------------
 #  SURVEYS
 #  Every survey has a unique name (letters, digits, - and _), a url, and the
 #  message that is sent with the link. Daily and end surveys also need a
 #  schedule that says when they are sent.
+#  Links are not deleted in this test; field test 3 shows how that works.
 # -----------------------------------------------------------------------------
 surveys:
 
@@ -217,13 +212,11 @@ surveys:
       url: "https://example.com/check-in?id={participant}"
       message: "Time for a short check-in!"
       schedule:
-        useDayCalculation: true         # days are counted from the subscription ...
-        surveyDays: [0]                 # ... 0 = the day of subscription. A real
-                                        #     study would use e.g. [1, 2, 3, 4, 5, 6, 7]
-        useTimeCalculation: true        # times are counted from the wake-up time ...
-        delayMinutesAfterWakeup: 3      # ... the 1st link 3 minutes after it,
-        surveysPerDay: 3                # ... 3 links a day,
-        delayMinutesBetweenSurveys: 2   # ... 2 minutes apart
+        surveyDays: [0]                 # days after the subscription, 0 = the same day.
+                                        # A real study would use e.g. [1, 2, 3, 4, 5, 6, 7]
+        delayMinutesAfterWakeup: 3      # the 1st link 3 minutes after the wake-up time,
+        surveysPerDay: 3                # 3 links a day,
+        delayMinutesBetweenSurveys: 2   # 2 minutes apart
       surveyCommand: true               # /survey sends this link at any time
                                         # (at most one daily survey can have this)
 
@@ -233,39 +226,16 @@ surveys:
       url: "https://example.com/final?id={participant}"
       message: "You made it! Here is the final survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 10     # 10 minutes after the wake-up time
       reminder:                         # asks whether the survey was filled out
-        enabled: true
         delayHours: 1                   # 1 hour after the link (whole hours only)
         message: "Have you already filled out the final survey?"
 
-# Texts the bot sends outside of the surveys. The texts that come with a link
-# are the "message" of each survey above.
+# Texts the bot sends outside of the surveys. Only the texts you want to change
+# are listed here; for all others, and for /help, the bot uses its default texts.
+# language: "de" would switch the default texts to German.
 texts:
   welcome: "Welcome to field test 1! Send /subscribe to take part."
-
-  subscribe_early: "Sorry, the study has not started yet."
-  subscribe_late: "Sorry, the subscription period is over."
-  subscribe_already: "You are already subscribed."
-  subscribe_max_participants: "Sorry, no places are left."
-
-  # The bot adds the format to these questions, e.g. "... Format (HH:MM)".
+  # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
-  subscribe_condition: "Please enter your condition number"
-  subscribe_timezone: "Please enter your current date and time. Format"
-
-  unsubscribe: "You are unsubscribed and will not get any more surveys."
-
-  survey_reply: "Here is your survey link."     # sent with the link of /survey
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"     # buttons of every reminder
-  reminderNo: "No"
-
-help:
-  helpEnabled: true      # false: the bot does not answer /help
-  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
-  surveyCommandHelp: "\n/survey - get the link of the check-in survey"   # added when a survey has surveyCommand: true
