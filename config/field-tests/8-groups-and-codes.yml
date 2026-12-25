@@ -1,0 +1,168 @@
+# =============================================================================
+#  FIELD TEST 8: CONDITIONS ASSIGNED IN BLOCKS, CODES AND ONE URL FOR ALL SURVEYS
+#  The bot assigns the testers to two conditions, equally often in every block of
+#  four. The links contain a code instead of the condition, and all surveys share one url.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - two conditions, assigned at random with equal group sizes
+#    - a code such as X4 in the link, so nobody recognises their group
+#    - one "urlTemplate" for all surveys instead of a url for each of them
+#    - consecutive participant numbers with a prefix: P01, P02, ...
+#    - a participant limit
+#
+#  TIME NEEDED:  about 15 minutes
+#  TESTERS:      2 or more people with Telegram on their phone; best with 4 or 5
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\8-groups-and-codes.yml config\local-8-groups-and-codes.yml
+#       macOS / Linux:         cp config/field-tests/8-groups-and-codes.yml config/local-8-groups-and-codes.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-8-groups-and-codes.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep the placeholders in curly brackets. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-8-groups-and-codes.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-8-groups-and-codes.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-8-groups-and-codes.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-8-groups-and-codes.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  Every tester, one after the other:
+#  [ ]  1. Sends /subscribe and enters the CURRENT time as the wake-up time, e.g. 10:00.
+#          -> The "start" link comes right away, "checkIn" 3 minutes and "final"
+#             6 minutes after the wake-up time.
+#  [ ]  2. Looks at the address of the links (example.com shows it in the address bar):
+#          - "q" is the name of the survey: start, checkIn, final.
+#          - "r" is the participant number: P01 for the first tester, P02 for the
+#            second one and so on.
+#          - "g" is a code such as X4. It is the same in all links of one tester.
+#  [ ]  3. Compare the codes: there are two of them. With 4 testers, each code appears
+#          exactly twice; with 2 or 3 testers, at most twice.
+#  [ ]  4. The 5th tester (if there are only 4 or fewer: skip this)
+#          -> "Sorry, there are no more places available." (or your own text)
+#
+#  On the computer running the bot:
+#  [ ]  5. Press p. The column "Cond." shows the condition of every tester: 1 or 2.
+#  [ ]  6. The log says "Codes for the condition in the survey links: 1 = ..., 2 = ...".
+#  [ ]  7. One tester sends /unsubscribe and then /subscribe again.
+#          -> Same number, same code. The log says "... keeps condition ...".
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Restart: stop the bot and start it again (answer y).
+#     [ ] The log shows the same codes as before.
+#
+#  b) Own codes: write codes: ["red", "blue"] below and restart.
+#     [ ] The next links contain "red" or "blue".
+#
+#  c) Mistakes: change ONE thing, start the bot and read the error message.
+#       - blockSize: 5
+#         -> "'conditions.blockSize' must be a multiple of the number of conditions (2)"
+#       - remove {survey} from the urlTemplate
+#         -> "'urlTemplate' must contain '{survey}' ..."
+#
+#  d) Random participant numbers: remove the three lines participantNumberStart,
+#     participantNumberPrefix and participantNumberDigits, restart, press u and y.
+#     [ ] New participants get numbers such as 04711.
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# One url for all surveys. A survey with a "url" of its own uses that one instead.
+urlTemplate: "https://example.com/?q={survey}&r={participant}&g={condition}"
+
+conditions:
+  count: 2                        # two groups
+  blockSize: 4                    # every 4 participants: 2 in each group
+  codes: "random"                 # the bot invents a code for each group
+
+# Without these lines, participants get random numbers with 5 digits.
+participantNumberStart: 1         # consecutive numbers from 1 on
+participantNumberDigits: 2        # with leading zeros: 01, 02, ...
+participantNumberPrefix: "P"      # P01, P02, ...
+
+maxParticipants: 4                # nobody else can subscribe afterwards
+
+surveys:
+
+  start:
+    - name: "start"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "checkIn"
+      message: "CHECK-IN: how are you right now?"
+      schedule:
+        surveyDays: [0]                    # 0 = the day of the subscription
+        delayMinutesAfterWakeup: 3
+      surveyCommand: true                  # /survey sends this link
+
+  end:
+    - name: "final"
+      message: "FINAL: this is the last link."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 6
+
+texts:
+  welcome: "Welcome to field test 8! Send /subscribe to take part."
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  subscribe_max_participants: "Sorry, there are no more places available."
