@@ -24,6 +24,7 @@ PARTICIPANTS = [101, 102, 103, 104, 105]
 
 
 def minutes_ago(count):
+    """A stored date; without seconds, so it is up to one minute longer ago than count."""
     return (datetime.now() - timedelta(minutes=count)).strftime(SURVEY_DATE_FORMAT)
 
 
@@ -99,13 +100,14 @@ def test_the_scheduler_runs_jobs_that_start_late():
     scheduler.start()
     try:
         assert ran.wait(timeout=5)
+        assert scheduler.get_jobs() == []  # waits until the scheduler is done with the job
     finally:
         scheduler.shutdown(wait=False)
 
 
 @pytest.mark.asyncio
 async def test_a_late_survey_is_sent_within_the_limit(study):
-    date = minutes_ago(14)
+    date = minutes_ago(10)
     add_due_survey(study, date)
 
     await study.send("daily", date)
