@@ -339,13 +339,15 @@ def test_link_deletion_delay_without_timer_is_ignored(config_dict):
     assert deletion.any is True
 
 
-def test_enabled_reminder_needs_delay_and_message(config_dict):
-    errors = parse_errors(config_dict, end=[survey_entry("end", "end", reminder={"enabled": True, "delayHours": 0})])
+def test_enabled_reminder_needs_a_valid_delay_and_message(config_dict):
+    errors = parse_errors(config_dict, end=[survey_entry("end", "end", reminder={
+        "enabled": True, "delayHours": 0, "message": " ",
+    })])
 
     assert errors == [
         "Survey 'end' in 'surveys.end': 'reminder.delayHours' must be a whole number greater than 0. "
         "It says how many hours after the link the reminder is sent.",
-        "Survey 'end' in 'surveys.end': 'reminder.message' is missing. It is the text sent to the participants.",
+        "Survey 'end' in 'surveys.end': 'reminder.message' must be a text in quotes.",
     ]
 
 

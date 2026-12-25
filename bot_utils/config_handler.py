@@ -8,9 +8,15 @@ from typing import Any
 
 import yaml
 
-from bot_utils.config import PARTICIPANT_PLACEHOLDER, Config, Survey, find_old_format_settings
+from bot_utils.config import (
+    PARTICIPANT_PLACEHOLDER,
+    Config,
+    Survey,
+    find_old_format_settings,
+    find_unknown_settings,
+)
 from bot_utils.config_validator import ConfigValidator
-from bot_utils.startup_errors import old_config_format
+from bot_utils.startup_errors import old_config_format, unknown_settings
 
 
 CONFIG_DIR = Path("config")
@@ -44,6 +50,10 @@ class ConfigHandler:
         old_settings = find_old_format_settings(data)
         if old_settings:
             raise old_config_format(self.config_file, old_settings)
+
+        unknown = find_unknown_settings(data)
+        if unknown:
+            raise unknown_settings(self.config_file, unknown)
 
         self.config = Config(**data)
         ConfigValidator.validate_config(self.config)

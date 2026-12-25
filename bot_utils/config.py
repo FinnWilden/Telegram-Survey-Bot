@@ -20,10 +20,18 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, time
+from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
+from bot_utils.default_texts import (
+    DEFAULT_HELP_TEXTS,
+    DEFAULT_LANGUAGE,
+    DEFAULT_REMINDER_MESSAGES,
+    DEFAULT_TEXTS,
+    LANGUAGES,
+)
 
 
 # Placeholder that every survey url must contain when 'useParticipantNumbers' is
@@ -71,6 +79,8 @@ SCHEDULE_KEYS = (
     "delayMinutesBetweenSurveys",
     "randomTimeShiftMinutes",
 )
+# Settings of a schedule that calculates the times from the wake-up time
+WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
 REMINDER_KEYS = ("enabled", "delayHours", "message")
 
@@ -155,6 +165,7 @@ class SurveySchedule:
     Days: 'surveyDays' after the subscription (useDayCalculation) or fixed 'dates'.
     Times: after the participant's wake-up time (useTimeCalculation) or fixed 'times',
     which are the same on every day.
+    The config may leave out both switches; they then follow from the other settings.
     """
     useDayCalculation: bool
     useTimeCalculation: bool
@@ -187,6 +198,9 @@ class SurveyReminder:
     """
     The question "Have you already filled out the survey?" with Yes/No buttons, sent
     'delayHours' after the link. "No" sends the link again.
+
+    A survey without a 'reminder' block has no reminder. With the block, the reminder is on
+    unless it says 'enabled: false'.
     """
     enabled: bool = False
     delayHours: int = 0
@@ -287,10 +301,12 @@ class Surveys:
         return [survey.link_type for survey in self.all()]
 
 
-def parse_surveys(data: object) -> Surveys:
+def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE) -> Surveys:
     """
     Read the 'surveys' section of the config.
 
+    :param data: the value of 'surveys' in the config
+    :param language: the language of the default texts
     :raises ConfigValidationException: with every problem found, each naming the survey
     """
     if not isinstance(data, dict):
@@ -313,7 +329,7 @@ def parse_surveys(data: object) -> Surveys:
             errors.append(f"'surveys.{section}' must be a list of surveys, each starting with '- name: ...'.")
             entries = []
         parsed = [
-            _SurveyParser(entry, section, survey_type, position, errors).parse()
+            _SurveyParser(entry, section, survey_type, position, errors, language).parse()
             for position, entry in enumerate(entries, start=1)
         ]
         sections[section] = [survey for survey in parsed if survey is not None]
@@ -328,11 +344,13 @@ class _SurveyParser:
     Reads one survey entry and collects every problem with a hint how to fix it.
     """
 
-    def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[str]) -> None:
+    def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[str],
+                 language: str = DEFAULT_LANGUAGE) -> None:
         self.entry = entry
         self.section = section
         self.survey_type = survey_type
         self.errors = errors
+        self.language = language
         self.failed = False
         self.label = f"Survey {position} in 'surveys.{section}'"
         if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]:
@@ -449,13 +467,21 @@ class _SurveyParser:
             self.error("'schedule' is missing. Daily and end surveys need a schedule that says when they are sent.")
             return None
         if not isinstance(value, dict):
-            self.error("'schedule' must consist of settings such as 'useDayCalculation' and 'useTimeCalculation'.")
+            self.error("'schedule' must consist of settings such as 'surveyDays' and 'times'.")
             return None
 
         where = "schedule."
         self._unknown_keys(value, SCHEDULE_KEYS, where)
-        use_day = self._bool(value, "useDayCalculation", where)
-        use_time = self._bool(value, "useTimeCalculation", where)
+        use_day = self._time_model(
+            value, "useDayCalculation", if_true=("surveyDays",), if_false=("dates",),
+            missing="'schedule' does not say on which days the survey is sent. Add 'surveyDays' (days after the "
+                    "subscription, e.g. surveyDays: [1, 2, 3]) or 'dates' (e.g. dates: [\"2027-03-25\"]).",
+        )
+        use_time = self._time_model(
+            value, "useTimeCalculation", if_true=WAKEUP_TIME_KEYS, if_false=("times",),
+            missing="'schedule' does not say at which times the survey is sent. Add 'times' (e.g. times: "
+                    "[\"10:00\", \"18:30\"]) or 'delayMinutesAfterWakeup' (minutes after the wake-up time).",
+        )
         schedule = SurveySchedule(useDayCalculation=bool(use_day), useTimeCalculation=bool(use_time))
 
         if use_day is True:
@@ -468,8 +494,7 @@ class _SurveyParser:
         if use_time is True:
             schedule.delayMinutesAfterWakeup = self._int(
                 value, "delayMinutesAfterWakeup", where, minimum=1,
-                hint=" With 'useTimeCalculation: true' it says how many minutes after the wake-up time "
-                     "the (first) survey of the day is sent.",
+                hint=" It says how many minutes after the wake-up time the (first) survey of the day is sent.",
             )
             schedule.surveysPerDay = self._int(value, "surveysPerDay", where, minimum=1, default=1)
             several = schedule.surveysPerDay > 1
@@ -482,11 +507,33 @@ class _SurveyParser:
             self._not_used(value, "times", "useTimeCalculation: false")
         elif use_time is False:
             schedule.times = self._time_list(value)
-            for key in ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys"):
+            for key in WAKEUP_TIME_KEYS:
                 self._not_used(value, key, "useTimeCalculation: true")
 
         schedule.randomTimeShiftMinutes = self._int(value, "randomTimeShiftMinutes", where, minimum=0, default=0)
         return schedule
+
+    def _time_model(self, data: dict, switch: str, if_true: tuple[str, ...], if_false: tuple[str, ...],
+                    missing: str) -> bool | None:
+        """
+        The value of 'useDayCalculation' or 'useTimeCalculation'. Without the switch, the settings
+        that are there decide: 'surveyDays' means 'useDayCalculation: true', 'dates' means false.
+
+        :return: None after an error
+        """
+        if switch in data:
+            return self._bool(data, switch, "schedule.")
+
+        found_true = [key for key in if_true if key in data]
+        found_false = [key for key in if_false if key in data]
+        if found_true and found_false:
+            self.error(f"'schedule.{found_true[0]}' and 'schedule.{found_false[0]}' cannot be used together. "
+                       "Remove one of them.")
+            return None
+        if not found_true and not found_false:
+            self.error(missing)
+            return None
+        return bool(found_true)
 
     def _list(self, data: dict, key: str, example: str) -> list:
         value = data.get(key)
@@ -578,19 +625,22 @@ class _SurveyParser:
         if value is None:
             return reminder
         if not isinstance(value, dict):
-            self.error("'reminder' must consist of the settings 'enabled', 'delayHours' and 'message'.")
+            self.error("'reminder' must consist of settings such as 'delayHours' and 'message'.")
             return reminder
 
         where = "reminder."
         self._unknown_keys(value, REMINDER_KEYS, where)
-        reminder.enabled = bool(self._bool(value, "enabled", where))
+        reminder.enabled = bool(self._bool(value, "enabled", where, default=True))
         reminder.delayHours = self._int(
             value, "delayHours", where,
             minimum=1 if reminder.enabled else 0,
             default=None if reminder.enabled else 0,
             hint=" It says how many hours after the link the reminder is sent." if reminder.enabled else "",
         )
-        reminder.message = self._text(value, "message", where, required=reminder.enabled)
+        if "message" in value:
+            reminder.message = self._text(value, "message", where, required=reminder.enabled)
+        elif reminder.enabled:
+            reminder.message = DEFAULT_REMINDER_MESSAGES[self.language]
         return reminder
 
 
@@ -616,6 +666,9 @@ class LinkDeletionSettings:
 
 @dataclass
 class Texts:
+    """
+    Texts sent to participants. Texts that the config leaves out come from DEFAULT_TEXTS.
+    """
     welcome: str
     subscribe_early: str
     subscribe_late: str
@@ -633,6 +686,9 @@ class Texts:
 
 @dataclass
 class Help:
+    """
+    The /help command. Texts that the config leaves out come from DEFAULT_HELP_TEXTS.
+    """
     helpEnabled: bool
     help_text: str
     surveyCommandHelp: str
@@ -640,40 +696,64 @@ class Help:
 
 @dataclass
 class Config:
+    """
+    The settings of a study. Only the settings without a default value must be in the config
+    file; additional features are off until the config switches them on.
+    """
     api_token: str
     subscription_start_date: datetime | str
     subscription_deadline: datetime | str
-    useTimeZoneCalculation: bool
-    participantsEnterCondition: bool
-    uniqueConditions: bool
     surveys: Surveys | dict
-    texts: Texts | dict
-    help: Help | dict
-    linkDeletionSettings: LinkDeletionSettings | dict = field(default_factory=LinkDeletionSettings)
+    language: str = DEFAULT_LANGUAGE          # language of the texts the config leaves out
+    texts: Texts | dict | None = None
+    help: Help | dict | None = None
+    useTimeZoneCalculation: bool = False
+    participantsEnterCondition: bool = False
+    uniqueConditions: bool = False
+    linkDeletionSettings: LinkDeletionSettings | dict | None = None
     useParticipantNumbers: bool = False
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
 
     def __post_init__(self) -> None:
+        """
+        Convert the values of the config file and fill in the default values.
+
+        :raises ConfigValidationException: with every problem found
+        """
         if isinstance(self.subscription_start_date, str):
             self.subscription_start_date = datetime.strptime(self.subscription_start_date, "%Y-%m-%d %H:%M")
 
         if isinstance(self.subscription_deadline, str):
             self.subscription_deadline = datetime.strptime(self.subscription_deadline, "%Y-%m-%d %H:%M")
 
+        errors: list[str] = []
+        language = self.language
+        if language not in LANGUAGES:
+            allowed = " or ".join(f'"{name}"' for name in LANGUAGES)
+            errors.append(f"'language' must be {allowed}. It is the language of the texts you do not write yourself.")
+            language = DEFAULT_LANGUAGE
+
+        if not isinstance(self.linkDeletionSettings, LinkDeletionSettings):
+            defaults = {setting.name: setting.default for setting in fields(LinkDeletionSettings)}
+            self.linkDeletionSettings = LinkDeletionSettings(
+                **_with_defaults("linkDeletionSettings", self.linkDeletionSettings, defaults, errors))
+
+        if not isinstance(self.texts, Texts):
+            self.texts = Texts(**_with_defaults("texts", self.texts, DEFAULT_TEXTS[language], errors))
+
+        if not isinstance(self.help, Help):
+            defaults = {"helpEnabled": True, **DEFAULT_HELP_TEXTS[language]}
+            self.help = Help(**_with_defaults("help", self.help, defaults, errors))
+
         if not isinstance(self.surveys, Surveys):
-            self.surveys = parse_surveys(self.surveys)
+            try:
+                self.surveys = parse_surveys(self.surveys, language)
+            except ConfigValidationException as err:
+                errors.extend(err.message_list)
 
-        if isinstance(self.linkDeletionSettings, dict):
-            self.linkDeletionSettings = LinkDeletionSettings(**self.linkDeletionSettings)
-        elif self.linkDeletionSettings is None:
-            self.linkDeletionSettings = LinkDeletionSettings()
-
-        if isinstance(self.texts, dict):
-            self.texts = Texts(**self.texts)
-
-        if isinstance(self.help, dict):
-            self.help = Help(**self.help)
+        if errors:
+            raise ConfigValidationException(errors)
 
     @property
     def asks_wakeup_time(self) -> bool:
@@ -681,3 +761,55 @@ class Config:
         True when participants are asked for their wake-up time when subscribing.
         """
         return self.surveys.uses_wakeup_time
+
+
+def _with_defaults(block: str, values: object, defaults: dict, errors: list[str]) -> dict:
+    """
+    The settings of a block such as 'texts', with the default value for each one that is left out.
+    Collects an error for every value that has another type than its default.
+    """
+    if values is None:
+        return dict(defaults)
+    if not isinstance(values, dict):
+        errors.append(f"'{block}' must consist of settings such as '{next(iter(defaults))}', "
+                      "indented below it.")
+        return dict(defaults)
+    for key, default in defaults.items():
+        if key in values and type(values[key]) is not type(default):
+            expected = "true or false" if isinstance(default, bool) else "a text in quotes"
+            errors.append(f"'{block}.{key}' must be {expected}. Remove the line to use the default value.")
+    return {**defaults, **values}
+
+
+# Blocks whose settings are read here; the 'surveys' block is checked by parse_surveys
+_BLOCKS = {"texts": Texts, "help": Help, "linkDeletionSettings": LinkDeletionSettings}
+_SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}
+
+
+def find_unknown_settings(data: dict) -> dict[str, str | None]:
+    """
+    The settings of the config that do not exist, usually because of a typo. Without this check,
+    a misspelled optional setting would silently have its default value.
+
+    Unknown settings of the 'surveys' section are reported by parse_surveys.
+
+    :return: unknown setting -> the setting that was probably meant, or None,
+             e.g. {"texts.welcom": "texts.welcome"}
+    """
+    known = {"": [setting.name for setting in fields(Config)]}
+    known.update({f"{block}.": [setting.name for setting in fields(cls)] for block, cls in _BLOCKS.items()})
+
+    result: dict[str, str | None] = {}
+    for where, names in known.items():
+        values = data if where == "" else data.get(where.rstrip("."))
+        if not isinstance(values, dict):
+            continue
+        for key in values:
+            if key in names:
+                continue
+            # the right name in the wrong place, or a similar name in the same place
+            suggestions = [other + key for other, others in known.items() if key in others]
+            if key not in _SETTINGS_OF_A_SURVEY:  # only the indentation is wrong, not the name
+                suggestions += [where + name for name in get_close_matches(str(key), names, n=1)]
+            result[f"{where}{key}"] = suggestions[0] if suggestions else None
+    return result

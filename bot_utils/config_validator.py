@@ -28,6 +28,9 @@ from bot_utils.config import (
 
 __all__ = ["ConfigValidationException", "ConfigValidator"]
 
+# Optional features of the whole study, all off by default
+SWITCHES = ("useTimeZoneCalculation", "participantsEnterCondition", "uniqueConditions", "useParticipantNumbers")
+
 
 class ConfigValidator:
     """
@@ -58,12 +61,15 @@ class ConfigValidator:
     @staticmethod
     def validate_general_settings(config: Config) -> list[str]:
         """
-        Validates the subscription period, the condition settings and the maximum send delay.
+        Validates the switches, the subscription period, the condition settings and the maximum send delay.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
         """
-        error_list: list[str] = []
+        error_list: list[str] = [
+            f"'{name}' must be true or false. Remove the line to use the default value (false)."
+            for name in SWITCHES if not isinstance(getattr(config, name), bool)
+        ]
         if config.subscription_start_date > config.subscription_deadline:
             error_list.append("subscription start date is after subscription deadline")
         if config.uniqueConditions and config.participantsEnterCondition:

@@ -1,0 +1,296 @@
+"""
+Settings with a default value: a short config is enough to start the bot, the full config still
+works, and a misspelled setting never silently gets its default value.
+"""
+from dataclasses import fields
+from unittest.mock import Mock
+
+import pytest
+import yaml
+from telegram.ext import CommandHandler, ConversationHandler
+
+import bot
+from bot_utils.config import (
+    Config,
+    ConfigValidationException,
+    Help,
+    LinkDeletionSettings,
+    SurveyLinkDeletion,
+    Texts,
+    find_unknown_settings,
+)
+from bot_utils.config_handler import ConfigHandler
+from bot_utils.default_texts import (
+    DEFAULT_HELP_TEXTS,
+    DEFAULT_REMINDER_MESSAGES,
+    DEFAULT_TEXTS,
+    LANGUAGES,
+)
+from bot_utils.startup_errors import StartupError
+
+MINIMAL_CONFIG = """
+api_token: "dummy-token"
+subscription_start_date: "2027-03-01 08:00"
+subscription_deadline: "2027-03-14 20:00"
+surveys:
+  start:
+    - name: "start"
+      url: "https://example.com/start"
+      message: "Welcome!"
+  daily:
+    - name: "daily"
+      url: "https://example.com/daily"
+      message: "Time for the daily survey."
+      schedule:
+        surveyDays: [1, 2, 3]
+        times: ["10:00", "18:00"]
+"""
+
+
+@pytest.fixture
+def load(tmp_path):
+    def _load(**settings) -> Config:
+        """
+        Load the minimal config with additional top-level settings.
+        """
+        config_file = tmp_path / "config.yml"
+        data = {**yaml.safe_load(MINIMAL_CONFIG), **settings}
+        config_file.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+        return ConfigHandler(config_file=config_file).config
+
+    return _load
+
+
+def surveys_with(**daily_settings) -> dict:
+    """
+    The surveys of the minimal config, with additional settings of the daily survey.
+    """
+    data = yaml.safe_load(MINIMAL_CONFIG)["surveys"]
+    data["daily"][0].update(daily_settings)
+    return data
+
+
+def errors_of(load, **settings) -> list[str]:
+    with pytest.raises(ConfigValidationException) as exc_info:
+        load(**settings)
+    return exc_info.value.message_list
+
+
+# ---------------------------------------------------------------------------
+# Default values
+# ---------------------------------------------------------------------------
+
+
+def test_additional_features_are_off_in_a_minimal_config(load):
+    config = load()
+
+    assert config.useTimeZoneCalculation is False
+    assert config.participantsEnterCondition is False
+    assert config.uniqueConditions is False
+    assert config.useParticipantNumbers is False
+    assert config.linkDeletionSettings == LinkDeletionSettings(
+        deleteSubscriptionSetupMessages=False, deleteOldLinksBeforeNewLink=False)
+    assert config.asks_wakeup_time is False
+    for survey in config.surveys.all():
+        assert survey.reminder.enabled is False
+        assert survey.linkDeletion == SurveyLinkDeletion()
+        assert survey.surveyCommand is False
+
+
+def test_other_default_values_of_a_minimal_config(load):
+    config = load()
+
+    assert config.language == "en"
+    assert config.participantNumberDigits == 5
+    assert config.maxSendDelayMinutes == 15
+    assert config.help.helpEnabled is True
+    assert config.texts == Texts(**DEFAULT_TEXTS["en"])
+    assert config.help.help_text == DEFAULT_HELP_TEXTS["en"]["help_text"]
+
+
+@pytest.mark.parametrize("name", ["api_token", "subscription_start_date", "subscription_deadline", "surveys"])
+def test_settings_without_a_default_value_are_required(name):
+    data = yaml.safe_load(MINIMAL_CONFIG)
+    del data[name]
+
+    with pytest.raises(TypeError, match=f"missing 1 required positional argument: '{name}'"):
+        Config(**data)
+
+
+def test_blocks_whose_settings_are_all_commented_out_have_their_default_values(load):
+    # "texts:" followed only by comment lines is None in YAML
+    config = load(texts=None, help=None, linkDeletionSettings=None)
+
+    assert config == load()
+
+
+def test_minimal_config_answers_the_basic_commands(load, monkeypatch):
+    app = Mock()
+    monkeypatch.setattr(bot, "config_handler", Mock(config=load()), raising=False)
+
+    bot.init_handlers(app)
+
+    handlers = [call.args[0] for call in app.add_handler.call_args_list]
+    commands = {name for handler in handlers if isinstance(handler, CommandHandler) for name in handler.commands}
+    assert commands == {"start", "subscribe", "unsubscribe", "help"}
+    assert not any(isinstance(handler, ConversationHandler) for handler in handlers)  # no questions
+
+
+# ---------------------------------------------------------------------------
+# Texts and language
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_language_has_all_default_texts(language):
+    assert set(DEFAULT_TEXTS[language]) == {setting.name for setting in fields(Texts)}
+    assert {"helpEnabled", *DEFAULT_HELP_TEXTS[language]} == {setting.name for setting in fields(Help)}
+    assert all(text.strip() for text in DEFAULT_TEXTS[language].values())
+    assert DEFAULT_REMINDER_MESSAGES[language]
+
+
+def test_german_default_texts(load):
+    config = load(language="de", surveys=surveys_with(reminder={"delayHours": 2}))
+
+    assert config.texts == Texts(**DEFAULT_TEXTS["de"])
+    assert config.texts.reminderNo == "Nein"
+    assert config.help.help_text == DEFAULT_HELP_TEXTS["de"]["help_text"]
+    assert config.surveys.get("daily").reminder.message == "Hast du die Umfrage schon ausgefüllt?"
+
+
+def test_single_texts_can_be_replaced(load):
+    config = load(texts={"welcome": "Hello!"}, help={"help_text": "Send /subscribe."})
+
+    assert config.texts == Texts(**{**DEFAULT_TEXTS["en"], "welcome": "Hello!"})
+    assert config.help == Help(True, "Send /subscribe.", DEFAULT_HELP_TEXTS["en"]["surveyCommandHelp"])
+
+
+@pytest.mark.parametrize("language", ["fr", "DE", None, True, ["de"]])
+def test_unknown_language_is_reported(load, language):
+    assert errors_of(load, language=language) == [
+        "'language' must be \"en\" or \"de\". It is the language of the texts you do not write yourself."
+    ]
+
+
+def test_help_can_be_switched_off_with_one_line(load):
+    assert load(help={"helpEnabled": False}).help.helpEnabled is False
+
+
+# ---------------------------------------------------------------------------
+# Schedule without useDayCalculation and useTimeCalculation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("days, use_day", [({"surveyDays": [1, 2]}, True), ({"dates": ["2027-03-25"]}, False)])
+@pytest.mark.parametrize("times, use_time", [
+    ({"delayMinutesAfterWakeup": 30}, True),
+    ({"delayMinutesAfterWakeup": 30, "surveysPerDay": 2, "delayMinutesBetweenSurveys": 60}, True),
+    ({"times": ["09:00"]}, False),
+])
+def test_time_model_follows_from_the_settings_of_the_schedule(load, days, use_day, times, use_time):
+    short = load(surveys=surveys_with(schedule={**days, **times}))
+    full = load(surveys=surveys_with(schedule={
+        "useDayCalculation": use_day, "useTimeCalculation": use_time, **days, **times,
+    }))
+
+    schedule = short.surveys.get("daily").schedule
+    assert (schedule.useDayCalculation, schedule.useTimeCalculation) == (use_day, use_time)
+    assert short == full
+
+
+@pytest.mark.parametrize("schedule, expected", [
+    ({"surveyDays": [1], "dates": ["2027-03-25"], "times": ["09:00"]},
+     "'schedule.surveyDays' and 'schedule.dates' cannot be used together. Remove one of them."),
+    ({"surveyDays": [1], "times": ["09:00"], "delayMinutesAfterWakeup": 30},
+     "'schedule.delayMinutesAfterWakeup' and 'schedule.times' cannot be used together. Remove one of them."),
+    ({"surveyDays": [1], "times": ["09:00"], "surveysPerDay": 2},
+     "'schedule.surveysPerDay' and 'schedule.times' cannot be used together. Remove one of them."),
+    ({"times": ["09:00"]}, "'schedule' does not say on which days the survey is sent."),
+    ({"surveyDays": [1]}, "'schedule' does not say at which times the survey is sent."),
+    ({"surveyDays": [1], "surveysPerDay": 2, "delayMinutesBetweenSurveys": 60},
+     "'schedule.delayMinutesAfterWakeup' is missing."),
+])
+def test_unclear_schedule_is_reported(load, schedule, expected):
+    errors = errors_of(load, surveys=surveys_with(schedule=schedule))
+
+    assert len(errors) == 1
+    assert errors[0].startswith(f"Survey 'daily' in 'surveys.daily': {expected}")
+
+
+# ---------------------------------------------------------------------------
+# Reminders
+# ---------------------------------------------------------------------------
+
+
+def test_reminder_block_switches_the_reminder_on(load):
+    reminder = load(surveys=surveys_with(reminder={"delayHours": 2})).surveys.get("daily").reminder
+
+    assert reminder.enabled is True
+    assert reminder.delayHours == 2
+    assert reminder.message == "Have you already filled out the survey?"
+
+
+def test_reminder_needs_its_delay(load):
+    assert errors_of(load, surveys=surveys_with(reminder={"message": "Done?"})) == [
+        "Survey 'daily' in 'surveys.daily': 'reminder.delayHours' is missing. "
+        "It says how many hours after the link the reminder is sent."
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Misspelled settings and wrong values
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("settings, unknown, suggestion", [
+    ({"useTimezoneCalculation": True}, "useTimezoneCalculation", "useTimeZoneCalculation"),
+    ({"maxSendDelay": 30}, "maxSendDelay", "maxSendDelayMinutes"),
+    ({"texts": {"welcom": "Hi"}}, "texts.welcom", "texts.welcome"),
+    ({"help": {"helpEnable": False}}, "help.helpEnable", "help.helpEnabled"),
+    ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLinks": True}},
+     "linkDeletionSettings.deleteOldLinksBeforeNewLinks", "linkDeletionSettings.deleteOldLinksBeforeNewLink"),
+    # the right name in the wrong place
+    ({"helpEnabled": False}, "helpEnabled", "help.helpEnabled"),
+    ({"texts": {"useParticipantNumbers": True}}, "texts.useParticipantNumbers", "useParticipantNumbers"),
+    ({"colour": "blue"}, "colour", None),
+    # settings of a survey with the wrong indentation: no similar name of another setting
+    ({"times": ["09:00"]}, "times", None),
+    ({"linkDeletion": {"deleteTimer": True}}, "linkDeletion", None),
+])
+def test_misspelled_settings_are_reported(load, settings, unknown, suggestion):
+    assert find_unknown_settings(settings) == {unknown: suggestion}
+    with pytest.raises(StartupError) as exc_info:
+        load(**settings)
+
+    assert f"unknown setting: '{unknown}'" in exc_info.value.title
+    assert (f"did you mean '{suggestion}'?" in exc_info.value.title) is (suggestion is not None)
+
+
+def test_all_settings_of_the_full_config_are_known(config_dict):
+    assert find_unknown_settings(config_dict()) == {}
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({"useTimeZoneCalculation": "yes"}, "'useTimeZoneCalculation' must be true or false."),
+    ({"uniqueConditions": None}, "'uniqueConditions' must be true or false."),
+    ({"useParticipantNumbers": 0}, "'useParticipantNumbers' must be true or false."),
+    ({"help": {"helpEnabled": "no"}}, "'help.helpEnabled' must be true or false."),
+    ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLink": None}},
+     "'linkDeletionSettings.deleteOldLinksBeforeNewLink' must be true or false."),
+    # reminderYes: Yes without quotes is true in YAML
+    ({"texts": {"reminderYes": True}}, "'texts.reminderYes' must be a text in quotes."),
+    ({"texts": {"welcome": None}}, "'texts.welcome' must be a text in quotes."),
+    ({"texts": "Hello"}, "'texts' must consist of settings such as 'welcome'"),
+])
+def test_wrong_values_are_reported(load, settings, expected):
+    errors = errors_of(load, **settings)
+
+    assert len(errors) == 1
+    assert errors[0].startswith(expected)
+
+
+def test_problems_of_all_blocks_are_reported_together(load):
+    errors = errors_of(
+        load, language="fr", texts={"welcome": 5}, surveys=surveys_with(schedule={"times": ["09:00"]}))
+
+    assert len(errors) == 3
