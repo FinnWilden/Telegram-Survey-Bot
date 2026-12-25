@@ -1,176 +1,37 @@
-api_token: "YOUR_TELEGRAM_BOT_TOKEN"
+# This file contains the settings every study needs. All other settings are optional and
+# have a default value, e.g. language: "de" for German texts, reminders, deleting links,
+# times after the wake-up time, conditions or time zones. The wiki explains all of them:
+# https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure
 
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # from @BotFather in Telegram
+
+# Participants can subscribe in this period.
 subscription_start_date: "2027-03-01 08:00"
 subscription_deadline: "2027-03-14 20:00"
 
-participantsEnterCondition: false
-uniqueConditions: false
-useTimeZoneCalculation: false
-
-# Participant numbers: every participant gets a random number that no other
-# participant has, e.g. 04711. It is stored permanently and inserted into all
-# of that participant's links, also after re-subscribing.
-# There is no limit on the number of participants: when all numbers with
-# 'participantNumberDigits' digits are taken, the next ones get one digit more.
-# Set 'useParticipantNumbers' to false to send the urls exactly as written.
+# Every participant gets a random number, e.g. 04711. It replaces {participant} in the links.
 useParticipantNumbers: true
-participantNumberDigits: 5      # length of the number incl. leading zeros: 5 -> 04711
 
-# Optional: how many minutes late a survey link or reminder may still be sent, e.g. after
-# an internet outage or a restart. Without this line: 15.
-# maxSendDelayMinutes: 15
-
-# Planned deletions are stored and also happen after a restart. Telegram only lets bots
-# delete messages within 48 hours, so delays of 2880 minutes or more have no effect.
-# When a link is deleted is set for each survey in its 'linkDeletion' below.
-linkDeletionSettings:
-  # true: the questions for wake-up time, condition or time zone and the answers are
-  # deleted after the subscription
-  deleteSubscriptionSetupMessages: false
-
-  # true: before every new survey link, all older survey links of the participant are
-  # deleted, so only the newest link is ever visible. The bot warns at startup when
-  # links would otherwise still be shown when the next link arrives.
-  deleteOldLinksBeforeNewLink: false
-
-# =============================================================================
-#  SURVEYS
-# =============================================================================
-#
-#  start: sent right after the subscription, in the order written here
-#  daily: sent on the days and at the times of their 'schedule'
-#  end:   like daily surveys, for the last survey(s) of the study
-#
-#  Add as many surveys to each section as you need. Every survey has:
-#    name *         unique name (letters, digits, - and _), shown in the log, the
-#                   console and the export files
-#    url *          the link. A single url is used for every condition; a list has
-#                   one url per condition, in the same order in every survey.
-#                   With 'useParticipantNumbers' every url must contain {participant},
-#                   anywhere in the url: "https://survey.example/start/{participant}"
-#    message *      the text sent with the link
-#    schedule *     when the survey is sent (daily and end surveys only)
-#    linkDeletion   when the link is deleted again (left out: never)
-#    reminder       "Did you fill it in?" with Yes/No buttons; "No" sends the link
-#                   again (left out: no reminder)
-#    surveyCommand  daily surveys only: /survey sends this survey's link (at most one)
-#  (* = required)
-#
-#  Several surveys a day:
-#    - the same link several times a day: ONE survey with several times
-#      (see "daytime": twice a day the same link)
-#    - different links: SEVERAL surveys, each with its own url
-#      (see "morning", "daytime" and "evening")
-#  For different times on different days, add the survey twice under two names.
-# =============================================================================
+# Each of the three groups can have any number of surveys. Every survey needs its own name.
 surveys:
 
-  start:
+  start:                                     # sent right after the subscription
     - name: "start"
       url: "https://example.com/start?id={participant}"
-      message: "You will now get reminders for the actual survey. Please fill out the start survey."
-      linkDeletion:
-        deleteAtSubscriptionDeadline: false   # delete at the subscription deadline
-        deleteTimer: false                    # delete a fixed time after sending ...
-        deleteDelayMinutes: 240               # ... after 4 hours
-      # reminder:
-      #   enabled: true
-      #   delayHours: 12
-      #   message: "Have you already filled out the start survey?"
+      message: "Thank you for subscribing! Please fill out the start survey."
 
-  # The 'schedule' of a daily or end survey chooses its time model:
-  #   useDayCalculation: true    surveyDays: days after the subscription (0 = same day)
-  #   useDayCalculation: false   dates: fixed dates for everyone, "YYYY-MM-DD"
-  #   useTimeCalculation: true   times after the wake-up time the participant enters:
-  #                              delayMinutesAfterWakeup, surveysPerDay and
-  #                              delayMinutesBetweenSurveys (if surveysPerDay > 1)
-  #   useTimeCalculation: false  times: fixed times "HH:MM", the same on every day
-  #   randomTimeShiftMinutes     sends up to this many minutes earlier or later (optional)
-  # The bot asks for the wake-up time only if a survey uses useTimeCalculation.
   daily:
-    - name: "morning"
-      url: "https://example.com/morning?id={participant}"
-      # With two conditions, one url per condition:
-      #   url:
-      #     - "https://example.com/morning-a?id={participant}"
-      #     - "https://example.com/morning-b?id={participant}"
-      message: "Good morning, it is time for the morning survey."
-      schedule:
-        useDayCalculation: true
-        surveyDays: [1, 2, 3, 4, 5, 6, 7]
-        useTimeCalculation: true
-        delayMinutesAfterWakeup: 30
-        randomTimeShiftMinutes: 5
-      linkDeletion:
-        deleteAtNewLink: true                 # delete when the next link of THIS survey comes
-        deleteTimer: true
-        deleteDelayMinutes: 60
-
-    - name: "daytime"
-      url: "https://example.com/daytime?id={participant}"
+    - name: "daily"
+      url: "https://example.com/daily?id={participant}"
       message: "Hi there, it is time for a short survey."
       schedule:
-        useDayCalculation: true
-        surveyDays: [1, 2, 3, 4, 5, 6, 7]
-        useTimeCalculation: true
-        delayMinutesAfterWakeup: 240          # 4 hours after waking up ...
-        surveysPerDay: 2                      # ... and once more ...
-        delayMinutesBetweenSurveys: 240       # ... 4 hours later
-        randomTimeShiftMinutes: 10
-      linkDeletion:
-        deleteAtNewLink: true
-        deleteTimer: true
-        deleteDelayMinutes: 120
-      surveyCommand: true                     # /survey sends this link
-
-    - name: "evening"
-      url: "https://example.com/evening?id={participant}"
-      message: "Good evening, how was your day?"
-      schedule:
-        useDayCalculation: true
-        surveyDays: [1, 2, 3, 4, 5, 6, 7]
-        useTimeCalculation: false
-        times: ["20:30"]
+        surveyDays: [1, 2, 3, 4, 5, 6, 7]    # days after the subscription
+        times: ["10:00", "18:00"]            # the same link twice a day
 
   end:
     - name: "end"
       url: "https://example.com/end?id={participant}"
       message: "Hi, it is time for the end survey."
       schedule:
-        useDayCalculation: true
         surveyDays: [8]
-        useTimeCalculation: false
         times: ["18:00"]
-      linkDeletion:
-        deleteAtNewLink: false
-        deleteTimer: true
-        deleteDelayMinutes: 1440              # delete after 24 hours
-      reminder:
-        enabled: true
-        delayHours: 1                         # ask 1 hour after the link
-        message: "Hi, have you already participated in the end survey?"
-
-texts:
-  welcome: "Welcome to the survey bot."
-
-  subscribe_early: "Sorry, the survey has not started yet."
-  subscribe_late: "Sorry, the survey has already started."
-  subscribe_already: "Sorry, you are already subscribed."
-  subscribe_max_participants: "Sorry, the maximum number of participants has been reached."
-
-  subscribe_wakeup_time: "Please tell me your wakeup time in the format"
-  subscribe_condition: "Please enter your condition number"
-  subscribe_timezone: "Please tell me your current date and time in the format"
-
-  unsubscribe: "You will no longer get reminders for surveys."
-
-  survey_reply: "Here is your survey link."     # sent with the link of /survey
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"     # buttons of every reminder
-  reminderNo: "No"
-
-help:
-  helpEnabled: true
-  help_text: "Here are all available commands:\n/subscribe - activates the reminder service\n/unsubscribe - deactivates the reminder service"
-  surveyCommandHelp: "\n/survey - sends you a survey link"

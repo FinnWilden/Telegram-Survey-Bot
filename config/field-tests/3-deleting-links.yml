@@ -24,8 +24,9 @@
 #  TIME NEEDED:  about 20 minutes (STEP 4: about 20 minutes per part)
 #  TESTERS:      1 to 5 people with Telegram on their phone
 #
-#  Lines starting with # are comments; the bot ignores them. They explain every
-#  setting, so you can see how to use it in your own study.
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
 #
 # -----------------------------------------------------------------------------
 #  STEP 1: PREPARE THE CONFIG FILE
@@ -152,8 +153,8 @@
 #     - in the survey "start", set deleteAtSubscriptionDeadline to true
 #       and deleteTimer to false
 #     [ ] The "start" link stays until the deadline and then disappears.
-#     [ ] After the deadline, /subscribe -> "Sorry, the subscription period
-#         is over."
+#     [ ] After the deadline, /subscribe -> "Sorry, the survey has already
+#         started."
 #     Set subscription_deadline back afterwards. With
 #     deleteAtSubscriptionDeadline, Telegram's 48-hour limit applies too: start
 #     links sent more than 48 hours before the deadline stay in the chat (the
@@ -175,10 +176,6 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 # People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
-
-participantsEnterCondition: false
-uniqueConditions: false
-useTimeZoneCalculation: false
 
 useParticipantNumbers: true         # a personal number in every link, see field test 1
 participantNumberDigits: 4
@@ -222,9 +219,7 @@ surveys:
       url: "https://example.com/ema?id={participant}"
       message: "How are you right now? (This link disappears when the next one comes.)"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]                 # on the day of subscription
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 2      # +2, +5 and +8 minutes after the wake-up time
         surveysPerDay: 3
         delayMinutesBetweenSurveys: 3
@@ -238,9 +233,7 @@ surveys:
       url: "https://example.com/diary?id={participant}"
       message: "Quick diary entry! (This link disappears after 2 minutes.)"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 4
       linkDeletion:
         deleteTimer: true
@@ -251,35 +244,13 @@ surveys:
       url: "https://example.com/final?id={participant}"
       message: "Here is the final survey. (This link disappears after 5 minutes.)"
       schedule:
-        useDayCalculation: true
         surveyDays: [0]
-        useTimeCalculation: true
         delayMinutesAfterWakeup: 12
       linkDeletion:
         deleteTimer: true
         deleteDelayMinutes: 5
 
+# Only the texts that differ from the default texts of the bot.
 texts:
   welcome: "Welcome to field test 3! Send /subscribe to take part."
-
-  subscribe_early: "Sorry, the study has not started yet."
-  subscribe_late: "Sorry, the subscription period is over."
-  subscribe_already: "You are already subscribed."
-  subscribe_max_participants: "Sorry, no places are left."
-
   subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
-  subscribe_condition: "Please enter your condition number"
-  subscribe_timezone: "Please enter your current date and time. Format"
-
-  unsubscribe: "You are unsubscribed and will not get any more surveys."
-
-  survey_reply: "Here is your survey link."
-  survey_not_subscribed: "You are not subscribed yet. Please send /subscribe first."
-
-  reminderYes: "Yes"
-  reminderNo: "No"
-
-help:
-  helpEnabled: true
-  help_text: "Available commands:\n/subscribe - take part in the study\n/unsubscribe - leave the study"
-  surveyCommandHelp: "\n/survey - get the link of the short survey"
