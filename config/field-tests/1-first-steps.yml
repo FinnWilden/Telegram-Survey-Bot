@@ -107,10 +107,13 @@
 #          e.g. ...?id=0471. Every tester has a different number.
 #  [ ]  9. At any time after subscribing: /survey
 #          -> "Here is your survey link." with the "checkIn" link.
-#  [ ] 10. /subscribe once more
+#  [ ] 10. Any other message, e.g. "Hi, I have a question", or a sticker
+#          -> "Sorry, I cannot do anything with this message. ..." (text
+#             "unknown_message" below).
+#  [ ] 11. /subscribe once more
 #          -> "Sorry, you are already subscribed." This notice disappears after about
 #             one minute.
-#  [ ] 11. Only after the reminder: /unsubscribe
+#  [ ] 12. Only after the reminder: /unsubscribe
 #          -> "You will no longer get reminders ..." Then /subscribe again and enter the
 #             current time: the links come again, with the SAME participant
 #             number as before.
@@ -239,3 +242,6 @@ texts:
   welcome: "Welcome to field test 1! Send /subscribe to take part."
   # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  # The answer to messages the bot does not understand. In your own study, tell
+  # the participants how to reach you, e.g. with an e-mail address.
+  unknown_message: "Sorry, I cannot do anything with this message. If you have any questions, please ask the person who runs this test."

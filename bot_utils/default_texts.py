@@ -41,6 +41,8 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "unsubscribe": "You will no longer get reminders for surveys.",
         "survey_reply": "Here is your survey link.",
         "survey_not_subscribed": "You are not subscribed yet. Please send /subscribe first.",
+        "unknown_message": "Sorry, I cannot do anything with this message. I am only here to send out the "
+                           "questionnaires. If you have any questions, please contact the authors of the study.",
         "reminderYes": "Yes",
         "reminderNo": "No",
     },
@@ -56,6 +58,8 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "unsubscribe": "Du bist abgemeldet und bekommst keine Umfragen mehr.",
         "survey_reply": "Hier ist dein Umfrage-Link.",
         "survey_not_subscribed": "Du bist noch nicht angemeldet. Bitte sende zuerst /subscribe.",
+        "unknown_message": "Mit dieser Nachricht kann ich leider nichts anfangen. Ich bin nur dazu da, die "
+                           "Fragebögen zu verschicken. Bei Fragen wende dich bitte an die Verantwortlichen der Studie.",
         "reminderYes": "Ja",
         "reminderNo": "Nein",
     },

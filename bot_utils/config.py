@@ -737,6 +737,7 @@ class Texts:
     unsubscribe: str
     survey_reply: str
     survey_not_subscribed: str
+    unknown_message: str
     reminderYes: str
     reminderNo: str
 

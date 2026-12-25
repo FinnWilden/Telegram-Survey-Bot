@@ -274,6 +274,14 @@ def init_handlers(app: Application) -> None:
     else:
         app.add_handler(subscribe_handler)
 
+    # Must be the last handler: it gets every new message none of the others is responsible for.
+    # In a group, the bot stays silent, because messages there are not meant for it.
+    if config_handler.config.texts.unknown_message.strip():
+        app.add_handler(MessageHandler(
+            filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE & ~filters.StatusUpdate.ALL,
+            answer_unknown_message,
+        ))
+
     app.add_error_handler(error)
 
 
@@ -909,6 +917,21 @@ async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     logging.info(UNSUBSCRIBE.format(chat_id))
     db_handler.remove_subscriber(chat_id)
     await send_tracked_message(context.bot, chat_id, config_handler.config.texts.unsubscribe)
+
+
+async def answer_unknown_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Answers messages the bot does not understand, e.g. a question of a participant.
+
+    Participants may write something personal, so the log never contains the message. That is
+    also why errors are handled here: the general error handler logs the whole update.
+    """
+    chat_id = update.effective_chat.id
+    logging.info(UNKNOWN_MESSAGE.format(chat_id))
+    try:
+        await send_tracked_message(context.bot, chat_id, config_handler.config.texts.unknown_message)
+    except TelegramError as err:
+        logging.warning(UNKNOWN_MESSAGE_NOT_ANSWERED.format(chat_id, err))
 
 
 async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

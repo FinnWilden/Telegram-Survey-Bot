@@ -33,6 +33,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Logging and emergency restart handling
 * Fully configurable through a single PyYaml configuration file; additional features are off until you use them
 * Default texts in English and German (`language`)
+* Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
 ---
 
@@ -168,7 +169,7 @@ are only in the file when a study uses them:
 | Setting | Default | Effect |
 |---------|---------|--------|
 | `language` | `"en"` | Language of all texts that are not in the config: `"en"` or `"de"` |
-| `texts` | default texts | Replaces single texts, e.g. `welcome` |
+| `texts` | default texts | Replaces single texts, e.g. `welcome`, or `unknown_message`, the answer to messages the bot does not understand (`""`: no answer) |
 | `help` | on, with a default text | `/help`; `helpEnabled: false` switches it off |
 | `participantNumberDigits` | `5` | Length of the numbers that replace `{participant}` in the links, see [below](#participant-numbers-in-survey-links) |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
