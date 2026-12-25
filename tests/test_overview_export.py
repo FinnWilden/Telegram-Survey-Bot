@@ -11,6 +11,7 @@ import bot_utils.db_handler as db_module
 import bot_utils.overview_export as export_module
 from bot_utils.bot_enums import SurveyType
 from bot_utils.db_handler import DbHandler
+from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import (
     DELIVERIES_FILE,
     DELIVERY_COLUMNS,
@@ -111,13 +112,27 @@ def test_deliveries_and_overview_name_the_survey_of_each_link(tmp_path, db_handl
         ("end link", "final"),
     ]
     text = (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
-    assert "Umfrage-Links:       5" in text
+    assert "Survey links:        5" in text
     assert "      evening:         1" in text
     assert "      morning:         2" in text
 
 
-def test_overview_text_matches_the_dashboard(tmp_path, db_handler, study_data):
+def test_english_overview_text(tmp_path, db_handler, study_data):
     OverviewExporter(db_handler, tmp_path, participant_number_digits=5).export()
+
+    text = (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
+    assert "As of " in text
+    for line in ("Total:               3", "Active:              1", "Finished:            1",
+                 "Unsubscribed:        1", "Total:               5", "Survey links:        3",
+                 "    Daily links:       1", "Other messages:      2", "Assigned:            3",
+                 "Length:              5 digits"):
+        assert line in text, line
+    assert PARTICIPANTS_FILE in text and DELIVERIES_FILE in text
+    assert text.isascii()
+
+
+def test_german_overview_text_matches_the_dashboard(tmp_path, db_handler, study_data):
+    OverviewExporter(db_handler, tmp_path, participant_number_digits=5, language="de").export()
 
     text = (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
     assert "Stand: " in text
@@ -131,12 +146,12 @@ def test_overview_text_matches_the_dashboard(tmp_path, db_handler, study_data):
 def test_overview_without_participant_numbers_has_no_number_section(tmp_path, db_handler, study_data):
     OverviewExporter(db_handler, tmp_path).export()
 
-    assert "TEILNEHMERNUMMERN" not in (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
+    assert "PARTICIPANT NUMBERS" not in (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
 
 
 def test_files_open_cleanly_in_excel_and_leave_no_temporary_files(tmp_path, db_handler, study_data):
     tmp_path = tmp_path / "export"  # without the test database next to it
-    OverviewExporter(db_handler, tmp_path).export()
+    OverviewExporter(db_handler, tmp_path, language="de").export()
 
     for name in (PARTICIPANTS_FILE, DELIVERIES_FILE):
         raw = (tmp_path / name).read_bytes()
@@ -151,7 +166,7 @@ def test_empty_database_gives_files_with_headers_only(tmp_path, db_handler):
 
     assert read_csv(tmp_path / PARTICIPANTS_FILE) == []
     assert (tmp_path / PARTICIPANTS_FILE).read_text(encoding="utf-8-sig").startswith("telegram_id;")
-    assert "unbekannt" in (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
+    assert "Unknown" in (tmp_path / OVERVIEW_FILE).read_text(encoding="utf-8")
 
 
 def test_export_reflects_the_current_state(tmp_path, db_handler, study_data):
@@ -197,6 +212,16 @@ def test_file_open_in_excel_is_skipped_with_one_warning(tmp_path, db_handler, st
 # -----------------------------------------------------------------------------
 # In the running bot
 # -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("settings, language", [({}, "en"), ({"language": "de"}, "de")])
+def test_overview_has_the_language_of_the_config(tmp_path, config_dict, monkeypatch, settings, language):
+    Study(tmp_path, config_dict, monkeypatch, **settings)
+    monkeypatch.setattr(bot, "scheduler", Mock())
+
+    bot.schedule_notifications()
+
+    assert bot.overview_exporter.texts is OPERATOR_TEXTS[language]
 
 
 def test_bot_writes_the_files_at_startup_and_every_minute(tmp_path, config_dict, monkeypatch):

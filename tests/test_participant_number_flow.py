@@ -419,14 +419,14 @@ async def test_dashboard_shows_participant_numbers(study):
     dashboard = ConsoleDashboard(study.db_handler, console, participant_number_digits=3)
     console.print(dashboard.render())
     summary = console.export_text()
-    assert re.search(r"Nummern vergeben\s+1", summary)
-    assert re.search(r"Nummernlänge\s+3 Stellen", summary)
+    assert re.search(r"Numbers assigned\s+1", summary)
+    assert re.search(r"Number length\s+3 digits", summary)
 
     dashboard.view = "participants"
     console.print(dashboard.render())
     output = console.export_text()
 
-    assert "Nr." in output
+    assert "No." in output
     assert re.search(rf"101\s+│\s+{number}\s+│", output)
 
 

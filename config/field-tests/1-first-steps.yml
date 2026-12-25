@@ -69,7 +69,7 @@
 #  the bot.
 #
 #  Start every field test with an empty database: once the bot runs, press u
-#  and then j (see STEP 5). If the bot asks at startup whether to reschedule
+#  and then y (see STEP 5). If the bot asks at startup whether to reschedule
 #  survey dates of an earlier test, answer n to both questions first.
 #
 # -----------------------------------------------------------------------------
@@ -120,11 +120,11 @@
 #  already over. In that case: /unsubscribe, /subscribe, enter the current time.
 #
 #  On the computer running the bot:
-#  [ ] The operator console below the log shows the study (labels in German).
-#      Press p: one row per tester with participant number ("Nr."), wake-up
-#      time ("Weckzeit") and status ("Aktiv" = active, "Beendet" = all survey
-#      dates are over). Press v: every sent message, e.g. "Tages-Link (checkIn)"
-#      = daily link of the survey "checkIn". Press d to return to the dashboard.
+#  [ ] The operator console below the log shows the study.
+#      Press p: one row per tester with participant number ("No."), wake-up
+#      time and status ("Active", or "Finished" = all survey dates are over).
+#      Press v: every sent message, e.g. "Daily link (checkIn)" = daily link of
+#      the survey "checkIn". Press d to return to the dashboard.
 #  [ ] The log names every survey that is sent, e.g.
 #      "Send daily survey 'checkIn' to 123456789".
 #  [ ] The folder "export" next to the config folder contains overview.txt,
@@ -162,15 +162,15 @@
 #     also shows every planned survey date.
 #
 #  e) Your own schedule: change the numbers in delayMinutesAfterWakeup of
-#     "checkIn" or add one, restart the bot, press u and j, and subscribe again.
+#     "checkIn" or add one, restart the bot, press u and y, and subscribe again.
 #
 # -----------------------------------------------------------------------------
 #  STEP 5: AFTER THE TEST
 # -----------------------------------------------------------------------------
 #
-#  Press u in the running bot and confirm with j. The bot saves the test data
-#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
-#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
 #  ready for the next field test. Then stop the bot with Ctrl + C.
 #
 # =============================================================================
@@ -234,7 +234,7 @@ surveys:
 
 # Texts the bot sends outside of the surveys. Only the texts you want to change
 # are listed here; for all others, and for /help, the bot uses its default texts.
-# language: "de" would switch the default texts to German.
+# language: "de" would switch the default texts and the operator console to German.
 texts:
   welcome: "Welcome to field test 1! Send /subscribe to take part."
   # The bot adds the format to this question: "... Format (HH:MM)".

@@ -74,7 +74,7 @@
 #  the bot.
 #
 #  Start every field test with an empty database: once the bot runs, press u
-#  and then j (see STEP 5). If the bot asks at startup whether to reschedule
+#  and then y (see STEP 5). If the bot asks at startup whether to reschedule
 #  survey dates of an earlier test, answer n to both questions first.
 #
 #  [ ] Right after the start, the log shows a WARNING that begins with
@@ -129,7 +129,7 @@
 #  STEP 4: TRY IT YOURSELF (optional)
 # -----------------------------------------------------------------------------
 #
-#  After each change: save, restart the bot, press u and j, and subscribe again.
+#  After each change: save, restart the bot, press u and y, and subscribe again.
 #
 #  a) Only ever the newest link: set deleteOldLinksBeforeNewLink below to true.
 #     [ ] The warning "Survey links overlap" no longer appears at startup.
@@ -165,9 +165,9 @@
 #  STEP 5: AFTER THE TEST
 # -----------------------------------------------------------------------------
 #
-#  Press u in the running bot and confirm with j. The bot saves the test data
-#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
-#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
 #  ready for the next field test. Then stop the bot with Ctrl + C.
 #
 # =============================================================================

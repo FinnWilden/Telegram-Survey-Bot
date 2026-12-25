@@ -385,7 +385,7 @@ class DbHandler:
     @staticmethod
     def archive_file(label: str) -> Path:
         """
-        Where the database of a closed survey is saved, e.g. db/userIdDb_abgeschlossen_2026-11-23_10-45.db.
+        Where the database of a closed survey is saved, e.g. db/userIdDb_closed_2026-11-23_10-45.db.
         """
         return DB_FILE.with_name(f"{DB_FILE.stem}_{label}{DB_FILE.suffix}")
 

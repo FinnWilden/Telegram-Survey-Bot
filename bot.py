@@ -53,10 +53,11 @@ from bot_utils.bot_utils import KeyboardBuilder
 from bot_utils.config import Survey
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
-from bot_utils.console_dashboard import ConsoleDashboard
+from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
 from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_overlap import find_link_overlaps
+from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
 from bot_utils.startup_errors import (
@@ -298,6 +299,7 @@ async def post_init(app: Application) -> None:
             if config_handler.config.useParticipantNumbers else None
         ),
         new_survey=start_new_survey,
+        language=config_handler.config.language,
     )
     if dashboard.is_available(console):
         dashboard_stop_event = asyncio.Event()
@@ -385,6 +387,7 @@ def schedule_notifications() -> None:
         participant_number_digits=(
             config_handler.config.participantNumberDigits if config_handler.config.useParticipantNumbers else None
         ),
+        language=config_handler.config.language,
     )
     scheduler.add_job(
         export_overview,
@@ -426,20 +429,20 @@ def start_new_survey() -> str:
     """
     Closes the running survey and starts a new one with the same config (key u in the console).
 
-    The database is saved as db/userIdDb_abgeschlossen_<date>.db and the overview files as
-    export/abgeschlossen_<date>/; then the bot continues with an empty database, so everyone
+    The database is saved as db/userIdDb_closed_<date>.db and the overview files as
+    export/closed_<date>/; then the bot continues with an empty database, so everyone
     can subscribe again. Planned survey dates and reminders of the old survey are removed,
     planned link deletions are kept.
 
     Runs in the event loop without awaiting, so no Telegram update is handled in between.
 
-    :return: a short German note for the console where the old survey was saved
+    :return: a short note for the console where the old survey was saved, in the language of the config
     """
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-    label = f"abgeschlossen_{stamp}"
+    label = f"{ARCHIVE_LABEL}{stamp}"
     counter = 2
     while db_handler.archive_file(label).exists() or (EXPORT_FOLDER / label).exists():
-        label = f"abgeschlossen_{stamp}_{counter}"
+        label = f"{ARCHIVE_LABEL}{stamp}_{counter}"
         counter += 1
 
     archive_file = db_handler.archive_file(label)
@@ -451,6 +454,7 @@ def start_new_survey() -> str:
             db_handler,
             folder=export_folder,
             participant_number_digits=overview_exporter.participant_number_digits if overview_exporter else None,
+            language=config_handler.config.language,
         ).export()
         db_handler.archive_and_reset(archive_file)
     except Exception:
@@ -462,7 +466,8 @@ def start_new_survey() -> str:
     logging.info(NEW_SURVEY_STARTED.format(archive_file, export_folder, removed))
     export_overview()
 
-    return f"Gesichert als {archive_file} (Übersicht: {export_folder}{os.sep})"
+    texts = OPERATOR_TEXTS[config_handler.config.language]
+    return texts.new_survey_saved.format(archive_file, f"{export_folder}{os.sep}")
 
 
 def remove_survey_jobs() -> int:

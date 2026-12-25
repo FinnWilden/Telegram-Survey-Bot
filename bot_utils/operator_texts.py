@@ -1,0 +1,307 @@
+"""
+Copyright: (c) 2020, Michael Barthelmäs, Marcel Killinger, Johannes Keller
+GNU General Public License v3.0 (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
+
+This file is part of Telegram Survey Bot.
+
+Telegram Survey Bot is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Telegram Survey Bot is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
+
+Texts of the operator console and of export/overview.txt, for the person running the bot.
+
+The setting 'language' chooses the language, like for the texts sent to participants. The keys
+are the same in every language. The CSV files and the log are always in English.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class OperatorTexts:
+    """
+    All texts in one language. A text that is missing in a language stops the bot at the import,
+    so the console is never half translated.
+    """
+    date_time: str        # strftime formats
+    short_date_time: str
+
+    # numbers of the study: dashboard and overview.txt
+    active: str
+    finished: str
+    unsubscribed: str
+    first_registration: str
+    last_registration: str
+    survey_links: str
+    start_links: str
+    daily_links: str
+    end_links: str
+    other_messages: str
+    digits: str
+    unknown: str
+
+    # dashboard
+    dashboard_title: str
+    participants_total: str
+    messages_total: str
+    numbers_assigned: str
+    number_length: str
+    loading_failed: str
+    retry_in: str
+
+    # participant view
+    participants_title: str
+    column_telegram_id: str
+    column_number: str
+    column_first_registration: str
+    column_last_registration: str
+    column_status: str
+    column_condition: str
+    column_wakeup_time: str
+    column_offset: str
+    column_messages: str
+    column_last_message: str
+    offset_hint: str
+    more_columns_hint: str
+    page: str
+
+    # delivery history
+    messages_title: str
+    column_sent_at: str
+    column_type: str
+    start_link: str
+    daily_link: str
+    end_link: str
+    reminder: str
+    bot_message: str
+
+    # key bar
+    key_participants: str
+    key_messages: str
+    key_pages: str
+    key_new_survey: str
+    key_stop: str
+    ctrl: str
+
+    # new survey (key u)
+    confirm_key: str
+    confirm_new_survey: str
+    any_other_key: str
+    cancel: str
+    new_survey_title: str
+    new_survey_intro: str
+    new_survey_database: str
+    new_survey_files: str
+    new_survey_empty: str
+    new_survey_active: str
+    new_survey_subscribe: str
+    new_survey_deletions: str
+    new_survey_sure: str
+    archive_date: str
+    new_survey_started: str
+    new_survey_saved: str
+    new_survey_cancelled: str
+    new_survey_failed: str
+
+    # overview.txt
+    overview_title: str
+    overview_updated: str
+    overview_participants: str
+    overview_messages: str
+    overview_numbers: str
+    overview_total: str
+    overview_assigned: str
+    overview_length: str
+    overview_notes: tuple[str, ...]
+
+
+OPERATOR_TEXTS: dict[str, OperatorTexts] = {
+    "en": OperatorTexts(
+        date_time="%Y-%m-%d %H:%M:%S",
+        short_date_time="%d %b %H:%M",
+        active="Active",
+        finished="Finished",
+        unsubscribed="Unsubscribed",
+        first_registration="First registration",
+        last_registration="Last registration",
+        survey_links="Survey links",
+        start_links="Start links",
+        daily_links="Daily links",
+        end_links="End links",
+        other_messages="Other messages",
+        digits="{} digits",
+        unknown="Unknown",
+        dashboard_title="Telegram Survey Bot · Live overview",
+        participants_total="Participants in total",
+        messages_total="Messages in total",
+        numbers_assigned="Numbers assigned",
+        number_length="Number length",
+        loading_failed="The data could not be loaded: {}",
+        retry_in="Trying again in {} seconds.",
+        participants_title="Participants and their answers",
+        column_telegram_id="Telegram ID",
+        column_number="No.",
+        column_first_registration="First reg.",
+        column_last_registration="Last reg.",
+        column_status="Status",
+        column_condition="Cond.",
+        column_wakeup_time="Wake-up",
+        column_offset="Offset",
+        column_messages="Msgs.",
+        column_last_message="Last message",
+        offset_hint="Offset = participant's time minus server time",
+        more_columns_hint="more columns in a wider window",
+        page="Page {}/{} · {} entries",
+        messages_title="Last 100 messages sent",
+        column_sent_at="Sent at",
+        column_type="Type",
+        start_link="Start link",
+        daily_link="Daily link",
+        end_link="End link",
+        reminder="Reminder",
+        bot_message="Bot message",
+        key_participants="Participants",
+        key_messages="Messages sent",
+        key_pages="Next/previous page",
+        key_new_survey="New survey",
+        key_stop="Stop the bot",
+        ctrl="Ctrl",
+        confirm_key="y",
+        confirm_new_survey="Yes, close the survey and start a new one",
+        any_other_key="any other key",
+        cancel="Cancel",
+        new_survey_title="Start a new survey?",
+        new_survey_intro="The running survey is closed, and a new one with the same config is started:",
+        new_survey_database="The database is saved as",
+        new_survey_files="the overview files in the folder",
+        new_survey_empty="After that, the database is empty: no participants, no planned survey dates.",
+        new_survey_active="{} active participant(s) will get no further links and no reminder.",
+        new_survey_subscribe="Everyone can subscribe again with /subscribe; participant numbers are assigned anew.",
+        new_survey_deletions="Links that are already planned for deletion are still deleted.",
+        new_survey_sure="Are you sure?",
+        archive_date="<date>_<time>",
+        new_survey_started="New survey started, the previous one is closed. {}",
+        new_survey_saved="Saved as {} (overview: {})",
+        new_survey_cancelled="Cancelled, the survey continues unchanged.",
+        new_survey_failed="The new survey could not be started, the current one continues unchanged: {}",
+        overview_title="Telegram Survey Bot - Overview",
+        overview_updated="As of {} (updated every minute while the bot is running)",
+        overview_participants="PARTICIPANTS",
+        overview_messages="MESSAGES",
+        overview_numbers="PARTICIPANT NUMBERS",
+        overview_total="Total",
+        overview_assigned="Assigned",
+        overview_length="Length",
+        overview_notes=(
+            "OTHER FILES IN THIS FOLDER (open them e.g. with Excel)",
+            "  participants.csv  all participants with their answers and their status",
+            "                      (active = survey dates are still to come, finished = all survey dates are over,",
+            "                       unsubscribed = left the study with /unsubscribe)",
+            "  deliveries.csv    every message sent, with time, type and survey",
+            "",
+            "Note: Excel shows participant numbers without leading zeros (04711 becomes 4711).",
+            "The file itself and the survey links contain the complete number.",
+            "",
+            "The bot overwrites these files. To edit them, please make a copy.",
+        ),
+    ),
+    "de": OperatorTexts(
+        date_time="%d.%m.%Y %H:%M:%S",
+        short_date_time="%d.%m. %H:%M",
+        active="Aktiv",
+        finished="Beendet",
+        unsubscribed="Abgemeldet",
+        first_registration="Erste Anmeldung",
+        last_registration="Letzte Anmeldung",
+        survey_links="Umfrage-Links",
+        start_links="Start-Links",
+        daily_links="Tages-Links",
+        end_links="End-Links",
+        other_messages="Andere Nachrichten",
+        digits="{} Stellen",
+        unknown="Unbekannt",
+        dashboard_title="Telegram Survey Bot · Live-Übersicht",
+        participants_total="Teilnehmende gesamt",
+        messages_total="Nachrichten gesamt",
+        numbers_assigned="Nummern vergeben",
+        number_length="Nummernlänge",
+        loading_failed="Daten konnten gerade nicht geladen werden: {}",
+        retry_in="Neuer Versuch in {} Sekunden.",
+        participants_title="Teilnehmende und ihre Angaben",
+        column_telegram_id="Telegram-ID",
+        column_number="Nr.",
+        column_first_registration="Erste Anm.",
+        column_last_registration="Letzte Anm.",
+        column_status="Status",
+        column_condition="Kond.",
+        column_wakeup_time="Weckzeit",
+        column_offset="Versatz",
+        column_messages="Nachr.",
+        column_last_message="Letzter Versand",
+        offset_hint="Versatz = Uhrzeit der Person minus Serverzeit",
+        more_columns_hint="weitere Spalten bei breiterem Fenster",
+        page="Seite {}/{} · {} Einträge",
+        messages_title="Letzte 100 versendete Nachrichten",
+        column_sent_at="Versandzeit",
+        column_type="Typ",
+        start_link="Start-Link",
+        daily_link="Tages-Link",
+        end_link="End-Link",
+        reminder="Erinnerung",
+        bot_message="Bot-Nachricht",
+        key_participants="Teilnehmende",
+        key_messages="Versandverlauf",
+        key_pages="Seite vor/zurück",
+        key_new_survey="Neue Umfrage",
+        key_stop="Bot beenden",
+        ctrl="Strg",
+        confirm_key="j",
+        confirm_new_survey="Ja, Umfrage abschließen und neu starten",
+        any_other_key="jede andere Taste",
+        cancel="Abbrechen",
+        new_survey_title="Neue Umfrage starten?",
+        new_survey_intro="Die laufende Umfrage wird abgeschlossen und eine neue mit derselben Config gestartet:",
+        new_survey_database="Die Datenbank wird gesichert als",
+        new_survey_files="die Übersichtsdateien im Ordner",
+        new_survey_empty="Danach ist die Datenbank leer: keine Teilnehmenden, keine geplanten Termine.",
+        new_survey_active="{} aktive Teilnehmende bekommen keine weiteren Links und keine Erinnerung.",
+        new_survey_subscribe="Alle können sich mit /subscribe neu anmelden; Teilnehmernummern werden neu vergeben.",
+        new_survey_deletions="Bereits geplante Link-Löschungen werden weiterhin ausgeführt.",
+        new_survey_sure="Bist du sicher?",
+        archive_date="<Datum>_<Uhrzeit>",
+        new_survey_started="Neue Umfrage gestartet, die bisherige ist abgeschlossen. {}",
+        new_survey_saved="Gesichert als {} (Übersicht: {})",
+        new_survey_cancelled="Abgebrochen, die Umfrage läuft unverändert weiter.",
+        new_survey_failed="Neue Umfrage konnte nicht gestartet werden, die bisherige läuft unverändert weiter: {}",
+        overview_title="Telegram Survey Bot - Übersicht",
+        overview_updated="Stand: {} (wird jede Minute aktualisiert, solange der Bot läuft)",
+        overview_participants="TEILNEHMENDE",
+        overview_messages="NACHRICHTEN",
+        overview_numbers="TEILNEHMERNUMMERN",
+        overview_total="Gesamt",
+        overview_assigned="Vergeben",
+        overview_length="Länge",
+        overview_notes=(
+            "WEITERE DATEIEN IN DIESEM ORDNER (öffnen z. B. mit Excel)",
+            "  participants.csv  alle Teilnehmenden mit ihren Angaben und ihrem Status",
+            "                      (active = Termine stehen aus, finished = alle Termine vorbei,",
+            "                       unsubscribed = abgemeldet)",
+            "  deliveries.csv    jede verschickte Nachricht mit Zeit, Typ und Umfrage",
+            "",
+            "Hinweis: Excel zeigt Teilnehmernummern ohne führende Nullen an (04711 wird zu 4711).",
+            "In der Datei selbst und in den Umfrage-Links steht die Nummer vollständig.",
+            "",
+            "Die Dateien werden vom Bot überschrieben. Zum Bearbeiten bitte eine Kopie anlegen.",
+        ),
+    ),
+}

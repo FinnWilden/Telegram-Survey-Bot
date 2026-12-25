@@ -2,13 +2,17 @@ import re
 import sqlite3
 from datetime import datetime
 from io import StringIO
+from unittest.mock import Mock
 
+import pytest
 from rich.console import Console
 
 import bot_utils.db_handler as db_module
 from bot_utils.console_dashboard import TABLE_VIEW_OVERHEAD, ConsoleDashboard
 from bot_utils.bot_enums import SurveyType
 from bot_utils.db_handler import DbHandler
+from bot_utils.default_texts import LANGUAGES
+from bot_utils.operator_texts import OPERATOR_TEXTS
 
 
 def test_dashboard_renders_persistent_counts_and_participant_details(tmp_path, monkeypatch):
@@ -21,7 +25,7 @@ def test_dashboard_renders_persistent_counts_and_participant_details(tmp_path, m
     db_handler.record_outbound_message(123, 11, "DAILY")
 
     console = Console(file=StringIO(), width=120, record=True)
-    dashboard = ConsoleDashboard(db_handler, console)
+    dashboard = ConsoleDashboard(db_handler, console, language="de")
 
     console.print(dashboard.render())
     summary_output = console.export_text()
@@ -47,13 +51,13 @@ def test_dashboard_renders_persistent_counts_and_participant_details(tmp_path, m
     assert "Tages-Link" in message_output
 
 
-def make_dashboard(tmp_path, monkeypatch, participants=0, width=120, height=30):
+def make_dashboard(tmp_path, monkeypatch, participants=0, width=120, height=30, language="de"):
     monkeypatch.setattr(db_module, "DB_FILE", tmp_path / "dashboard.db")
     db_handler = DbHandler()
     for index in range(participants):
         db_handler.register_participant(1000 + index, index % 2)
     console = Console(file=StringIO(), width=width, height=height, record=True)
-    return ConsoleDashboard(db_handler, console), console
+    return ConsoleDashboard(db_handler, console, language=language), console
 
 
 def test_commands_switch_views_and_pages(tmp_path, monkeypatch):
@@ -133,7 +137,7 @@ def test_dashboard_shows_active_finished_and_unsubscribed(tmp_path, monkeypatch)
     db_handler.remove_subscriber(3)
 
     console = Console(file=StringIO(), width=120, record=True)
-    dashboard = ConsoleDashboard(db_handler, console)
+    dashboard = ConsoleDashboard(db_handler, console, language="de")
     console.print(dashboard.render())
     summary = console.export_text()
     assert re.search(r"Aktiv\s+1", summary)
@@ -146,3 +150,78 @@ def test_dashboard_shows_active_finished_and_unsubscribed(tmp_path, monkeypatch)
     assert "Aktiv" in rows["1"]
     assert "Beendet" in rows["2"]
     assert "Abgemeldet" in rows["3"]
+
+
+# -----------------------------------------------------------------------------
+# Languages
+# -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def all_views(tmp_path, monkeypatch):
+    """
+    Everything the console can show, as one text.
+    """
+    def _render(language, width=140):
+        dashboard, console = make_dashboard(tmp_path, monkeypatch, participants=1, width=width, height=40,
+                                            language=language)
+        dashboard.new_survey = lambda: "saved"
+        dashboard.participant_number_digits = 5
+        for index, kind in enumerate(("START:start", "DAILY:morning", "END:final", "REMINDER:final", "MESSAGE")):
+            dashboard.db_handler.record_outbound_message(1000, index, kind)
+        for keys in ("d", "p", "v", "u", "x", "uj"):  # x cancels the question, j confirms it
+            for key in keys:
+                dashboard.handle_command(key)
+            console.print(dashboard.render())
+
+        monkeypatch.setattr(dashboard.db_handler, "get_dashboard_summary", Mock(side_effect=OSError("locked")))
+        console.print(dashboard._safe_render())
+        return console.export_text()
+
+    return _render
+
+
+def test_console_is_in_english_by_default(tmp_path, monkeypatch):
+    dashboard, _ = make_dashboard(tmp_path, monkeypatch)
+
+    assert ConsoleDashboard(dashboard.db_handler, dashboard.console).texts is OPERATOR_TEXTS["en"]
+
+
+def test_english_console(all_views):
+    output = all_views("en")
+
+    for text in ("Participants in total", "Active", "Finished", "Unsubscribed", "5 digits", "Wake-up", "Offset",
+                 "Page 1/1 · 1 entries", "Last 100 messages sent", "Start link (start)", "Daily link (morning)",
+                 "End link (final)", "Reminder (final)", "Bot message", "Ctrl+C Stop the bot", "u New survey",
+                 "Start a new survey?", "closed_<date>_<time>", "y Yes, close the survey and start a new one",
+                 "Cancelled", "New survey started", "The data could not be loaded: locked"):
+        assert text in output, text
+
+
+@pytest.mark.parametrize("language, other", [("en", "de"), ("de", "en")])
+def test_console_does_not_mix_languages(all_views, language, other):
+    output = all_views(language)
+
+    for name, text in vars(OPERATOR_TEXTS[other]).items():
+        if isinstance(text, str) and len(text) > 4 and "%" not in text and "{}" not in text:
+            if text not in getattr(OPERATOR_TEXTS[language], name):
+                assert text not in output, name
+
+
+def test_texts_have_the_same_placeholders_in_every_language():
+    assert set(OPERATOR_TEXTS) == set(LANGUAGES)
+    for name, text in vars(OPERATOR_TEXTS["en"]).items():
+        for texts in OPERATOR_TEXTS.values():
+            assert str(getattr(texts, name)).count("{}") == str(text).count("{}"), name
+
+
+def test_english_participant_view_fits_into_a_narrow_terminal(tmp_path, monkeypatch):
+    dashboard, console = make_dashboard(tmp_path, monkeypatch, participants=1, width=80, language="en")
+    dashboard.view = "participants"
+
+    console.print(dashboard.render())
+    output = console.export_text()
+    for header in ("Telegram ID", "Status", "Cond.", "Wake-up", "Offset"):
+        assert header in output
+    assert OPERATOR_TEXTS["en"].offset_hint in output
+    assert max(len(line) for line in output.splitlines()) <= 80

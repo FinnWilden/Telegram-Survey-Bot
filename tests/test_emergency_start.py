@@ -257,19 +257,19 @@ def test_invalid_answer_is_asked_again(db_handler, answers, schedule_util):
 
 
 @pytest.mark.asyncio
-async def test_bot_start_passes_the_broadcast_and_reminder_functions(monkeypatch):
+async def test_bot_start_passes_the_functions_and_the_language(monkeypatch):
     from types import SimpleNamespace
 
     import bot
-    from bot_utils.console_dashboard import ConsoleDashboard
 
-    config = SimpleNamespace(useParticipantNumbers=False)
+    config = SimpleNamespace(useParticipantNumbers=False, language="de")
     monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config), raising=False)
     monkeypatch.setattr(bot, "db_handler", Mock(), raising=False)
     monkeypatch.setattr(bot, "schedule_util", Mock(), raising=False)
     monkeypatch.setattr(bot, "scheduler", Mock(), raising=False)
     monkeypatch.setattr(bot, "schedule_notifications", Mock())
-    monkeypatch.setattr(ConsoleDashboard, "is_available", staticmethod(lambda console: False))
+    dashboard = Mock(return_value=Mock(is_available=Mock(return_value=False)))
+    monkeypatch.setattr(bot, "ConsoleDashboard", dashboard)
     emergency_start = Mock()
     monkeypatch.setattr(bot, "EmergencyStart", emergency_start)
 
@@ -278,6 +278,7 @@ async def test_bot_start_passes_the_broadcast_and_reminder_functions(monkeypatch
     args = emergency_start.call_args.args
     assert args[2] is bot.send_notification_broadcast
     assert args[3] is bot.send_survey_reminder
+    assert dashboard.call_args.kwargs["language"] == "de"
 
 
 def test_without_a_terminal_open_dates_are_rescheduled_instead_of_crashing(db_handler, monkeypatch, schedule_util):

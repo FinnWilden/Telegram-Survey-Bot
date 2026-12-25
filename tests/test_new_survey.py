@@ -49,13 +49,13 @@ def filled_db(tmp_path, monkeypatch):
 
 
 def test_archive_name_contains_the_label_next_to_the_database(filled_db, tmp_path):
-    assert filled_db.archive_file("abgeschlossen_2026-11-23_10-45") == (
-        tmp_path / "db" / "userIdDb_abgeschlossen_2026-11-23_10-45.db"
+    assert filled_db.archive_file("closed_2026-11-23_10-45") == (
+        tmp_path / "db" / "userIdDb_closed_2026-11-23_10-45.db"
     )
 
 
 def test_archive_keeps_everything_and_the_running_database_starts_empty(filled_db, tmp_path):
-    archive = filled_db.archive_file("abgeschlossen_test")
+    archive = filled_db.archive_file("closed_test")
 
     filled_db.archive_and_reset(archive)
 
@@ -73,7 +73,7 @@ def test_archive_keeps_everything_and_the_running_database_starts_empty(filled_d
 
 
 def test_new_survey_database_works_like_a_new_one(filled_db):
-    filled_db.archive_and_reset(filled_db.archive_file("abgeschlossen_test"))
+    filled_db.archive_and_reset(filled_db.archive_file("closed_test"))
 
     filled_db.register_participant(202, 0)
     filled_db.record_outbound_message(202, 1, "SUBSCRIBE")
@@ -85,7 +85,7 @@ def test_new_survey_database_works_like_a_new_one(filled_db):
 
 
 def test_existing_archive_is_never_overwritten(filled_db):
-    archive = filled_db.archive_file("abgeschlossen_test")
+    archive = filled_db.archive_file("closed_test")
     archive.write_bytes(b"older survey")
 
     with pytest.raises(FileExistsError):
@@ -96,7 +96,7 @@ def test_existing_archive_is_never_overwritten(filled_db):
 
 
 def test_failed_copy_leaves_the_running_survey_unchanged(filled_db, monkeypatch):
-    archive = filled_db.archive_file("abgeschlossen_test")
+    archive = filled_db.archive_file("closed_test")
     real_connect = sqlite3.connect
 
     class BrokenBackup:
@@ -165,11 +165,11 @@ async def test_new_survey_saves_the_old_one_and_lets_everyone_subscribe_again(ru
 
     note = bot.start_new_survey()
 
-    archives = list((tmp_path).glob("study_abgeschlossen_*.db"))
+    archives = list((tmp_path).glob("study_closed_*.db"))
     assert len(archives) == 1
     assert archives[0].name in note
     assert row_count(archives[0], "participants") == 1
-    archived_export = list((tmp_path / "export").glob("abgeschlossen_*"))
+    archived_export = list((tmp_path / "export").glob("closed_*"))
     assert len(archived_export) == 1
     assert "101" in (archived_export[0] / "participants.csv").read_text(encoding="utf-8-sig")
     assert "101" not in (tmp_path / "export" / "participants.csv").read_text(encoding="utf-8-sig")
@@ -196,7 +196,7 @@ async def test_two_new_surveys_in_the_same_minute_get_separate_archives(running_
     await running_study.subscribe(202)
     bot.start_new_survey()
 
-    archives = sorted(tmp_path.glob("study_abgeschlossen_*.db"))
+    archives = sorted(tmp_path.glob("study_closed_*.db"))
     assert len(archives) == 2
     participants = {row_count(archive, "participants") for archive in archives}
     assert participants == {1}
@@ -215,7 +215,7 @@ async def test_failed_save_keeps_the_survey_running_and_leaves_no_copy(running_s
     with pytest.raises(OSError):
         bot.start_new_survey()
 
-    assert list((tmp_path / "export").glob("abgeschlossen_*")) == []
+    assert list((tmp_path / "export").glob("closed_*")) == []
     assert {job.id for job in study.scheduler.get_jobs()} == jobs_before
     assert study.db_handler.is_already_subscribed(101)
 
@@ -246,7 +246,7 @@ def make_dashboard(tmp_path, monkeypatch, new_survey=None, width=140, height=40)
     db_handler.insert_survey_dates(101, bot.SurveyType.DAILY, "daily", [datetime(2099, 1, 1, 9, 0)], 0)
     db_handler.register_participant(101, 0)
     console = Console(file=StringIO(), width=width, height=height, record=True)
-    return ConsoleDashboard(db_handler, console, new_survey=new_survey), console
+    return ConsoleDashboard(db_handler, console, new_survey=new_survey, language="de"), console
 
 
 def shown(dashboard, console):
@@ -269,7 +269,7 @@ def test_new_survey_needs_a_confirmation(tmp_path, monkeypatch):
     dashboard.handle_command("u")
     question = shown(dashboard, console)
     assert "Neue Umfrage starten?" in question
-    assert "abgeschlossen_<Datum>_<Uhrzeit>" in question
+    assert "closed_<Datum>_<Uhrzeit>" in question
     assert "1 aktive Teilnehmende bekommen keine weiteren Links" in question
     assert "j Ja, Umfrage abschließen und neu starten" in question
     new_survey.assert_not_called()
@@ -282,6 +282,19 @@ def test_new_survey_needs_a_confirmation(tmp_path, monkeypatch):
 
     dashboard.handle_command("d")  # the note disappears with the next key
     assert "Neue Umfrage gestartet" not in shown(dashboard, console)
+
+
+@pytest.mark.parametrize("key", ["j", "y", "Y"])
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_both_confirmation_keys_work_in_every_language(tmp_path, monkeypatch, language, key):
+    new_survey = Mock(return_value="")
+    dashboard, console = make_dashboard(tmp_path, monkeypatch)
+    dashboard = ConsoleDashboard(dashboard.db_handler, console, new_survey=new_survey, language=language)
+
+    dashboard.handle_command("u")
+    dashboard.handle_command(key)
+
+    new_survey.assert_called_once()
 
 
 @pytest.mark.parametrize("key", ["n", "u", "\r", " ", "x"])

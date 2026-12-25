@@ -41,9 +41,9 @@ Start with field test 1. The others can be run in any order.
    Each file says what to fill in under "STEP 1".
 
 3. **Start the bot with the copy**, e.g. `python bot.py config\local-1-first-steps.yml`. Without the file name, the bot uses `config/config.yml`.
-4. **Empty the database:** press `u` in the running bot and confirm with `j`. Each field test then starts without the participants of an earlier test. Do this only before a test, not when you restart the bot during one.
+4. **Empty the database:** press `u` in the running bot and confirm with `y`. Each field test then starts without the participants of an earlier test. Do this only before a test, not when you restart the bot during one.
 5. **Follow the checklist** in the file ("STEP 3"). Tick off what worked and note what did not.
-6. **After the test**, press `u` and `j` again. The test data are saved under `db/` and `export/` with the label `abgeschlossen_<date>_<time>`, and the database is empty for the next test.
+6. **After the test**, press `u` and `y` again. The test data are saved under `db/` and `export/` with the label `closed_<date>_<time>`, and the database is empty for the next test.
 
 Only one bot can run with the same token at a time. Run the field tests one after another, or create a test bot for each.
 

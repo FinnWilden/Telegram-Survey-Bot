@@ -98,10 +98,13 @@ single key presses (no Enter needed):
 |-----|------|
 | `d` | **Dashboard**: participant totals split into active, finished and unsubscribed, first and latest registration, and counts of sent messages (start, daily and end links, also per survey, and other messages); with participant numbers also how many numbers are assigned |
 | `p` | **Participants**: one row per participant with Telegram chat ID, participant number (when enabled), first and latest registration, status (active, finished = registered but all survey dates are over, or unsubscribed), the answers given during subscription (condition, wake-up time, time offset to the server), number of messages received and the latest delivery |
-| `v` | **Delivery history**: the 100 most recent messages sent by the bot with time, chat ID and message type, e.g. "Tages-Link (morning)" |
+| `v` | **Delivery history**: the 100 most recent messages sent by the bot with time, chat ID and message type, e.g. "Daily link (morning)" |
 | `n` / `b` | Next / previous page in the participant and delivery views |
-| `u` | **New survey**: after a confirmation with `j`, closes the running survey and starts a new one with the same config (see below) |
+| `u` | **New survey**: after a confirmation with `y`, closes the running survey and starts a new one with the same config (see below) |
 | `Ctrl+C` | Stop the bot |
+
+The labels are in the language of the setting `language`: English by default, German with
+`language: "de"`. The keys are the same in both languages; `j` (German *ja*) also confirms.
 
 Long tables are split into pages that fit the terminal height. On narrow
 terminals, less important participant columns are hidden; the participant's
@@ -119,8 +122,8 @@ start and stop), so it can be read without the terminal or the database:
 `deliveries.csv` (every sent message with its type and survey). The CSV files use `;` and open directly in Excel.
 
 **Starting a new survey** (`u`, e.g. after a test run): the database is saved as
-`db/userIdDb_abgeschlossen_<date>_<time>.db` and the overview files as
-`export/abgeschlossen_<date>_<time>/`. The bot then continues with an empty
+`db/userIdDb_closed_<date>_<time>.db` and the overview files as
+`export/closed_<date>_<time>/`. The bot then continues with an empty
 database: planned survey dates and reminders of the old survey are removed,
 everyone can subscribe again and participant numbers are assigned anew. Links of
 the old survey that are planned for deletion are still deleted on time. Without
