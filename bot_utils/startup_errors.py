@@ -28,6 +28,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -148,8 +150,41 @@ def network_error(error: NetworkError) -> StartupError:
             "Telegram is temporarily unavailable.",
             f"Technical detail: {error.message}",
         ],
-        fix="Check the internet connection and start the bot again. If the problem stays, try another network.",
+        fix="The bot keeps trying and starts as soon as the connection works. If this takes long, check the "
+            "internet connection or try another network.",
     )
+
+
+class ConnectionReporter:
+    """
+    Tells the person running the bot that it cannot reach Telegram yet and keeps trying.
+
+    The first failed attempt is explained in detail. After that, one line per
+    REPEAT_SECONDS is enough to show that the bot is still waiting.
+    """
+    REPEAT_SECONDS = 60
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._waiting = False
+        self._last_message = 0.0
+
+    def failed(self, error: NetworkError) -> None:
+        now = self._clock()
+        logger = logging.getLogger("bot")
+        if not self._waiting:
+            logger.warning("The bot is waiting for the connection.\n\n%s\n", network_error(error).describe())
+        elif now - self._last_message >= self.REPEAT_SECONDS:
+            logger.warning("Still no connection to Telegram. The bot keeps trying. (%s)", error.message)
+        else:
+            return
+        self._waiting = True
+        self._last_message = now
+
+    def connected(self) -> None:
+        if self._waiting:
+            logging.getLogger("bot").info("Connected to Telegram.")
+        self._waiting = False
 
 
 # -----------------------------------------------------------------------------
