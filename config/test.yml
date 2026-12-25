@@ -51,8 +51,8 @@
 #  2. BOT STARTEN
 # -----------------------------------------------------------------------------
 #
-#  Diese Datei braucht die Quellcode-Version vom main-Branch (oder ein Release
-#  nach v2.0.0). Ältere Versionen kennen den Abschnitt surveys noch nicht und
+#  Diese Datei braucht das Release v3.0.0 oder neuer (oder die Quellcode-Version
+#  vom main-Branch). Ältere Versionen kennen den Abschnitt surveys noch nicht und
 #  starten mit dieser Datei nicht.
 #
 #  Öffne eine Kommandozeile im Projektordner (dem Ordner mit bot.py) und

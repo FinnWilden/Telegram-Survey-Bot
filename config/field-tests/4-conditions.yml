@@ -61,7 +61,7 @@
 # -----------------------------------------------------------------------------
 #
 #  These files need a version of the bot that knows the "surveys" section:
-#  the source code from the main branch, or a release newer than v2.0.0.
+#  release v3.0.0 or newer, or the source code from the main branch.
 #  Older versions do not start with them.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:

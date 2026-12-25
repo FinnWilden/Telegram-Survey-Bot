@@ -59,7 +59,8 @@ Inspect the archive contents and test each package before publishing.
 1. Open the repository's **Releases** page and choose **Draft a new release**.
 2. Select the tag that triggered the successful build (for example, `v1.0.0`).
 3. Add release notes describing important changes, limitations, and upgrade
-   considerations. Do not include participant data or secrets.
+   considerations. Do not include participant data or secrets. The notes are
+   prepared in `docs/release-notes/<tag>.md`.
 4. Upload the three tested ZIP artifacts: Windows, Linux, and macOS.
 5. Confirm the correct files and tag, then publish the release.
 6. Update the wiki's precompiled-download page to link directly to the new

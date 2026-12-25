@@ -19,7 +19,7 @@ along with Telegram Survey Bot. If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
-import asyncio, json, logging, os, shutil, sqlite3, sys
+import asyncio, json, logging, os, shutil, sqlite3, sys, warnings
 from asyncio import AbstractEventLoop
 from datetime import datetime, time, timedelta
 from pathlib import Path
@@ -70,6 +70,7 @@ from bot_utils.startup_errors import (
     config_syntax_error,
     invalid_token_error,
     report,
+    wait_before_window_closes,
 )
 from bot_utils.time_util import TimeUtil
 from bot_utils.logging_strings import *
@@ -181,7 +182,11 @@ class SurveyApplication(Application):
     """
 
     def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+        with warnings.catch_warnings():
+            # PTB recognizes its ApplicationBuilder by the path of the source file, which does not
+            # exist in the precompiled version. The warning would look like a problem there.
+            warnings.filterwarnings("ignore", message="`Application` instances should be built")
+            super().__init__(**kwargs)
         self._connection_reporter = ConnectionReporter()
 
     async def initialize(self) -> None:
@@ -1433,5 +1438,18 @@ def main() -> None:
         report(invalid_token_error(config_path))
         raise SystemExit(1)
 
+
+def run() -> None:
+    """
+    Starts the bot. If it stops because of a problem, the message stays readable.
+    """
+    try:
+        main()
+    except SystemExit as err:
+        if err.code:
+            wait_before_window_closes()
+        raise
+
+
 if __name__ == "__main__":
-    main()
+    run()

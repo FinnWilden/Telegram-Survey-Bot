@@ -16,9 +16,9 @@ First-time setup
    token, example URLs and the settings every study needs. All other settings
    are optional; the project wiki explains them and their default values:
    https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure
-4. Keep the db and log folders. The bot stores its database and logs there.
+3. Keep the db and log folders. The bot stores its database and logs there.
    Back up the db folder regularly; it contains participant state.
-5. Start the executable from the extracted Telegram-Survey-Bot folder.
+4. Start the executable from the extracted Telegram-Survey-Bot folder.
 
 Starting the bot
 ----------------
@@ -59,6 +59,12 @@ wiki. The database is converted automatically, but survey dates and reminders
 planned by an older version belong to no survey of the new config and are not
 sent any more (the bot names them at startup). Update between studies, not
 while participants are still receiving surveys.
+
+The easiest way is to extract the new version into a new folder and to keep the
+old folder as a backup. If you continue with an old db folder instead, press u
+and then y once after the first start. This saves the old study and empties the
+database. Otherwise, participants of the old study still count as subscribed and
+cannot subscribe again.
 
 The macOS build is not code-signed or notarized. macOS may warn or block it.
 Do not bypass security warnings unless you trust the source of the download.
