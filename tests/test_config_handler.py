@@ -284,6 +284,7 @@ CONFIG_FOLDER = Path(__file__).parent.parent / "config"
     ("field-tests/4-conditions.yml", True),
     ("field-tests/5-time-zones-and-fixed-dates.yml", False),
     ("field-tests/6-connection-problems.yml", True),
+    ("field-tests/7-data-export.yml", True),
 ])
 def test_shipped_config_templates_are_valid(config_name, uses_participant_numbers):
     # config.yml is packaged with every precompiled release

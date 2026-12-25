@@ -4,7 +4,7 @@ Files for the data analysis: participants.csv, prompts.csv and codebook.csv, wit
 import csv
 import io
 import re
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 

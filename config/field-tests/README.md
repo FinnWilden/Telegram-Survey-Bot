@@ -1,6 +1,6 @@
 # Field Tests
 
-Six example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
+Seven example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
 
 - runs a short study of 15 to 30 minutes, with all surveys on the day of subscription;
 - explains its settings in comments, so you see how to use them in your own study (settings that are not in the file have their default value);
@@ -15,12 +15,13 @@ Six example configurations for trying out the bot with real people before a stud
 | [4-conditions.yml](4-conditions.yml) | One link per condition, participants entering their condition, conditions given out once each (limited places) | 2 × 15 min | 2–3 |
 | [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
 | [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1–5 |
+| [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 20 min + 1 h | 2 or more |
 
 Start with field test 1. The others can be run in any order.
 
 ## What You Need
 
-- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files.
+- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files. Field test 7 needs a version newer than v3.0.0.
 - **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
 - **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test. In field test 6, you switch its internet connection off for a few minutes.
 - **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.

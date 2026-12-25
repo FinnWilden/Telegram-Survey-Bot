@@ -12,6 +12,7 @@ subscription_deadline: "2027-03-14 20:00"
 # Each of the three groups can have any number of surveys. Every survey needs its own name.
 # {participant} in a link is replaced by a random number, e.g. 04711, which every participant
 # gets once. To send all links exactly as written, remove it from all of them.
+# {prompt} (optional) is replaced by a number that is different in every single link.
 surveys:
 
   start:                                     # sent right after the subscription
