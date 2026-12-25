@@ -388,14 +388,14 @@ async def test_reminder_question_names_the_survey_in_its_buttons(mock_config_han
     telegram = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=5)))
     monkeypatch.setattr(bot, "application", SimpleNamespace(bot=telegram), raising=False)
 
-    await bot.send_survey_reminder_async([123], "2026-05-15-11:00", "daily")
+    await bot.send_survey_reminder_async([123], "2099-05-15-11:00", "daily")
 
     call = telegram.send_message.call_args
     assert call.kwargs["text"] == "Did you do it?"
     buttons = [row[0] for row in call.kwargs["reply_markup"].inline_keyboard]
     assert [(b.text, b.callback_data) for b in buttons] == [
-        ("Yes", "ER_YES+2026-05-15-11:00+daily"),
-        ("No", "ER_NO+2026-05-15-11:00+daily"),
+        ("Yes", "ER_YES+2099-05-15-11:00+daily"),
+        ("No", "ER_NO+2099-05-15-11:00+daily"),
     ]
     bot.db_handler.record_outbound_message.assert_called_once_with(123, 5, "REMINDER:daily")
 

@@ -32,6 +32,9 @@ PARTICIPANT_PLACEHOLDER = "{participant}"
 
 DEFAULT_PARTICIPANT_NUMBER_DIGITS = 5
 
+# How late a survey link or reminder may still be sent, e.g. after an internet outage
+DEFAULT_MAX_SEND_DELAY_MINUTES = 15
+
 # SQLite integers hold at most 19 digits; 18 keeps every number of that length storable.
 MAX_PARTICIPANT_NUMBER_DIGITS = 18
 
@@ -649,6 +652,7 @@ class Config:
     linkDeletionSettings: LinkDeletionSettings | dict = field(default_factory=LinkDeletionSettings)
     useParticipantNumbers: bool = False
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
+    maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
 
     def __post_init__(self) -> None:
         if isinstance(self.subscription_start_date, str):

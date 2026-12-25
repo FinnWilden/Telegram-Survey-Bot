@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
 
-from bot_utils.bot_enums import SurveyType
+from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.sql_statements import *
 
@@ -115,6 +115,7 @@ class DbHandler:
             self.create_table(connection, CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID)
             self._migrate_participants_table(connection)
             self._migrate_subscribers_table(connection)
+            self._add_delivery_state(connection)
             self._add_missing_columns(connection, "messages", MESSAGE_MIGRATION_COLUMNS)
             connection.execute(BACKFILL_PARTICIPANTS)
             connection.execute(BACKFILL_PARTICIPANT_CONDITIONS)
@@ -141,6 +142,17 @@ class DbHandler:
             return
         for statement in MIGRATE_SUBSCRIBERS_TO_SURVEYS:
             connection.execute(statement)
+
+    @staticmethod
+    def _add_delivery_state(connection: sqlite3.Connection) -> None:
+        """
+        Add the 'state' column to the subscribers table of a database from before it existed.
+        """
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(subscribers)")}
+        if "state" in columns:
+            return
+        DbHandler._add_missing_columns(connection, "subscribers", SUBSCRIBERS_MIGRATION_COLUMNS)
+        connection.execute(SET_PAST_DATES_UNKNOWN, (DbHandler._survey_date_now(),))
 
     @staticmethod
     def _migrate_participants_table(connection: sqlite3.Connection) -> None:
@@ -199,7 +211,10 @@ class DbHandler:
         with self.create_connection() as connection:
             connection.executemany(
                 INSERT_SUBSCRIBER,
-                [(chat_id, date_str, REMINDER_TYPE, survey_name, condition) for chat_id, condition in recipients],
+                [
+                    (chat_id, date_str, REMINDER_TYPE, survey_name, condition, DeliveryState.OPEN.value)
+                    for chat_id, condition in recipients
+                ],
             )
             connection.commit()
 
@@ -210,6 +225,7 @@ class DbHandler:
         survey_name: str,
         date_list: list[datetime],
         condition: int,
+        skip_until: datetime | None = None,
     ) -> None:
         """
         Inserts the planned dates of a daily or end survey for a participant.
@@ -219,6 +235,8 @@ class DbHandler:
         :param survey_name: The name of the survey in the config
         :param date_list: The dates and times of the survey
         :param condition: The condition number
+        :param skip_until: Dates up to this time are stored as skipped and never sent; used for
+            dates that are already over when the participant subscribes
         :return: None
         """
         self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY)
@@ -227,7 +245,9 @@ class DbHandler:
         for date in date_list:
             date_str = date.strftime(SURVEY_DATE_FORMAT)
             self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY_DATA.format(chat_id, date_str, survey_name, condition))
-            rows.append((chat_id, date_str, survey_type.name, survey_name, condition))
+            skipped = skip_until is not None and date <= skip_until
+            state = DeliveryState.SKIPPED if skipped else DeliveryState.OPEN
+            rows.append((chat_id, date_str, survey_type.name, survey_name, condition, state.value))
 
         with self.create_connection() as connection:
             connection.executemany(INSERT_SUBSCRIBER, rows)
@@ -267,7 +287,7 @@ class DbHandler:
         survey_name: str,
     ) -> list[tuple[int, int]]:
         """
-        Query all participants who get a survey at a specific date.
+        Query all participants who still have to get a survey planned for a specific date.
 
         :param date_str: The date string ("%Y-%m-%d-%H:%M")
         :param survey_type: DAILY or END
@@ -276,13 +296,13 @@ class DbHandler:
         """
         with self.create_connection() as connection:
             rows = connection.execute(
-                SELECT_SUBSCRIBER_DATE_SURVEY, (date_str, survey_type.name, survey_name)
+                SELECT_OPEN_SUBSCRIBERS_AT, (date_str, survey_type.name, survey_name)
             ).fetchall()
         return [(row["chat_id"], row["condition"]) for row in rows]
 
     def query_survey_dates(self) -> list[tuple[datetime, str]]:
         """
-        Query all planned survey dates to reschedule them after a restart.
+        Query all survey dates that are still to be sent, to reschedule them after a restart.
         Reminders are not included; see query_reminders().
 
         :return: list of (date, survey name), each pair once
@@ -298,18 +318,42 @@ class DbHandler:
 
     def query_reminders(self) -> dict[tuple[datetime, str], list[int]]:
         """
-        Query all planned reminders to reschedule them after a restart.
+        Query all reminders that are still to be sent, to reschedule them after a restart.
 
         :return: (reminder date, survey name) -> chat ids of the participants to remind
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_SUBSCRIBERS_BY_TYPE, (REMINDER_TYPE,)).fetchall()
+            rows = connection.execute(SELECT_OPEN_SUBSCRIBERS_BY_TYPE, (REMINDER_TYPE,)).fetchall()
 
         reminders: dict[tuple[datetime, str], list[int]] = {}
         for row in rows:
             key = (datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"])
             reminders.setdefault(key, []).append(row["chat_id"])
         return reminders
+
+    def set_delivery_state(
+        self,
+        chat_ids: list[int],
+        date_str: str,
+        entry_type: str,
+        survey_name: str,
+        state: DeliveryState,
+    ) -> None:
+        """
+        Store what happened to a planned survey date or reminder of some participants.
+
+        :param chat_ids: The participants
+        :param date_str: The planned date ("%Y-%m-%d-%H:%M")
+        :param entry_type: "DAILY", "END" or REMINDER_TYPE
+        :param survey_name: The name of the survey
+        :param state: The new state
+        """
+        with self.create_connection() as connection:
+            connection.executemany(
+                SET_DELIVERY_STATE,
+                [(state.value, chat_id, date_str, entry_type, survey_name) for chat_id in chat_ids],
+            )
+            connection.commit()
 
     def delete_all_subscribers(self) -> None:
         """

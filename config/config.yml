@@ -16,6 +16,10 @@ useTimeZoneCalculation: false
 useParticipantNumbers: true
 participantNumberDigits: 5      # length of the number incl. leading zeros: 5 -> 04711
 
+# Optional: how many minutes late a survey link or reminder may still be sent, e.g. after
+# an internet outage or a restart. Without this line: 15.
+# maxSendDelayMinutes: 15
+
 # Planned deletions are stored and also happen after a restart. Telegram only lets bots
 # delete messages within 48 hours, so delays of 2880 minutes or more have no effect.
 # When a link is deleted is set for each survey in its 'linkDeletion' below.

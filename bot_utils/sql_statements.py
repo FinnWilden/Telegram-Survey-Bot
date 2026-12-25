@@ -22,7 +22,8 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 # ============================================================
 
 # One row per planned survey date (type DAILY or END) and per planned reminder (type REMINDER)
-# of a participant; 'survey' is the name of the survey in the config.
+# of a participant; 'survey' is the name of the survey in the config, 'state' says whether it is
+# still to be sent (see DeliveryState).
 CREATE_TABLE_SUBSCRIBER = """
 CREATE TABLE IF NOT EXISTS subscribers (
     chat_id INTEGER NOT NULL,
@@ -30,6 +31,7 @@ CREATE TABLE IF NOT EXISTS subscribers (
     type TEXT NOT NULL,
     survey TEXT NOT NULL,
     condition INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open',
     PRIMARY KEY (chat_id, date, type, survey)
 );
 """
@@ -48,6 +50,17 @@ MIGRATE_SUBSCRIBERS_TO_SURVEYS = [
     """,
     f"DROP TABLE {SUBSCRIBERS_BEFORE_SURVEYS}",
 ]
+
+# Added after named surveys. What happened to dates that were already over is not known, so they
+# are not reported as missed or sent again.
+SUBSCRIBERS_MIGRATION_COLUMNS = {
+    "state": "ALTER TABLE subscribers ADD COLUMN state TEXT NOT NULL DEFAULT 'open'",
+}
+SET_PAST_DATES_UNKNOWN = """
+UPDATE subscribers
+SET state='unknown'
+WHERE date<=?
+"""
 
 CREATE_TABLE_MESSAGES = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -136,16 +149,17 @@ WHERE condition IS NULL;
 # ============================================================
 
 INSERT_SUBSCRIBER = """
-INSERT OR IGNORE INTO subscribers (chat_id, date, type, survey, condition)
-VALUES (?, ?, ?, ?, ?)
+INSERT OR IGNORE INTO subscribers (chat_id, date, type, survey, condition, state)
+VALUES (?, ?, ?, ?, ?, ?)
 """
 
-SELECT_SUBSCRIBER_DATE_SURVEY = """
+SELECT_OPEN_SUBSCRIBERS_AT = """
 SELECT chat_id, condition
 FROM subscribers
 WHERE date=?
 AND type=?
 AND survey=?
+AND state='open'
 ORDER BY chat_id
 """
 
@@ -161,12 +175,14 @@ AND survey=?
 SELECT_SUBSCRIBER_EMERGENCY = """
 SELECT DISTINCT date, type, survey
 FROM subscribers
+WHERE state='open'
 """
 
-SELECT_SUBSCRIBERS_BY_TYPE = """
+SELECT_OPEN_SUBSCRIBERS_BY_TYPE = """
 SELECT chat_id, date, survey
 FROM subscribers
 WHERE type=?
+AND state='open'
 ORDER BY date, chat_id
 """
 
@@ -180,6 +196,15 @@ UPDATE_SUBSCRIBER = """
 UPDATE subscribers
 SET condition=?
 WHERE chat_id=?
+"""
+
+SET_DELIVERY_STATE = """
+UPDATE subscribers
+SET state=?
+WHERE chat_id=?
+AND date=?
+AND type=?
+AND survey=?
 """
 
 DELETE_SUBSCRIBER_CHAT_ID = """

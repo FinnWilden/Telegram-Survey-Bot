@@ -63,6 +63,21 @@ def test_unique_conditions_and_participants_enter_condition_is_invalid(config_di
     assert "You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time." in errors
 
 
+def test_maximum_send_delay_is_optional(config_dict):
+    assert Config(**config_dict()).maxSendDelayMinutes == 15
+
+    config = Config(**config_dict(maxSendDelayMinutes=60))
+    ConfigValidator.validate_config(config)
+    assert config.maxSendDelayMinutes == 60
+
+
+@pytest.mark.parametrize("value", [0, -5, 1.5, "15", True, None])
+def test_invalid_maximum_send_delay_is_rejected(config_dict, value):
+    [error] = validation_errors(Config(**config_dict(maxSendDelayMinutes=value)))
+
+    assert "'maxSendDelayMinutes' must be a whole number of at least 1" in error
+
+
 def test_link_deletion_settings_are_optional(config_dict):
     data = config_dict()
     del data["linkDeletionSettings"]

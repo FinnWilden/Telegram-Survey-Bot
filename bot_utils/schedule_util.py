@@ -22,11 +22,10 @@ from __future__ import annotations
 import logging
 
 from datetime import datetime, time, timedelta
-from random import choice
+from random import choice, uniform
 from collections.abc import Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 
 from bot_utils.config import Config, Survey
@@ -49,6 +48,23 @@ def survey_job_id(date: datetime, survey: Survey) -> str:
     Id of the scheduler job that sends a survey at a date, e.g. "2027-03-02-08:30 morning".
     """
     return f"{date.strftime(SURVEY_DATE_FORMAT)} {survey.name}"
+
+
+def survey_deadline(date: datetime, survey: Survey, config: Config) -> datetime:
+    """
+    Until when the link of a survey date may be sent: 'maxSendDelayMinutes' after the latest
+    regular send time, which includes the survey's random time shift.
+    """
+    shift = survey.schedule.randomTimeShiftMinutes if survey.schedule else 0
+    return date + timedelta(minutes=shift + config.maxSendDelayMinutes)
+
+
+def reminder_deadline(date: datetime, config: Config) -> datetime:
+    """
+    Until when a reminder may be sent. The stored reminder date has no seconds, so the reminder
+    is regularly sent up to one minute after it.
+    """
+    return date + timedelta(minutes=1 + config.maxSendDelayMinutes)
 
 
 class ScheduleUtil:
@@ -117,6 +133,22 @@ class ScheduleUtil:
                                args=[chat_ids, date_str, survey.name])
         return date_str
 
+    def schedule_retry(self, exec_function: Callable, delay_seconds: float, args: list, job_id: str) -> None:
+        """
+        Schedules another attempt to send a survey or reminder that did not reach everyone.
+
+        :param exec_function: The execution function to send it
+        :param delay_seconds: When to try again
+        :param args: The arguments of the execution function
+        :param job_id: The id of the job; a planned attempt with the same id is replaced
+        :return: None
+        """
+        self.scheduler.add_job(exec_function,
+                               trigger=DateTrigger(run_date=datetime.now() + timedelta(seconds=delay_seconds)),
+                               args=args,
+                               id=job_id,
+                               replace_existing=True)
+
     def add_jobs_from_list(self, datetime_list: list[datetime], exec_function: Callable, survey: Survey) -> None:
         """
         Add multiple jobs (one for every datetime in datetime_list) to the scheduler instance.
@@ -135,7 +167,7 @@ class ScheduleUtil:
         """
         Adds a single job with an execution function. Job will be executed at the date,
         shifted randomly by up to the survey's 'randomTimeShiftMinutes' earlier or later
-        (see send_window).
+        (see send_window). A date that is already over (after a restart) is executed right away.
 
         :param date: The execution date of the job
         :param exec_function: The function to run at job execution
@@ -145,16 +177,8 @@ class ScheduleUtil:
         earliest, jitter = self.send_window(date, survey)
         job_id = survey_job_id(date, survey)
         self.logger.debug(SU_ADD_JOB.format(job_id))
-        # APScheduler's jitter only adds time, so the job starts at the earliest time
-        trigger = CronTrigger(year=earliest.year,
-                              month=earliest.month,
-                              day=earliest.day,
-                              hour=earliest.hour,
-                              minute=earliest.minute,
-                              second=earliest.second,
-                              jitter=jitter)
         self.scheduler.add_job(exec_function,
-                               trigger=trigger,
+                               trigger=DateTrigger(run_date=earliest + timedelta(seconds=uniform(0, jitter))),
                                args=[survey.name, job_id, date.strftime(SURVEY_DATE_FORMAT)],
                                id=job_id)
 
@@ -186,7 +210,8 @@ class ScheduleUtil:
                            exec_function: Callable,
                            wakeup_time: time | None = None) -> None:
         """
-        Plans all daily and end surveys of a new subscriber.
+        Plans all daily and end surveys of a new subscriber. Dates that are already over are
+        stored, but never sent.
 
         :param chat_id: The chat id of the new subscriber
         :param condition: The condition of the new subscriber
@@ -199,10 +224,13 @@ class ScheduleUtil:
         if self.config.uniqueConditions:
             condition = self.db_handler.get_used_condition(chat_id)
 
+        now = datetime.now()
         for survey in self.config.surveys.scheduled():
             date_times = self.survey_date_times(survey, wakeup_time, time_offset)
-            self.db_handler.insert_survey_dates(chat_id, survey.survey_type, survey.name, date_times, condition)
-            self.add_jobs_from_list(date_times, exec_function, survey)
+            self.db_handler.insert_survey_dates(
+                chat_id, survey.survey_type, survey.name, date_times, condition, skip_until=now
+            )
+            self.add_jobs_from_list([date for date in date_times if date > now], exec_function, survey)
 
     @staticmethod
     def survey_date_times(survey: Survey, wakeup_time: time | None, offset: int = 0) -> list[datetime]:
