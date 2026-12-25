@@ -60,9 +60,9 @@ def pairs(config):
 def test_test_run_settings_report_the_start_and_last_daily_link(config_dict):
     config = make_config(
         config_dict,
-        start={"deleteTimer": True, "deleteDelayMinutes": 20},
-        daily={"deleteAtNewLink": True, "deleteTimer": True, "deleteDelayMinutes": 10},
-        end={"deleteTimer": True, "deleteDelayMinutes": 15},
+        start={"deleteDelayMinutes": 20},
+        daily={"deleteAtNewLink": True, "deleteDelayMinutes": 10},
+        end={"deleteDelayMinutes": 15},
     )
 
     overlaps = find_link_overlaps(config, TODAY)
@@ -76,7 +76,7 @@ def test_test_run_settings_report_the_start_and_last_daily_link(config_dict):
 
 
 def test_link_deleted_by_the_next_link_of_its_survey_does_not_overlap(config_dict):
-    config = make_config(config_dict, daily={"deleteAtNewLink": True, "deleteTimer": True, "deleteDelayMinutes": 60})
+    config = make_config(config_dict, daily={"deleteAtNewLink": True, "deleteDelayMinutes": 60})
     # daily -> daily is fine, only the last daily link stays until its timer, after the end link came
     assert pairs(config) == {(DAILY, END)}
 
@@ -84,9 +84,9 @@ def test_link_deleted_by_the_next_link_of_its_survey_does_not_overlap(config_dic
 def test_timers_shorter_than_the_gaps_do_not_overlap(config_dict):
     config = make_config(
         config_dict,
-        start={"deleteTimer": True, "deleteDelayMinutes": 3},
-        daily={"deleteTimer": True, "deleteDelayMinutes": 2},
-        end={"deleteTimer": True, "deleteDelayMinutes": 600},
+        start={"deleteDelayMinutes": 3},
+        daily={"deleteDelayMinutes": 2},
+        end={"deleteDelayMinutes": 600},
     )
     assert pairs(config) == set()
 
@@ -98,8 +98,8 @@ def test_links_that_are_never_deleted_are_not_reported(config_dict):
 def test_setting_to_delete_old_links_first_removes_every_overlap(config_dict):
     config = make_config(
         config_dict,
-        start={"deleteTimer": True, "deleteDelayMinutes": 20},
-        daily={"deleteTimer": True, "deleteDelayMinutes": 10},
+        start={"deleteDelayMinutes": 20},
+        daily={"deleteDelayMinutes": 10},
         linkDeletionSettings=REPLACE_OLD_LINKS,
     )
     assert pairs(config) == set()
@@ -107,9 +107,9 @@ def test_setting_to_delete_old_links_first_removes_every_overlap(config_dict):
 
 def test_fixed_survey_times_are_checked_without_the_start_link(config_dict):
     surveys = {
-        "start": [survey_entry("start", "start", linkDeletion={"deleteTimer": True, "deleteDelayMinutes": 600})],
+        "start": [survey_entry("start", "start", linkDeletion={"deleteDelayMinutes": 600})],
         "daily": [survey_entry("daily", schedule=fixed_schedule(["2026-05-16"], ["09:00", "09:30"]),
-                               linkDeletion={"deleteTimer": True, "deleteDelayMinutes": 60})],
+                               linkDeletion={"deleteDelayMinutes": 60})],
         "end": [survey_entry("end", "end", schedule=fixed_schedule(["2026-05-18"], ["18:00"]))],
     }
     overlaps = find_link_overlaps(Config(**config_dict(surveys=surveys)), TODAY)

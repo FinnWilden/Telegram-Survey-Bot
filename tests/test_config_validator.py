@@ -319,7 +319,7 @@ def test_link_deletion_settings_depend_on_the_survey_type(config_dict):
     ]
 
 
-def test_link_deletion_timer_needs_a_delay(config_dict):
+def test_old_link_deletion_switch_needs_a_delay(config_dict):
     errors = parse_errors(config_dict, daily=[survey_entry("daily", linkDeletion={"deleteTimer": True})])
 
     assert errors == [
@@ -328,14 +328,12 @@ def test_link_deletion_timer_needs_a_delay(config_dict):
     ]
 
 
-def test_link_deletion_delay_without_timer_is_ignored(config_dict):
-    config = config_with(config_dict, daily=[survey_entry("daily", linkDeletion={
-        "deleteAtNewLink": True, "deleteTimer": False, "deleteDelayMinutes": 0,
-    })])
+def test_link_deletion_at_the_next_link_needs_no_delay(config_dict):
+    config = config_with(config_dict, daily=[survey_entry("daily", linkDeletion={"deleteAtNewLink": True})])
 
     deletion = config.surveys.get("daily").linkDeletion
     assert deletion.deleteAtNewLink is True
-    assert deletion.deleteTimer is False
+    assert deletion.deleteDelayMinutes == 0
     assert deletion.any is True
 
 

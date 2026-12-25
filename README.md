@@ -231,7 +231,9 @@ surveys:
   `useTimeCalculation` follow from these settings; configs that contain them still work.
   Different times on different days: add the survey twice under two names.
 * `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
-  surveys, `deleteTimer`, `deleteDelayMinutes`) and `reminder` are optional. A `reminder` needs
+  surveys, `deleteDelayMinutes`) and `reminder` are optional. `deleteDelayMinutes: 60` deletes the
+  link 60 minutes after sending; without it, there is no fixed time. The former switch
+  `deleteTimer` is no longer needed; configs that contain it still work. A `reminder` needs
   only `delayHours`; without `message`, it asks "Have you already filled out the survey?".
 * Configs of older versions (with `urls`, `daily_times`, `endSurveyReminderEnabled`
   and so on) are no longer read: the bot does not start and lists the old settings.

@@ -482,7 +482,7 @@ def warn_about_telegram_delete_limit() -> None:
     limit_minutes = int(TELEGRAM_DELETE_LIMIT.total_seconds() // 60)
     for survey in config_handler.config.surveys.all():
         deletion = survey.linkDeletion
-        if deletion.deleteTimer and deletion.deleteDelayMinutes >= limit_minutes:
+        if deletion.deleteDelayMinutes >= limit_minutes:
             logging.warning(LINK_DELETE_DELAY_TOO_LONG.format(survey.describe(), limit_minutes))
 
     deadline = config_handler.config.subscription_deadline
@@ -1176,12 +1176,12 @@ async def delete_links_before_new_link(chat_ids: list[int], survey: Survey | Non
 
 def link_delete_time(survey: Survey) -> datetime | None:
     """
-    When a link of the survey sent now is to be deleted by its timer or at the subscription
+    When a link of the survey sent now is to be deleted by its delay or at the subscription
     deadline, or None.
     """
     deletion = survey.linkDeletion
     delete_times = []
-    if deletion.deleteTimer:
+    if deletion.deleteDelayMinutes:
         delete_times.append(minutes_from_now(deletion.deleteDelayMinutes))
     if deletion.deleteAtSubscriptionDeadline:
         delete_times.append(config_handler.config.subscription_deadline)

@@ -218,6 +218,43 @@ def test_unclear_schedule_is_reported(load, schedule, expected):
 
 
 # ---------------------------------------------------------------------------
+# Deleting links after a delay
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("settings, minutes", [
+    ({"deleteDelayMinutes": 60}, 60),
+    ({"deleteAtNewLink": True, "deleteDelayMinutes": 60}, 60),
+    ({"deleteDelayMinutes": 0}, 0),
+    ({"deleteAtNewLink": False}, 0),
+    ({}, 0),
+    # configs that still have the switch are read as before
+    ({"deleteTimer": True, "deleteDelayMinutes": 60}, 60),
+    ({"deleteTimer": False, "deleteDelayMinutes": 60}, 0),
+    ({"deleteTimer": False}, 0),
+])
+def test_links_are_deleted_after_a_delay_only_if_there_is_one(load, settings, minutes):
+    deletion = load(surveys=surveys_with(linkDeletion=settings)).surveys.get("daily").linkDeletion
+
+    assert deletion.deleteDelayMinutes == minutes
+    assert deletion.any is (minutes > 0 or settings.get("deleteAtNewLink", False))
+
+
+@pytest.mark.parametrize("delay", [-5, "60", 1.5, None, True])
+def test_invalid_deletion_delay_is_reported(load, delay):
+    assert errors_of(load, surveys=surveys_with(linkDeletion={"deleteDelayMinutes": delay})) == [
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteDelayMinutes' must be a whole number at least 0. "
+        "It says how many minutes after sending the link is deleted."
+    ]
+
+
+def test_old_deletion_switch_must_be_true_or_false(load):
+    assert errors_of(load, surveys=surveys_with(linkDeletion={"deleteTimer": "yes", "deleteDelayMinutes": 60})) == [
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteTimer' must be true or false."
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Reminders
 # ---------------------------------------------------------------------------
 
@@ -255,7 +292,7 @@ def test_reminder_needs_its_delay(load):
     ({"colour": "blue"}, "colour", None),
     # settings of a survey with the wrong indentation: no similar name of another setting
     ({"times": ["09:00"]}, "times", None),
-    ({"linkDeletion": {"deleteTimer": True}}, "linkDeletion", None),
+    ({"linkDeletion": {"deleteDelayMinutes": 60}}, "linkDeletion", None),
 ])
 def test_misspelled_settings_are_reported(load, settings, unknown, suggestion):
     assert find_unknown_settings(settings) == {unknown: suggestion}
