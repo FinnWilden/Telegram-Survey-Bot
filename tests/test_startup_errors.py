@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import sys
@@ -7,12 +8,14 @@ from unittest.mock import Mock
 import pytest
 import yaml
 from telegram.error import InvalidToken, NetworkError, TimedOut
+from telegram.ext import Application
 
 import bot
 import bot_utils.db_handler as db_module
 from bot_utils.config import Config
 from bot_utils.startup_errors import (
     PLACEHOLDER_TOKEN,
+    ConnectionReporter,
     HideBootstrapTracebacks,
     StartupError,
     check_api_token,
@@ -27,6 +30,7 @@ from bot_utils.startup_errors import (
 
 CONFIG_FILE = Path("config/test.yml")
 SECRET_TOKEN = "123456789:AAsecretPartThatMustNeverBeLogged_-"
+END_OF_TEST = SystemExit(0)  # ends main() when the bot would start to run
 
 
 # -----------------------------------------------------------------------------
@@ -168,6 +172,88 @@ def test_other_type_errors_fall_back_to_a_generic_message():
 
 
 # -----------------------------------------------------------------------------
+# Waiting for the connection at startup
+# -----------------------------------------------------------------------------
+
+
+def test_missing_connection_is_explained_once_and_repeated_every_minute(caplog):
+    caplog.set_level(logging.INFO)
+    now = 1000.0
+    reporter = ConnectionReporter(clock=lambda: now)
+
+    for now in (1000.0, 1001.0, 1059.0, 1060.0, 1090.0, 1125.0):
+        reporter.failed(NetworkError("offline"))
+    reporter.connected()
+
+    first, *others = [record.getMessage() for record in caplog.records]
+    assert "could not connect to Telegram" in first
+    assert "The bot keeps trying" in first
+    assert others == [
+        "Still no connection to Telegram. The bot keeps trying. (offline)",  # 1060
+        "Still no connection to Telegram. The bot keeps trying. (offline)",  # 1125
+        "Connected to Telegram.",
+    ]
+
+
+def test_nothing_is_reported_when_the_first_attempt_works(caplog):
+    caplog.set_level(logging.INFO)
+
+    ConnectionReporter().connected()
+
+    assert caplog.records == []
+
+
+@pytest.fixture
+def start_bot(monkeypatch, config_dict):
+    """
+    Starts the real application; every login attempt ends with the next of the given results.
+    """
+    monkeypatch.setattr(bot, "config_handler", Mock(config=Config(**config_dict(api_token=SECRET_TOKEN))),
+                        raising=False)
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
+    def _start(*results):
+        attempts = list(results)
+
+        async def login(_):
+            result = attempts.pop(0)
+            if result is not None:
+                raise result
+
+        async def end_of_test(_):
+            raise END_OF_TEST
+
+        monkeypatch.setattr(Application, "initialize", login)
+        app = bot.init_application()
+        app.post_init = end_of_test
+        app.post_shutdown = None
+        app.run_polling(bootstrap_retries=-1)
+        return attempts
+
+    yield _start
+
+    loop.close()
+    asyncio.set_event_loop(None)
+
+
+def test_bot_starts_as_soon_as_the_connection_works(start_bot, caplog):
+    caplog.set_level(logging.INFO)
+
+    attempts_left = start_bot(TimedOut(), TimedOut(), None)
+
+    assert attempts_left == []
+    text = logged_text(caplog)
+    assert text.count("could not connect to Telegram") == 1
+    assert text.endswith("Connected to Telegram.")
+
+
+def test_wrong_token_is_not_tried_again(start_bot):
+    with pytest.raises(InvalidToken):
+        start_bot(TimedOut(), InvalidToken("rejected"), None)
+
+
+# -----------------------------------------------------------------------------
 # Log filter
 # -----------------------------------------------------------------------------
 
@@ -247,14 +333,12 @@ def test_main_reports_rejected_token_readably(run_main, caplog):
     assert "AAsecretPart" not in text
 
 
-def test_main_reports_network_problem_readably(run_main, caplog):
-    bot.init_application.return_value.run_polling.side_effect = TimedOut()
-    caplog.set_level(logging.INFO)
+def test_main_keeps_trying_without_a_connection(run_main):
+    bot.init_application.return_value.run_polling.side_effect = END_OF_TEST
 
-    code, _ = run_main()
+    _, init_application = run_main()
 
-    assert code == 1
-    assert "could not connect to Telegram" in logged_text(caplog)
+    init_application.return_value.run_polling.assert_called_once_with(bootstrap_retries=-1)
 
 
 def test_main_stops_before_contacting_telegram_when_token_is_placeholder(run_main, caplog):
@@ -300,7 +384,7 @@ def test_main_reports_misspelled_optional_setting(run_main, caplog):
 
 
 def test_main_starts_with_a_minimal_config(run_main):
-    bot.init_application.return_value.run_polling.side_effect = TimedOut()  # ends main() after the start
+    bot.init_application.return_value.run_polling.side_effect = END_OF_TEST
 
     _, init_application = run_main(config_text=f"""
 api_token: "{SECRET_TOKEN}"
@@ -333,7 +417,7 @@ def test_main_lists_config_validation_errors(run_main, caplog):
 
 
 def test_main_strips_spaces_around_a_valid_token(run_main):
-    bot.init_application.return_value.run_polling.side_effect = TimedOut()
+    bot.init_application.return_value.run_polling.side_effect = END_OF_TEST
 
     run_main(token="  " + SECRET_TOKEN + "  ")
 

@@ -263,6 +263,8 @@ maxSendDelayMinutes: 30   # default without this line: 15
   have not received the message yet.
 * With `randomTimeShiftMinutes`, the limit counts from the latest possible send time.
 * After the limit, the link is not sent any more; the log names the survey and the participants.
+* If there is no connection when the bot starts, e.g. because the computer restarted and its Wi-Fi is
+  not ready yet, the bot waits for the connection and then sends the links that are still in time.
 * The database stores for every planned date whether it was sent (`subscribers.state`, see
   `DeliveryState` in `bot_utils/bot_enums.py`), so a restart does not send a link twice.
 * If the connection breaks at the exact moment a message is delivered, Telegram's confirmation can

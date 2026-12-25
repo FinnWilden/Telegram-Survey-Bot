@@ -60,6 +60,7 @@ from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
 from bot_utils.startup_errors import (
+    ConnectionReporter,
     HideBootstrapTracebacks,
     StartupError,
     check_api_token,
@@ -67,7 +68,6 @@ from bot_utils.startup_errors import (
     config_incomplete,
     config_syntax_error,
     invalid_token_error,
-    network_error,
     report,
 )
 from bot_utils.time_util import TimeUtil
@@ -171,6 +171,27 @@ dashboard_stop_event: asyncio.Event | None = None
 # -----------------------------------------------------------------------------
 
 
+class SurveyApplication(Application):
+    """
+    Application that says so when it cannot reach Telegram while the bot starts.
+
+    main() lets PTB repeat the login until it works, e.g. because the computer restarted and its
+    Wi-Fi is not ready yet. PTB itself mentions the failed attempts only in the debug mode.
+    """
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._connection_reporter = ConnectionReporter()
+
+    async def initialize(self) -> None:
+        try:
+            await super().initialize()
+        except NetworkError as err:
+            self._connection_reporter.failed(err)
+            raise  # PTB waits up to 30 seconds and calls this method again
+        self._connection_reporter.connected()
+
+
 def init_application() -> Application:
     """
     Initializes the Telegram Application.
@@ -181,6 +202,7 @@ def init_application() -> Application:
     """
     return (
         ApplicationBuilder()
+        .application_class(SurveyApplication)
         .token(config_handler.config.api_token)
         .connection_pool_size(200)
         .post_init(post_init)
@@ -1374,14 +1396,13 @@ def main() -> None:
         init_handlers(app)
 
         logging.info("Start polling...")
-        app.run_polling()
+        # -1: without a connection, keep trying instead of stopping. Survey dates that become due
+        # in the meantime are handled after the login, like those of any other downtime.
+        app.run_polling(bootstrap_retries=-1)
     except KeyboardInterrupt:
         logging.info("Shutdown requested by user...")
     except InvalidToken:
         report(invalid_token_error(config_path))
-        raise SystemExit(1)
-    except NetworkError as err:
-        report(network_error(err))
         raise SystemExit(1)
 
 if __name__ == "__main__":

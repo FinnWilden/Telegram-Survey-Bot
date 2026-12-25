@@ -112,6 +112,7 @@
 #  [ ]  7. COMPUTER, at 10:13: start the bot again with the same command as before.
 #          -> "Found 3 open survey dates. Do you want to reschedule them?"
 #             (more if the testers entered different times). Answer y.
+#             If there is no connection, a warning appears first; the bot keeps trying.
 #          -> The "restart" link arrives right away, although it is 2 minutes
 #             late. No link that was sent before comes a second time.
 #
@@ -166,7 +167,13 @@
 #     [ ] The log says that the bot is "blocked or forbidden". It does not try
 #         again. Unblock the bot afterwards.
 #
-#  d) A longer limit: set maxSendDelayMinutes to 10, restart the bot and repeat
+#  d) No connection at the start: stop the bot, switch the internet connection off
+#     and start the bot. Switch the connection on again after about one minute.
+#     [ ] The log says "The bot is waiting for the connection" and explains why.
+#     [ ] At most 30 seconds after the connection is back, the log says "Connected
+#         to Telegram", and the bot runs as usual. You do not have to do anything.
+#
+#  e) A longer limit: set maxSendDelayMinutes to 10, restart the bot and repeat
 #     part C.
 #     [ ] The "tooLate" link now arrives right after the start.
 #
