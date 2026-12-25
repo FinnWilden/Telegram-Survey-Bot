@@ -20,7 +20,7 @@ Start with field test 1. The others can be run in any order.
 
 ## What You Need
 
-- **A version of the bot that knows the `surveys` section:** the source code from the main branch, or a release newer than v2.0.0. Older versions do not start with these files.
+- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files.
 - **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
 - **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test. In field test 6, you switch its internet connection off for a few minutes.
 - **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.

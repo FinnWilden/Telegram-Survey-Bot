@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -78,6 +79,28 @@ def report(error: StartupError) -> None:
     Log a startup error as one readable message, without a traceback.
     """
     logging.getLogger("bot").error("The bot could not be started.\n\n%s\n", error.describe())
+
+
+def wait_before_window_closes() -> None:
+    """
+    Wait for Enter if the window would close together with the bot, so the error stays readable.
+
+    That is the case after a double-click on Survey-Bot.exe: Windows then opens a window that
+    belongs only to the bot. A bot started in a terminal or as a service never waits.
+    """
+    if sys.platform != "win32" or sys.stdin is None or not sys.stdin.isatty():
+        return
+    if _count_console_processes() == 1:
+        input("Press Enter to close this window.")
+
+
+def _count_console_processes() -> int:
+    """
+    How many programs use this console window, e.g. 2 when the bot was started in PowerShell.
+    """
+    import ctypes  # windll exists only on Windows
+
+    return ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_uint * 2)(), 2)
 
 
 # -----------------------------------------------------------------------------
