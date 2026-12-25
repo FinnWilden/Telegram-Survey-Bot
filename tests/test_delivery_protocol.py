@@ -229,19 +229,6 @@ async def test_no_start_links_after_unsubscribing_in_the_meantime(two_start_surv
 
 
 @pytest.mark.asyncio
-async def test_interrupted_subscription_keeps_its_place(tmp_path, config_dict, monkeypatch):
-    # uniqueConditions with a question: the bot is restarted before the answer, so the person starts again
-    urls = [f"https://survey.example/start-{condition}/{{participant}}" for condition in range(2)]
-    study = Study(tmp_path, config_dict, monkeypatch, uniqueConditions=True, useTimeZoneCalculation=True,
-                  survey_settings={"start": {"url": urls}})
-
-    for _ in range(2):
-        assert await study.subscribe(101) == bot.TIMEZONE_STATE
-
-    assert len(study.db_handler.get_used_conditions()) == 1
-
-
-@pytest.mark.asyncio
 async def test_subscribing_again_with_time_zones(tmp_path, config_dict, monkeypatch):
     study = Study(tmp_path, config_dict, monkeypatch, useTimeZoneCalculation=True)
     for hours in (0, 2):

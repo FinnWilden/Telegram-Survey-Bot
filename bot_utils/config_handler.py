@@ -14,6 +14,7 @@ from bot_utils.config import (
     PARTICIPANT_PLACEHOLDER,
     PROBABILITY_PLACEHOLDER,
     PROMPT_PLACEHOLDER,
+    REMOVED_SETTINGS,
     SURVEY_PLACEHOLDER,
     WITHIN_PLACEHOLDER,
     Config,
@@ -103,7 +104,8 @@ class ConfigHandler:
         """
         unknown = find_unknown_settings(data)
         errors = [
-            unknown_setting(tuple(name.split(".")), name, [suggestion] if suggestion else [])
+            ConfigProblem("E209", name, setting=name) if name in REMOVED_SETTINGS
+            else unknown_setting(tuple(name.split(".")), name, [suggestion] if suggestion else [])
             for name, suggestion in unknown.items()
         ]
         data = without_unknown_settings(data, unknown)

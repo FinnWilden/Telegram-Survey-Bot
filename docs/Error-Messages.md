@@ -166,6 +166,17 @@ The setting '*setting*' is missing.
 
 **How to fix it:** Remove it from the block '*block*'; the block is no longer needed.
 
+### E209
+
+The setting '*setting*' no longer exists.
+
+Possible causes:
+
+* Up to v3.0.0, participants could enter their condition themselves ('participantsEnterCondition'), or every condition was given to one person only ('uniqueConditions').
+* Your study needs one of these: then keep using v3.0.0. Never change the version during a study.
+
+**How to fix it:** Delete this line. The bot now always assigns the conditions itself. For groups of the same size, add the block 'conditions', e.g. conditions: {count: 2, blockSize: 4}. 'maxParticipants' limits the number of participants. More in the wiki: <https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure#conditions>
+
 ### E210
 
 'language' must be "en" or "de".
@@ -608,18 +619,6 @@ The subscription start date is after the subscription deadline.
 
 **How to fix it:** Correct 'subscription\_start\_date' or 'subscription\_deadline'.
 
-### E402
-
-You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time.
-
-**How to fix it:** Remove one of the two settings.
-
-### E403
-
-'conditions' and '*setting*' cannot be used together.
-
-**How to fix it:** With 'conditions', the bot assigns the conditions; remove one of the two settings.
-
 ### E404
 
 'problemReports' needs the command /help, which shows the button for reporting a problem.
@@ -661,12 +660,6 @@ The survey name '*name*' is used twice (in '*first*' and '*second*').
 Survey '*name*' has *given* urls, but 'conditions.count' is *count*.
 
 **How to fix it:** Give it one url for all conditions or a list with *count* urls, one per condition.
-
-### E422
-
-'*setting*: true' needs several conditions, but every survey has only one url.
-
-**How to fix it:** Give at least one survey a list with one url per condition, or remove the setting.
 
 ### E423
 

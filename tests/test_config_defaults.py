@@ -83,8 +83,7 @@ def test_additional_features_are_off_in_a_minimal_config(load):
     config = load()
 
     assert config.useTimeZoneCalculation is False
-    assert config.participantsEnterCondition is False
-    assert config.uniqueConditions is False
+    assert config.conditions is None
     assert config.useParticipantNumbers is False
     assert config.deleteOldLinksBeforeNewLink is False
     assert config.deleteSubscriptionSetupMessages is False
@@ -413,7 +412,7 @@ def test_all_settings_of_the_full_config_are_known(config_dict):
 
 @pytest.mark.parametrize("settings, expected", [
     ({"useTimeZoneCalculation": "yes"}, "'useTimeZoneCalculation' must be true or false."),
-    ({"uniqueConditions": None}, "'uniqueConditions' must be true or false."),
+    ({"useTimeZoneCalculation": None}, "'useTimeZoneCalculation' must be true or false."),
     ({"useParticipantNumbers": 0}, "'useParticipantNumbers' must be true or false."),
     ({"help": {"helpEnabled": "no"}}, "'help.helpEnabled' must be true or false."),
     ({"deleteOldLinksBeforeNewLink": "yes"}, "'deleteOldLinksBeforeNewLink' must be true or false."),

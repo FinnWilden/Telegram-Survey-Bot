@@ -13,8 +13,6 @@ def config_dict():
             "subscription_start_date": "2026-05-15 08:00",
             "subscription_deadline": "2026-05-20 20:00",
             "useTimeZoneCalculation": False,
-            "participantsEnterCondition": False,
-            "uniqueConditions": False,
             "deleteSubscriptionSetupMessages": False,
             "deleteOldLinksBeforeNewLink": False,
             "surveys": {
@@ -60,7 +58,6 @@ def config_dict():
                 "subscribe_already": "Already subscribed",
                 "subscribe_max_participants": "Full",
                 "subscribe_wakeup_time": "Wakeup time?",
-                "subscribe_condition": "Condition?",
                 "subscribe_timezone": "Timezone?",
                 "unsubscribe": "Unsubscribed",
                 "survey_reply": "Survey reply",

@@ -45,8 +45,6 @@ __all__ = ["ConfigValidationException", "ConfigValidator"]
 # Optional features of the whole study, all off by default
 SWITCHES = (
     "useTimeZoneCalculation",
-    "participantsEnterCondition",
-    "uniqueConditions",
     "useParticipantNumbers",
     "deleteOldLinksBeforeNewLink",
     "deleteSubscriptionSetupMessages",
@@ -105,11 +103,6 @@ class ConfigValidator:
         start, deadline = config.subscription_start_date, config.subscription_deadline
         if isinstance(start, datetime) and isinstance(deadline, datetime) and start > deadline:
             error_list.append(ConfigProblem("E401", "subscription_deadline"))
-        if config.uniqueConditions and config.participantsEnterCondition:
-            error_list.append(ConfigProblem("E402", "participantsEnterCondition"))
-        for name in ("uniqueConditions", "participantsEnterCondition"):
-            if config.conditions is not None and getattr(config, name) is True:
-                error_list.append(ConfigProblem("E403", name, setting=name))
         if config.problemReports is not None and not config.help.helpEnabled:
             error_list.append(ConfigProblem("E404", "problemReports"))
         for name in ("maxParticipants", "maxSendDelayMinutes", "participantNumberStart", "participantNumberPrefix",
@@ -152,9 +145,7 @@ class ConfigValidator:
     @staticmethod
     def validate_urls(config: Config) -> list[ConfigProblem]:
         """
-        Validates that all surveys have the same number of conditions, and that there are several
-        conditions when a setting needs them. With a single one, 'uniqueConditions' would let only
-        one participant subscribe, and 'participantsEnterCondition' would only accept the answer 0.
+        Validates that all surveys have the same number of conditions.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
@@ -168,11 +159,6 @@ class ConfigValidator:
             ]
 
         counts = {len(survey.url) for survey in config.surveys.all()} - {1}
-        if config.surveys.all() and not counts:
-            return [
-                ConfigProblem("E422", name, setting=name)
-                for name in ("uniqueConditions", "participantsEnterCondition") if getattr(config, name) is True
-            ]
         if len(counts) <= 1:
             return []
         details = ", ".join(

@@ -23,8 +23,6 @@ def scheduler():
 def db_handler():
     db = Mock()
     db.get_time_offset.return_value = 0
-    db.get_used_conditions.return_value = []
-    db.get_used_condition.return_value = 0
     return db
 
 
@@ -174,15 +172,6 @@ def test_add_new_subscriber_inserts_the_dates_of_every_scheduled_survey(schedule
     ]
 
 
-def test_add_new_subscriber_uses_stored_condition_if_unique_conditions_enabled(scheduler, db_handler, config_dict):
-    db_handler.get_used_condition.return_value = 7
-    schedule_util = make_schedule_util(scheduler, db_handler, config_dict, uniqueConditions=True)
-
-    schedule_util.add_new_subscriber(chat_id=123, condition=1, exec_function=dummy_job)
-
-    assert db_handler.insert_survey_dates.call_args_list[0].args[4] == 7
-
-
 def test_add_new_subscriber_requires_wakeup_time_when_time_calculation_enabled(scheduler, db_handler, config_dict):
     schedule_util = make_schedule_util(scheduler, db_handler, config_dict, surveys={
         "start": [survey_entry("start", "start")],
@@ -248,38 +237,6 @@ def test_time_zone_offset_shifts_every_survey(scheduler, db_handler, config_dict
         [datetime(2099, 5, 16, 10, 0)],
         [datetime(2099, 5, 18, 19, 0)],
     ]
-
-
-def test_assign_condition_returns_false_when_all_conditions_are_used(schedule_util, db_handler):
-    db_handler.has_used_condition.return_value = False
-    db_handler.get_used_conditions.return_value = [0, 1]
-
-    result = schedule_util.assign_condition(chat_id=123)
-
-    assert result is False
-    db_handler.set_condition.assert_not_called()
-
-
-def test_assign_condition_keeps_the_place_of_an_interrupted_subscription(schedule_util, db_handler):
-    db_handler.has_used_condition.return_value = True
-    db_handler.get_used_conditions.return_value = [0, 1]
-
-    assert schedule_util.assign_condition(chat_id=123) is True
-    db_handler.set_condition.assert_not_called()
-
-
-def test_assign_condition_sets_free_condition(schedule_util, db_handler):
-    db_handler.has_used_condition.return_value = False
-    db_handler.get_used_conditions.return_value = [0]
-
-    result = schedule_util.assign_condition(chat_id=123)
-
-    assert result is True
-    db_handler.set_condition.assert_called_once()
-    chat_id, condition = db_handler.set_condition.call_args.args
-
-    assert chat_id == 123
-    assert condition == 1
 
 
 def test_schedule_reminder_at_reschedules_a_stored_reminder(schedule_util, db_handler):

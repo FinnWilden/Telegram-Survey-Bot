@@ -270,3 +270,25 @@ randomisationSeed: 1
     warnings = {problem.code: handler.lines.find(problem.path)
                 for problem in find_warnings(handler.config, handler.lines)}
     assert warnings == {"W201": 22, "W203": 5, "W301": 23, "W303": 5, "W304": 24}
+
+
+# -- settings that were removed ------------------------------------------------
+
+
+@pytest.mark.parametrize("line, setting", [
+    ("uniqueConditions: true", "uniqueConditions"), ("participantsEnterCondition: false", "participantsEnterCondition"),
+    ('texts:\n  subscribe_condition: "Your group?"', "texts.subscribe_condition"),
+])
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_removed_settings_are_explained(read, line, setting, language):
+    with pytest.raises(ConfigFileException) as exc_info:
+        read(f"{GOOD}language: {language}\n{line}\n")
+    [problem] = exc_info.value.message_list
+    assert (problem.code, exc_info.value.lines.find(problem.path) is not None) == ("E209", True)
+    text = problem.describe(language)
+    assert f"'{setting}'" in str(text) and "conditions: {count: 2, blockSize: 4}" in str(text)
+
+
+def test_the_example_in_the_message_is_a_valid_config(read):
+    config = read(f"{GOOD}conditions: {{count: 2, blockSize: 4}}\n").config
+    assert (config.conditions.count, config.conditions.blockSize) == (2, 4)

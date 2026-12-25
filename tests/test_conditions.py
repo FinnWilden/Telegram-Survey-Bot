@@ -91,12 +91,6 @@ def test_a_misspelled_setting_is_reported():
     assert find_unknown_settings({"blockSize": 4}) == {"blockSize": "conditions.blockSize"}
 
 
-@pytest.mark.parametrize("name", ["uniqueConditions", "participantsEnterCondition"])
-def test_other_ways_to_assign_conditions_cannot_be_combined(config_dict, name):
-    [error] = errors_of(config_dict, conditions={"count": 2}, **{name: True})
-    assert f"'conditions' and '{name}' cannot be used together" in error
-
-
 def test_url_lists_must_fit_the_number_of_conditions(config_dict):
     assert errors_of(config_dict, conditions={"count": 2}) == []  # two urls per survey in this config
     errors = errors_of(config_dict, conditions={"count": 3})

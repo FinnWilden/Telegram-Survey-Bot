@@ -118,7 +118,6 @@ class DbHandler:
                 self.create_table(connection, statement)
             self.create_table(connection, CREATE_TABLE_MESSAGES)
             self.create_table(connection, CREATE_TABLE_OFFSETS)
-            self.create_table(connection, CREATE_TABLE_CONDITIONS)
             self.create_table(connection, CREATE_TABLE_PARTICIPANTS)
             self.create_table(connection, CREATE_TABLE_OUTBOUND_MESSAGES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
@@ -258,7 +257,6 @@ class DbHandler:
             connection.execute(CANCEL_PROMPTS + OF_CHAT, (chat_id,))
             connection.execute(CANCEL_REMINDERS + OF_CHAT, (chat_id,))
             connection.execute(DELETE_MESSAGE, (chat_id,))
-            connection.execute(DELETE_CONDITION, (chat_id,))
             connection.commit()
 
     def unsubscribe_all(self) -> None:
@@ -273,7 +271,6 @@ class DbHandler:
             connection.execute(END_ALL_SUBSCRIPTIONS, (now,))
             connection.execute(CANCEL_PROMPTS)
             connection.execute(CANCEL_REMINDERS)
-            connection.execute(DELETE_ALL_CONDITIONS)
             connection.commit()
 
     # ------------------------------------------------------------------
@@ -622,51 +619,6 @@ class DbHandler:
             connection.close()
 
         self.logger.info(DB_SURVEY_ARCHIVED.format(archive_file))
-
-    def set_condition(self, chat_id: int, condition: int) -> None:
-        """
-        Sets the condition of a given chat id.
-
-        :param chat_id: The chat id
-        :param condition: The condition
-        :return: None
-        """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(INSERT_CONDITION, (chat_id, condition))
-            connection.commit()
-
-    def get_used_condition(self, chat_id: int) -> int:
-        """
-        Returns the condition of a given chat id.
-
-        :param chat_id: The chat id
-        :return: The condition (int)
-        """
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_CONDITION, (chat_id,))
-            row = cursor.fetchone()
-
-        if row is None:
-            raise LookupError(f"No condition found for chat_id={chat_id}")
-
-        return row["condition"]
-
-    def has_used_condition(self, chat_id: int) -> bool:
-        try:
-            self.get_used_condition(chat_id)
-        except LookupError:
-            return False
-        return True
-
-    def get_used_conditions(self) -> list[int]:
-        with self.create_connection() as connection:
-            cursor = connection.cursor()
-            cursor.execute(SELECT_CONDITIONS)
-            rows = cursor.fetchall()
-
-        return [row["condition"] for row in rows]
 
     def draw_condition(
         self,

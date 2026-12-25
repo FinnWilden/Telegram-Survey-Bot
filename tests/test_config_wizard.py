@@ -244,11 +244,9 @@ CONFIGS = [
         (10, {"delayMinutesAfterWorkStart": [5]}), (10, {"delayMinutesAfterWorkStart": [10, 40]}),
         (10, {"delayMinutesAfterWorkStart": [40, 10, 25]}), (10, {"delayMinutesAfterWakeup": [5], "weekdays": "Mon"}))),
     {**schedule(**DAYS, **TIMES, weekdays="workingDays"), "texts": {"weekday_names": "a, b"}},
-    # the settings that assign conditions in another way
-    base(uniqueConditions=True), base(uniqueConditions=True, conditions={"count": 2}),
-    with_urls(day=["https://e.com/1", "https://e.com/2"], uniqueConditions=True),
-    with_urls(day=["https://e.com/1", "https://e.com/2"], participantsEnterCondition=True),
-    with_urls(day=["https://e.com/1", "https://e.com/2"], participantsEnterCondition=True, uniqueConditions=True),
+    # settings that no longer exist
+    base(uniqueConditions=True, conditions={"count": 2}), base(participantsEnterCondition=False),
+    base(texts={"subscribe_condition": "Condition?"}),
 ]
 TEMPLATES = [ROOT / "config" / "config.yml", *sorted((ROOT / "config" / "field-tests").glob("*.yml"))]
 FILES = [yaml.safe_dump(data, allow_unicode=True, sort_keys=False) for data in CONFIGS] + [
