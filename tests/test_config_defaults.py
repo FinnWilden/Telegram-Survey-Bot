@@ -184,6 +184,7 @@ def test_help_can_be_switched_off_with_one_line(load):
 @pytest.mark.parametrize("days, use_day", [({"surveyDays": [1, 2]}, True), ({"dates": ["2027-03-25"]}, False)])
 @pytest.mark.parametrize("times, use_time", [
     ({"delayMinutesAfterWakeup": 30}, True),
+    ({"delayMinutesAfterWakeup": [30, 90]}, True),
     ({"delayMinutesAfterWakeup": 30, "surveysPerDay": 2, "delayMinutesBetweenSurveys": 60}, True),
     ({"times": ["09:00"]}, False),
 ])
@@ -215,6 +216,77 @@ def test_unclear_schedule_is_reported(load, schedule, expected):
 
     assert len(errors) == 1
     assert errors[0].startswith(f"Survey 'daily' in 'surveys.daily': {expected}")
+
+
+def schedule_of(load, **schedule):
+    return load(surveys=surveys_with(schedule=schedule)).surveys.get("daily").schedule
+
+
+@pytest.mark.parametrize("settings, delays", [
+    ({"delayMinutesAfterWakeup": 30}, [30]),
+    ({"delayMinutesAfterWakeup": [30]}, [30]),
+    ({"delayMinutesAfterWakeup": [240, 30, 420]}, [30, 240, 420]),
+    # the former settings give the same list
+    ({"delayMinutesAfterWakeup": 240, "surveysPerDay": 3, "delayMinutesBetweenSurveys": 180}, [240, 420, 600]),
+    ({"delayMinutesAfterWakeup": 240, "surveysPerDay": 1, "delayMinutesBetweenSurveys": 180}, [240]),
+    ({"delayMinutesAfterWakeup": 240, "delayMinutesBetweenSurveys": 180}, [240]),
+])
+def test_delays_after_the_wakeup_time(load, settings, delays):
+    assert schedule_of(load, surveyDays=[1], **settings).delayMinutesAfterWakeup == delays
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({"delayMinutesAfterWakeup": []}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers greater than 0"),
+    ({"delayMinutesAfterWakeup": [30, 0]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
+    ({"delayMinutesAfterWakeup": [30, "60"]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
+    ({"delayMinutesAfterWakeup": [30, 30]}, "'schedule.delayMinutesAfterWakeup' contains 30 more than once."),
+    ({"delayMinutesAfterWakeup": "30"}, "'schedule.delayMinutesAfterWakeup' must be a whole number greater than 0."),
+    ({"delayMinutesAfterWakeup": [30, 60], "surveysPerDay": 2},
+     "'schedule.surveysPerDay' cannot be used when 'delayMinutesAfterWakeup' is a list."),
+])
+def test_invalid_delays_after_the_wakeup_time_are_reported(load, settings, expected):
+    [error] = errors_of(load, surveys=surveys_with(schedule={"surveyDays": [1], **settings}))
+
+    assert expected in error
+
+
+@pytest.mark.parametrize("days, expected", [
+    ("1-7", [1, 2, 3, 4, 5, 6, 7]),
+    ("0 - 2", [0, 1, 2]),
+    ("1–3", [1, 2, 3]),
+    ("1-3, 8-9, 14", [1, 2, 3, 8, 9, 14]),
+    (["1-3", 8], [1, 2, 3, 8]),
+    ("8", [8]),
+    (8, [8]),
+    (0, [0]),
+])
+def test_survey_days_can_be_ranges(load, days, expected):
+    assert schedule_of(load, surveyDays=days, times=["09:00"]).surveyDays == expected
+
+
+def test_survey_days_need_no_quotes(load):
+    # "surveyDays: 1-7" and "surveyDays: [1-5, 8]" are strings for YAML, too
+    schedule = yaml.safe_load("{surveyDays: [1-5, 8], times: ['09:00']}")
+    assert schedule_of(load, **schedule).surveyDays == [1, 2, 3, 4, 5, 8]
+    schedule = yaml.safe_load("surveyDays: 1-5, 8\ntimes: ['09:00']")
+    assert schedule_of(load, **schedule).surveyDays == [1, 2, 3, 4, 5, 8]
+
+
+@pytest.mark.parametrize("days, expected", [
+    ("7-1", "or ranges such as \"1-7\", but it contains '7-1'."),
+    ("1-", "but it contains '1-'."),
+    ("Monday", "but it contains 'Monday'."),
+    (["1-3", 1.5], "but it contains 1.5."),
+    (-1, "but it contains -1."),
+    (True, "'schedule.surveyDays' must be a list"),
+    ("", "but it contains ''."),
+    ("1-3, 3-5", "'schedule.surveyDays' contains 3 more than once."),
+    ("1-99999999", "Its last day must be at most 3650."),
+])
+def test_invalid_survey_days_are_reported(load, days, expected):
+    [error] = errors_of(load, surveys=surveys_with(schedule={"surveyDays": days, "times": ["09:00"]}))
+
+    assert expected in error
 
 
 # ---------------------------------------------------------------------------

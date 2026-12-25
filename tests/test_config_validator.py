@@ -158,9 +158,7 @@ def test_wakeup_schedule_is_read_with_defaults(config_dict):
 
     schedule = config.surveys.get("daily").schedule
     assert schedule.surveyDays == [1, 2]
-    assert schedule.delayMinutesAfterWakeup == 30
-    assert schedule.surveysPerDay == 1
-    assert schedule.delayMinutesBetweenSurveys == 0
+    assert schedule.delayMinutesAfterWakeup == [30]
     assert schedule.randomTimeShiftMinutes == 0
     assert config.asks_wakeup_time is True
 

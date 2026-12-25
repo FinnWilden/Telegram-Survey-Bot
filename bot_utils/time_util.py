@@ -142,20 +142,8 @@ class TimeUtil:
 
             if isinstance(times, TimeSettings):
 
-                current_datetime = TimeUtil.get_date_time(date, times.wakeup_time)
-
-                for survey_index in range(times.survey_count):
-
-                    if survey_index == 0:
-                        current_datetime += timedelta(
-                            minutes=times.delay_minutes_after_wakeup
-                        )
-                    else:
-                        current_datetime += timedelta(
-                            minutes=times.delay_minutes_between_surveys
-                        )
-
-                    date_times.append(current_datetime)
+                wakeup = TimeUtil.get_date_time(date, times.wakeup_time)
+                date_times += [wakeup + timedelta(minutes=delay) for delay in times.delays_minutes_after_wakeup]
 
             else:
                 for survey_time in times[i]:
@@ -199,12 +187,7 @@ class TimeUtil:
         if schedule.useTimeCalculation:
             if wakeup_time is None:
                 raise ValueError("A wake-up time is required when useTimeCalculation is enabled.")
-            times: list[list[time]] | TimeSettings = TimeSettings(
-                wakeup_time,
-                schedule.delayMinutesAfterWakeup,
-                schedule.surveysPerDay,
-                schedule.delayMinutesBetweenSurveys,
-            )
+            times: list[list[time]] | TimeSettings = TimeSettings(wakeup_time, schedule.delayMinutesAfterWakeup)
         else:
             times = [list(schedule.times) for _ in dates]
 

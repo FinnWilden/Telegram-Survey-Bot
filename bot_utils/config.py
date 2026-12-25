@@ -79,7 +79,8 @@ SCHEDULE_KEYS = (
     "delayMinutesBetweenSurveys",
     "randomTimeShiftMinutes",
 )
-# Settings of a schedule that calculates the times from the wake-up time
+# Settings of a schedule that calculates the times from the wake-up time. The last two are no
+# longer needed, see _SurveyParser._wakeup_delays.
 WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
 # 'deleteTimer' is no longer needed, see _SurveyParser._link_deletion
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
@@ -123,6 +124,10 @@ OLD_TEXT_SETTINGS = (
 )
 
 TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+# A day or a range of days in 'surveyDays', e.g. "8" or "1-7" (word processors turn "-" into "–")
+DAYS_PATTERN = re.compile(r"^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$")
+MAX_SURVEY_DAY_IN_RANGE = 3650
 
 
 class ConfigValidationException(Exception):
@@ -173,9 +178,7 @@ class SurveySchedule:
     surveyDays: list[int] = field(default_factory=list)
     dates: list[datetime] = field(default_factory=list)
     times: list[time] = field(default_factory=list)
-    delayMinutesAfterWakeup: int = 0
-    surveysPerDay: int = 1
-    delayMinutesBetweenSurveys: int = 0
+    delayMinutesAfterWakeup: list[int] = field(default_factory=list)   # one entry per survey of the day
     randomTimeShiftMinutes: int = 0
 
 
@@ -492,18 +495,7 @@ class _SurveyParser:
             self._not_used(value, "surveyDays", "useDayCalculation: true")
 
         if use_time is True:
-            schedule.delayMinutesAfterWakeup = self._int(
-                value, "delayMinutesAfterWakeup", where, minimum=1,
-                hint=" It says how many minutes after the wake-up time the (first) survey of the day is sent.",
-            )
-            schedule.surveysPerDay = self._int(value, "surveysPerDay", where, minimum=1, default=1)
-            several = schedule.surveysPerDay > 1
-            schedule.delayMinutesBetweenSurveys = self._int(
-                value, "delayMinutesBetweenSurveys", where,
-                minimum=1 if several else 0,
-                default=None if several else 0,
-                hint=" It is needed when 'surveysPerDay' is more than 1." if several else "",
-            )
+            schedule.delayMinutesAfterWakeup = self._wakeup_delays(value)
             self._not_used(value, "times", "useTimeCalculation: false")
         elif use_time is False:
             schedule.times = self._time_list(value)
@@ -535,6 +527,41 @@ class _SurveyParser:
             return None
         return bool(found_true)
 
+    def _wakeup_delays(self, data: dict) -> list[int]:
+        """
+        How many minutes after the wake-up time the survey is sent, one number per survey of the day.
+
+        'delayMinutesAfterWakeup' is one number or a list. Older configs give the first number and
+        calculate the others with 'surveysPerDay' and 'delayMinutesBetweenSurveys'.
+        """
+        key = "delayMinutesAfterWakeup"
+        delays = data.get(key)
+        if isinstance(delays, list):
+            for old_key in WAKEUP_TIME_KEYS[1:]:
+                if old_key in data:
+                    self.error(f"'schedule.{old_key}' cannot be used when '{key}' is a list. Remove it; the list "
+                               "says how often the survey is sent.")
+            if not delays or not all(isinstance(item, int) and not isinstance(item, bool) and item > 0
+                                     for item in delays):
+                self.error(f"'schedule.{key}' must contain whole numbers greater than 0, e.g. {key}: [30, 150].")
+                return []
+            self._no_duplicates(key, delays, [str(item) for item in delays])
+            return sorted(delays)
+
+        first = self._int(
+            data, key, "schedule.", minimum=1,
+            hint=" It says how many minutes after the wake-up time the survey is sent; with a list such as "
+                 "[30, 150] it is sent several times a day.",
+        )
+        per_day = self._int(data, "surveysPerDay", "schedule.", minimum=1, default=1)
+        between = self._int(
+            data, "delayMinutesBetweenSurveys", "schedule.",
+            minimum=1 if per_day > 1 else 0,
+            default=None if per_day > 1 else 0,
+            hint=" It is needed when 'surveysPerDay' is more than 1." if per_day > 1 else "",
+        )
+        return [first + index * between for index in range(per_day)]
+
     def _list(self, data: dict, key: str, example: str) -> list:
         value = data.get(key)
         if value is None:
@@ -551,11 +578,32 @@ class _SurveyParser:
             self.error(f"'schedule.{key}' contains {', '.join(duplicates)} more than once.")
 
     def _day_list(self, data: dict) -> list[int]:
-        days = self._list(data, "surveyDays", "[1, 2, 3]")
-        if not all(isinstance(day, int) and not isinstance(day, bool) and day >= 0 for day in days):
-            self.error("'schedule.surveyDays' must contain whole numbers of at least 0 "
-                       "(0 = day of subscription, 1 = the day after, ...).")
-            return []
+        """
+        The days of 'surveyDays': a list such as [1, 2, 3], a range such as "1-7", several of them
+        such as "1-5, 8-12", or a single day.
+        """
+        value = data.get("surveyDays")
+        if isinstance(value, (int, str)) and not isinstance(value, bool):
+            data = {"surveyDays": [value]}
+
+        days: list[int] = []
+        for entry in self._list(data, "surveyDays", "[1, 2, 3]"):
+            if isinstance(entry, int) and not isinstance(entry, bool) and entry >= 0:
+                days.append(entry)
+                continue
+            for part in entry.split(",") if isinstance(entry, str) else [entry]:
+                match = DAYS_PATTERN.match(part) if isinstance(part, str) else None
+                first, last = (int(match.group(1)), int(match.group(2) or match.group(1))) if match else (1, 0)
+                if first > last:
+                    self.error("'schedule.surveyDays' must contain whole numbers of at least 0 (0 = day of "
+                               "subscription, 1 = the day after, ...) or ranges such as \"1-7\", but it contains "
+                               f"{part!r}.")
+                    return []
+                if last > MAX_SURVEY_DAY_IN_RANGE:
+                    self.error(f"'schedule.surveyDays' contains the range {part!r}. Its last day must be at most "
+                               f"{MAX_SURVEY_DAY_IN_RANGE}.")
+                    return []
+                days += range(first, last + 1)
         self._no_duplicates("surveyDays", days, [str(day) for day in days])
         return days
 
