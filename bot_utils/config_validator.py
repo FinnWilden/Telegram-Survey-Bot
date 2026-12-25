@@ -35,6 +35,8 @@ from bot_utils.config import (
     find_misspelled_placeholder,
 )
 from bot_utils.randomisation import CHOOSE, PARAMETER_ONLY
+from bot_utils.schedule_check import largest_safe_shift, shift_leaves_day, shift_overtakes
+from bot_utils.weekdays import split_weekday_names
 
 PLACEHOLDER_MEANING = {
     PARTICIPANT_PLACEHOLDER: "the participant's number",
@@ -82,6 +84,7 @@ class ConfigValidator:
         error_list.extend(ConfigValidator.validate_urls(config))
         error_list.extend(ConfigValidator.validate_url_template(config))
         error_list.extend(ConfigValidator.validate_randomisation(config))
+        error_list.extend(ConfigValidator.validate_schedules(config))
         error_list.extend(ConfigValidator.validate_participant_numbers(config))
         if error_list:
             raise ConfigValidationException(error_list)
@@ -260,6 +263,36 @@ class ConfigValidator:
         if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
             error_list.append("'randomisationSeed' must be a whole number. It is only meant for tests: with a seed, "
                               "the random draws can be predicted. Remove the line for a real study.")
+        return error_list
+
+    @staticmethod
+    def validate_schedules(config: Config) -> list[str]:
+        """
+        Validates that the random time shift keeps the dates of a survey in order and on their day.
+        Only for schedules with weekdays or the start of work: in older configs, larger shifts have
+        always been possible (the bot warns at the start, see warn_about_schedules in bot.py).
+
+        :param config: The config instance
+        :return: The list of error messages. Empty when there are no errors
+        """
+        error_list: list[str] = []
+        for survey in config.surveys.scheduled():
+            schedule = survey.schedule
+            if not schedule.filters_days and not schedule.uses_work_start:
+                continue
+            where = (f"Survey '{survey.name}' in '{survey.section}': 'schedule.randomTimeShiftMinutes' is "
+                     f"{schedule.randomTimeShiftMinutes}, but ")
+            gap = shift_overtakes(schedule)
+            if gap is not None:
+                error_list.append(f"{where}two dates of this survey are only {gap} minutes apart, so the later one "
+                                  f"could be sent first. Use at most {largest_safe_shift(gap)}.")
+            problem = shift_leaves_day(schedule)
+            if problem:
+                error_list.append(f"{where}{problem}. Use a smaller shift or other times.")
+
+        if config.surveys.uses_working_days and len(split_weekday_names(config.texts.weekday_names)) != 7:
+            error_list.append("'texts.weekday_names' must contain the names of all 7 days from Monday to Sunday, "
+                              "separated by commas, e.g. \"Mon, Tue, Wed, Thu, Fri, Sat, Sun\".")
         return error_list
 
     @staticmethod

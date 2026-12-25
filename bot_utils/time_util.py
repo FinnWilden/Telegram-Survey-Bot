@@ -38,12 +38,12 @@ class TimeUtil:
     @staticmethod
     def get_time_from_str(time_str: str) -> time:
         """
-        Converts an string with the format "HH:MM" to a time instance
+        Converts an string with the format "HH:MM" or "H:MM" to a time instance
 
         :param time_str: The time string
         :return: The time instance
         """
-        return time.fromisoformat(time_str)
+        return time.fromisoformat(time_str.zfill(5))
 
     @staticmethod
     def get_date_time(date: datetime, clock_time: time) -> datetime:
@@ -72,6 +72,21 @@ class TimeUtil:
             today + timedelta(days=day_delta)
             for day_delta in day_list
         ]
+
+    @staticmethod
+    def generate_matching_date_list(day_list: list[int], today: datetime, weekdays: list[int]) -> list[datetime]:
+        """
+        Like generate_date_list, but counts only days with one of the given weekdays: 1 is the next
+        such day after today, 2 the one after that, and so on. 0 is still today.
+        """
+        dates = {0: today}
+        date = today
+        for number in range(1, max(day_list, default=0) + 1):
+            date += timedelta(days=1)
+            while date.weekday() not in weekdays:
+                date += timedelta(days=1)
+            dates[number] = date
+        return [dates[day] for day in day_list]
 
     @staticmethod
     def apply_time_offset(date_time: datetime, offset: int) -> datetime:
@@ -165,6 +180,8 @@ class TimeUtil:
         wakeup_time: time | None = None,
         offset: int = 0,
         today: datetime | None = None,
+        work_start: time | None = None,
+        working_days: list[int] | None = None,
     ) -> list[datetime]:
         """
         All dates and times at which a daily or end survey is sent to a participant who
@@ -177,17 +194,36 @@ class TimeUtil:
         :param wakeup_time: the participant's wake-up time; required with useTimeCalculation
         :param offset: the participant's time zone offset in seconds
         :param today: the day of subscription (default: today on the participant's clock)
+        :param work_start: the participant's usual start of work; required with
+            delayMinutesAfterWorkStart
+        :param working_days: the participant's working days; required with weekdays: "workingDays"
         :return: the list of datetimes
         """
+        weekdays = working_days if schedule.workingDays else schedule.weekdays
+        if schedule.workingDays and weekdays is None:
+            raise ValueError("The working days are required with weekdays: \"workingDays\".")
+
         if schedule.useDayCalculation:
-            dates = TimeUtil.generate_date_list(schedule.surveyDays, today or TimeUtil.participant_now(offset))
+            today = today or TimeUtil.participant_now(offset)
+            if schedule.countOnlyMatchingDays:
+                dates = TimeUtil.generate_matching_date_list(schedule.surveyDays, today, weekdays)
+            else:
+                dates = TimeUtil.generate_date_list(schedule.surveyDays, today)
         else:
             dates = list(schedule.dates)
+        # The day decides, not the time: a survey after midnight still belongs to the day before if
+        # its wake-up time or start of work was on that day.
+        if weekdays is not None:
+            dates = [date for date in dates if date.weekday() in weekdays]
 
-        if schedule.useTimeCalculation:
+        if schedule.uses_work_start:
+            if work_start is None:
+                raise ValueError("The start of work is required with delayMinutesAfterWorkStart.")
+            times: list[list[time]] | TimeSettings = TimeSettings(work_start, schedule.delayMinutesAfterWorkStart)
+        elif schedule.useTimeCalculation:
             if wakeup_time is None:
                 raise ValueError("A wake-up time is required when useTimeCalculation is enabled.")
-            times: list[list[time]] | TimeSettings = TimeSettings(wakeup_time, schedule.delayMinutesAfterWakeup)
+            times = TimeSettings(wakeup_time, schedule.delayMinutesAfterWakeup)
         else:
             times = [list(schedule.times) for _ in dates]
 

@@ -250,6 +250,8 @@ def test_participant_history_and_outbound_messages_are_persistent(db_handler, mo
         "status": "active",
         "condition": 1,
         "wakeup_time": "07:30",
+        "working_days": None,
+        "work_start": None,
         "time_offset": -3600,
         "participant_number": None,
         "message_count": 2,

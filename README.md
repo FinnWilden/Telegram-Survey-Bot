@@ -25,6 +25,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Randomized survey time shifts
 * Participant condition assignment and randomization
 * Random, permanent participant numbers that complete survey link stems
+* Surveys only on certain weekdays or on each participant's working days, also relative to the start of work
 * Several conditions with block or simple randomisation, and codes that hide the condition in the links
 * Randomisation within the person at every survey date, for micro-randomised trials (MRT)
 * One url template for all surveys, with placeholders for survey, participant, condition and prompt
@@ -252,10 +253,12 @@ surveys:
 * `url` is one url for all conditions, or a list with one url per condition. Without a `url`, the
   survey uses the [`urlTemplate`](#placeholders-in-survey-links).
 * Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
-  or `dates`, and `times` or `delayMinutesAfterWakeup`.
+  or `dates`, and `times`, `delayMinutesAfterWakeup` or
+  [`delayMinutesAfterWorkStart`](#weekdays-and-working-days).
   * `surveyDays` is a list (`[1, 3, 5]`), a range (`"1-7"`) or several ranges (`"1-5, 8-12"`).
   * `delayMinutesAfterWakeup` is one number, or a list with one number per survey of the day:
     `[30, 150, 420]` sends the survey 30, 150 and 420 minutes after the wake-up time.
+  * `weekdays` leaves out some days of the week, see [Weekdays and working days](#weekdays-and-working-days).
   * Different times on different days: add the survey twice under two names.
 * `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
   surveys, `deleteDelayMinutes`) and `reminder` are optional. `deleteDelayMinutes: 60` deletes the
@@ -266,6 +269,35 @@ surveys:
   `config/config.yml` and the Wiki show the new format. The database is converted
   automatically, but dates and reminders planned by an older version are not sent
   any more; update between studies, not while one is running.
+
+---
+
+# Weekdays and working days
+
+A daily or end survey can be limited to certain weekdays, the same for everyone or the working
+days of each participant:
+
+```yaml
+      schedule:
+        surveyDays: "1-14"
+        weekdays: "workingDays"               # or "Mon-Fri", "Mon, Wed", ["Mon", "Wed"]
+        delayMinutesAfterWorkStart: [60, 240] # 1 and 4 hours after the start of work
+        countOnlyMatchingDays: true           # optional, default: false
+```
+
+* `weekdays: "workingDays"` asks for the working days at the subscription, with buttons on which
+  several days can be chosen. `delayMinutesAfterWorkStart` asks for the usual start of work, one time for
+  all days. The bot only asks what a survey of the config uses.
+* Days are **calendar days** by default: `surveyDays: "1-14"` with `"Mon-Fri"` leads to surveys on 10 days.
+  With `countOnlyMatchingDays: true`, only matching days count, so there are surveys on 14 days and the study takes
+  almost three weeks. Day 0 is always the day of the subscription.
+* Give the end survey the same `weekdays` and `countOnlyMatchingDays`, or a day that is late enough. The
+  bot warns if it can come before the last daily survey.
+* The weekday is the one on the participant's clock. A survey after midnight belongs to the day
+  on which the work started, e.g. in a night shift.
+* `randomTimeShiftMinutes` must be small enough that surveys cannot change their order or day; otherwise the
+  bot explains which value is possible. Schedules without `weekdays` and start of work only get a warning.
+* Holidays, vacation and sick days are not considered.
 
 ---
 

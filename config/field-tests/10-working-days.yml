@@ -1,0 +1,155 @@
+# =============================================================================
+#  FIELD TEST 10: WEEKDAYS, WORKING DAYS AND START OF WORK
+#  The testers choose their working days with buttons and enter their usual start of
+#  work. The bot sends the surveys only on these days.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - a question with buttons, on which several days can be chosen
+#    - surveys a few minutes after the start of work
+#    - a survey that is only sent on certain weekdays
+#    - no survey on a day the tester does not work
+#
+#  TIME NEEDED:  about 15 minutes
+#  TESTERS:      2 people with Telegram on their phone (1 is enough: do both parts)
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\10-working-days.yml config\local-10-working-days.yml
+#       macOS / Linux:         cp config/field-tests/10-working-days.yml config/local-10-working-days.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-10-working-days.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-10-working-days.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-10-working-days.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-10-working-days.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-10-working-days.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  Tester A works today:
+#  [ ]  1. Sends /subscribe. -> "On which days do you usually work?" with a button for
+#          every weekday.
+#  [ ]  2. Taps "Done" right away. -> "Please choose at least one day."
+#  [ ]  3. Taps today's weekday and two other days, and then one of the two others again.
+#          -> Two days have a check mark.
+#  [ ]  4. Taps "Done". -> The buttons disappear, and the message lists the two days.
+#  [ ]  5. Enters the CURRENT time as the start of work, e.g. 9:05 (without the 0 in front).
+#          -> The "start" link comes right away.
+#  [ ]  6. 3 and 6 minutes after the start of work: "WORK" arrives.
+#  [ ]  7. 4 minutes after the start of work:
+#          -> From Monday to Friday, "MON-FRI" arrives. On Saturday or Sunday, it does not.
+#
+#  Tester B does not work today (or tester A after /unsubscribe):
+#  [ ]  8. Sends /subscribe, chooses some days, but NOT today's weekday, and enters the
+#          current time. -> The "start" link, but no "WORK" today.
+#
+#  On the computer running the bot:
+#  [ ]  9. Press p. The columns "Working days" and "Work" show the answers. (If they are
+#          missing, the window is too narrow.)
+#  [ ] 10. The log says for tester B: "No dates of daily survey 'work' ..."
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Restart during the question: send /subscribe, stop the bot before the answer, start
+#     it again (answer y), and tap a day.
+#     [ ] The bot asks the question again from the beginning.
+#
+#  b) Counting only working days: write surveyDays: "0-3" and add the line
+#     countOnlyMatchingDays: true to the survey "work". Restart and start with --debug.
+#     Subscribe again.
+#     [ ] The log lists the planned dates: today and your next three working days.
+#
+#  c) Mistakes: change ONE thing, start the bot and read the error message.
+#       - weekdays: "Mon-Fir"
+#         -> "'schedule.weekdays' must be weekdays such as ..."
+#       - randomTimeShiftMinutes: 5 (add this line to the schedule of "work")
+#         -> "... two dates of this survey are only 3 minutes apart ..."
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "work"
+      url: "https://example.com/work?id={participant}"
+      message: "WORK: you started work a few minutes ago."
+      schedule:
+        surveyDays: [0]                      # 0 = the day of the subscription
+        weekdays: "workingDays"              # only on the days the participant chose
+        delayMinutesAfterWorkStart: [3, 6]   # minutes after the usual start of work
+
+    - name: "monFri"
+      url: "https://example.com/monfri?id={participant}"
+      message: "MON-FRI: today is a day from Monday to Friday."
+      schedule:
+        surveyDays: [0]
+        weekdays: "Mon-Fri"                  # the same days for everybody
+        delayMinutesAfterWorkStart: 4
+
+texts:
+  welcome: "Welcome to field test 10! Send /subscribe to take part."
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_work_start: "Please enter the CURRENT time, as if you had just started work. Format"

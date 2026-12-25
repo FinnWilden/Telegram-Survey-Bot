@@ -105,6 +105,13 @@ PARTICIPANT_COLUMNS = [
     Column("wakeup_time", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
         "Usual wake-up time the participant entered; empty if the study does not ask for it",
         "Übliche Aufwachzeit laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
+    Column("working_days", text("weekdays, separated by commas", "Wochentage auf Englisch, durch Kommas getrennt"), text(
+        "Days on which the participant usually works, e.g. Mon,Tue,Fri; empty if the study does not ask for them",
+        "Tage, an denen die Person normalerweise arbeitet, z. B. Mon,Tue,Fri; leer, wenn die Studie nicht danach "
+        "fragt")),
+    Column("work_start", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
+        "Usual start of work the participant entered; empty if the study does not ask for it",
+        "Üblicher Arbeitsbeginn laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
     Column("time_offset_minutes", NUMBER, text(
         "Participant's clock minus the clock of the computer running the bot, in minutes. Add it to a time "
         "of prompts.csv to get the participant's local time. Empty if the study does not ask for it.",

@@ -151,6 +151,8 @@ class AnalysisExporter:
             "condition_block": row["condition_block"],
             "condition_assigned_at": iso_time(row["condition_assigned_at"]),
             "wakeup_time": row["wakeup_time"],
+            "working_days": row["working_days"],
+            "work_start": row["work_start"],
             "time_offset_minutes": None if row["time_offset"] is None else round(row["time_offset"] / 60),
             "prompts_sent": row["prompts_sent"],
             "prompts_not_sent": row["prompts_not_sent"],

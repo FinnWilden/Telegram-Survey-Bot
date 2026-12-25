@@ -77,6 +77,8 @@ class ParticipantOverview(TypedDict):
     status: str
     condition: int | None
     wakeup_time: str | None
+    working_days: str | None
+    work_start: str | None
     time_offset: int | None
     participant_number: str | None
     message_count: int
@@ -788,6 +790,8 @@ class DbHandler:
         chat_id: int,
         condition: int | None = None,
         wakeup_time: str | None = None,
+        working_days: str | None = None,
+        work_start: str | None = None,
     ) -> None:
         """
         Record a completed subscription while retaining the participant's history.
@@ -795,6 +799,8 @@ class DbHandler:
         :param chat_id: The chat id
         :param condition: The condition the participant was assigned to
         :param wakeup_time: The wake-up time entered by the participant (HH:MM)
+        :param working_days: The working days the participant chose, e.g. "Mon,Tue,Fri"
+        :param work_start: The usual start of work entered by the participant (HH:MM)
         """
         timestamp = self._timestamp_now()
         with self.create_connection() as connection:
@@ -803,7 +809,7 @@ class DbHandler:
             connection.execute(COMPLETE_SUBSCRIPTION, (condition, timestamp, chat_id, number))
             connection.execute(
                 UPSERT_PARTICIPANT,
-                (chat_id, timestamp, timestamp, condition, wakeup_time),
+                (chat_id, timestamp, timestamp, condition, wakeup_time, working_days, work_start),
             )
             connection.commit()
 
@@ -968,6 +974,8 @@ class DbHandler:
                 "status": self._participant_status(bool(row["is_active"]), bool(row["has_open_survey_dates"])),
                 "condition": row["condition"],
                 "wakeup_time": row["wakeup_time"],
+                "working_days": row["working_days"],
+                "work_start": row["work_start"],
                 "time_offset": row["time_offset"],
                 "participant_number": row["participant_number"],
                 "message_count": row["message_count"],

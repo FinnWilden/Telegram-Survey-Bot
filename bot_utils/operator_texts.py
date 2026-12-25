@@ -75,6 +75,8 @@ class OperatorTexts:
     column_status: str
     column_condition: str
     column_wakeup_time: str
+    column_working_days: str
+    column_work_start: str
     column_offset: str
     column_messages: str
     column_last_message: str
@@ -164,6 +166,8 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         column_status="Status",
         column_condition="Cond.",
         column_wakeup_time="Wake-up",
+        column_working_days="Working days",
+        column_work_start="Work",
         column_offset="Offset",
         column_messages="Msgs.",
         column_last_message="Last message",
@@ -257,6 +261,8 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         column_status="Status",
         column_condition="Kond.",
         column_wakeup_time="Weckzeit",
+        column_working_days="Arbeitstage",
+        column_work_start="Arbeit",
         column_offset="Versatz",
         column_messages="Nachr.",
         column_last_message="Letzter Versand",

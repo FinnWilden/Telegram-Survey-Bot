@@ -26,8 +26,9 @@ from __future__ import annotations
 
 DEFAULT_LANGUAGE = "en"
 
-# The bot adds the expected format to subscribe_wakeup_time, subscribe_timezone and
-# subscribe_condition, e.g. " (HH:MM)".
+# The bot adds the expected format to subscribe_wakeup_time, subscribe_work_start, subscribe_timezone
+# and subscribe_condition, e.g. " (HH:MM)". weekday_names are the buttons below
+# subscribe_working_days, from Monday to Sunday.
 DEFAULT_TEXTS: dict[str, dict[str, str]] = {
     "en": {
         "welcome": "Welcome to the survey bot.",
@@ -36,6 +37,11 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "subscribe_already": "Sorry, you are already subscribed.",
         "subscribe_max_participants": "Sorry, the maximum number of participants has been reached.",
         "subscribe_wakeup_time": "Please tell me your wakeup time in the format",
+        "subscribe_working_days": "On which days do you usually work? Tap all of these days, then tap Done.",
+        "working_days_done": "Done",
+        "working_days_missing": "Please choose at least one day.",
+        "weekday_names": "Mon, Tue, Wed, Thu, Fri, Sat, Sun",
+        "subscribe_work_start": "At what time do you usually start work? Please answer in the format",
         "subscribe_condition": "Please enter your condition number",
         "subscribe_timezone": "Please tell me your current date and time in the format",
         "unsubscribe": "You will no longer get reminders for surveys.",
@@ -53,6 +59,12 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "subscribe_already": "Du bist bereits angemeldet.",
         "subscribe_max_participants": "Leider sind keine Plätze mehr frei.",
         "subscribe_wakeup_time": "Bitte gib deine Aufwachzeit ein, im Format",
+        "subscribe_working_days": "An welchen Tagen arbeitest du normalerweise? Tippe alle diese Tage an und dann "
+                                  "auf Fertig.",
+        "working_days_done": "Fertig",
+        "working_days_missing": "Bitte wähle mindestens einen Tag aus.",
+        "weekday_names": "Mo, Di, Mi, Do, Fr, Sa, So",
+        "subscribe_work_start": "Um wie viel Uhr beginnst du normalerweise mit der Arbeit? Bitte antworte im Format",
         "subscribe_condition": "Bitte gib deine Bedingungsnummer ein",
         "subscribe_timezone": "Bitte gib dein aktuelles Datum und deine aktuelle Uhrzeit ein, im Format",
         "unsubscribe": "Du bist abgemeldet und bekommst keine Umfragen mehr.",

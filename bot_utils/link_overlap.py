@@ -33,9 +33,11 @@ from datetime import datetime, time, timedelta
 
 from bot_utils.bot_enums import SurveyType
 from bot_utils.config import Config, Survey
+from bot_utils.schedule_check import EXAMPLE_WORKING_DAYS
 from bot_utils.time_util import TimeUtil
 
 EXAMPLE_WAKEUP_TIME = time(8, 0)
+EXAMPLE_WORK_START = time(9, 0)
 
 
 @dataclass(frozen=True)
@@ -66,11 +68,15 @@ def example_links(config: Config, today: datetime | None = None) -> list[tuple[d
     The survey links of the example participant in sending order, as (time, survey).
     """
     today = (today or datetime.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+    if any(survey.schedule.filters_days for survey in config.surveys.scheduled()):
+        today -= timedelta(days=today.weekday())  # Monday, so the result does not depend on today
     links: list[tuple[datetime, Survey]] = []
     for survey in config.surveys.scheduled():
         links += [
             (moment, survey)
-            for moment in TimeUtil.survey_date_times(survey.schedule, EXAMPLE_WAKEUP_TIME, today=today)
+            for moment in TimeUtil.survey_date_times(
+                survey.schedule, EXAMPLE_WAKEUP_TIME, today=today, work_start=EXAMPLE_WORK_START,
+                working_days=EXAMPLE_WORKING_DAYS)
         ]
     if config.asks_wakeup_time:
         subscribed_at = TimeUtil.get_date_time(today, EXAMPLE_WAKEUP_TIME)

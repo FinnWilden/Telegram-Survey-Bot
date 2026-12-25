@@ -75,6 +75,8 @@ PARTICIPANT_COLUMNS = [
     "messages_received",
     "last_message",
 ]
+# Added after wakeup_time if the study asks for them
+WORK_COLUMNS = ["working_days", "work_start"]
 
 DELIVERY_COLUMNS = ["sent_at", "telegram_id", "participant_number", "type", "survey"]
 
@@ -107,6 +109,7 @@ class OverviewExporter:
         participant_number_digits: int | None = None,
         language: str = DEFAULT_LANGUAGE,
         first_condition: int = 0,
+        shows_work: bool = False,
     ) -> None:
         """
         :param participant_number_digits: configured length of participant numbers (0: consecutive
@@ -114,11 +117,13 @@ class OverviewExporter:
         :param language: language of overview.txt, see OPERATOR_TEXTS; the CSV files are always
             in English, so scripts that read them work with every config
         :param first_condition: number shown for the first condition, see Config.first_condition
+        :param shows_work: True when the study asks for the working days or the start of work
         """
         self.db_handler = db_handler
         self.folder = Path(folder)
         self.participant_number_digits = participant_number_digits
         self.first_condition = first_condition
+        self.shows_work = shows_work
         self.texts = OPERATOR_TEXTS[language]
         self.logger = logging.getLogger(__name__)
         self._blocked_files: set[str] = set()
@@ -157,13 +162,18 @@ class OverviewExporter:
                 format_time(p["last_registered_at"]),
                 "" if p["condition"] is None else p["condition"] + self.first_condition,
                 blank(p["wakeup_time"]),
+                *([blank(p[name]) for name in WORK_COLUMNS] if self.shows_work else []),
                 "" if p["time_offset"] is None else round(p["time_offset"] / 60),
                 p["message_count"],
                 format_time(p["last_message_at"]),
             ]
             for p in participants
         ]
-        return self._csv(PARTICIPANT_COLUMNS, rows)
+        columns = list(PARTICIPANT_COLUMNS)
+        if self.shows_work:
+            position = columns.index("wakeup_time") + 1
+            columns[position:position] = WORK_COLUMNS
+        return self._csv(columns, rows)
 
     def _deliveries_csv(self, deliveries: list[dict]) -> str:
         rows = []
