@@ -1,5 +1,5 @@
 # This file contains the settings every study needs. All other settings are optional and
-# have a default value, e.g. language: "de" for German texts, reminders, deleting links,
+# have a default value, e.g. language: "de" for German texts and a German operator console, reminders, deleting links,
 # times after the wake-up time, conditions or time zones. The wiki explains all of them:
 # https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure
 

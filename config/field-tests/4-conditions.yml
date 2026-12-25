@@ -76,7 +76,7 @@
 #  the bot.
 #
 #  Start every field test with an empty database: once the bot runs, press u
-#  and then j (see STEP 5). If the bot asks at startup whether to reschedule
+#  and then y (see STEP 5). If the bot asks at startup whether to reschedule
 #  survey dates of an earlier test, answer n to both questions first.
 #
 # -----------------------------------------------------------------------------
@@ -126,7 +126,7 @@
 #  prepared set of materials per participant. With two conditions, only two
 #  people can take part at the same time.
 #
-#  a) Press u and j in the running bot (empty database), stop it with Ctrl + C.
+#  a) Press u and y in the running bot (empty database), stop it with Ctrl + C.
 #  b) Below, replace the line "participantsEnterCondition: true" with
 #       uniqueConditions: true
 #     (The two cannot be used together; the bot would not start.)
@@ -164,9 +164,9 @@
 #  STEP 5: AFTER THE TEST
 # -----------------------------------------------------------------------------
 #
-#  Press u in the running bot and confirm with j. The bot saves the test data
-#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
-#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
 #  ready for the next field test. Then stop the bot with Ctrl + C.
 #
 # =============================================================================

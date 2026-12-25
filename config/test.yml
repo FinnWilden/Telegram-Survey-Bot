@@ -188,7 +188,7 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"
 subscription_start_date: "2026-11-22 00:00"
 subscription_deadline: "2027-05-31 23:59"
 
-language: "de"     # Sprache aller Texte, die hier nicht stehen (Standard: "en")
+language: "de"     # Sprache des Bot-Fensters und aller Texte, die hier nicht stehen (Standard: "en")
 
 deleteSubscriptionSetupMessages: true         # Frage nach der Aufwachzeit nach der Antwort löschen
 deleteOldLinksBeforeNewLink: false            # true: vor jedem neuen Link alle alten löschen

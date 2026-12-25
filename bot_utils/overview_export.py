@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from bot_utils.db_handler import DbHandler
+from bot_utils.default_texts import DEFAULT_LANGUAGE
 from bot_utils.message_types import (
     DAILY,
     END,
@@ -41,6 +42,7 @@ from bot_utils.message_types import (
     split_message_type,
     survey_link_count,
 )
+from bot_utils.operator_texts import OPERATOR_TEXTS
 
 
 EXPORT_FOLDER = Path("export")
@@ -103,14 +105,18 @@ class OverviewExporter:
         db_handler: DbHandler,
         folder: Path = EXPORT_FOLDER,
         participant_number_digits: int | None = None,
+        language: str = DEFAULT_LANGUAGE,
     ) -> None:
         """
         :param participant_number_digits: configured length of participant numbers, or None
             when links are not completed with participant numbers
+        :param language: language of overview.txt, see OPERATOR_TEXTS; the CSV files are always
+            in English, so scripts that read them work with every config
         """
         self.db_handler = db_handler
         self.folder = Path(folder)
         self.participant_number_digits = participant_number_digits
+        self.texts = OPERATOR_TEXTS[language]
         self.logger = logging.getLogger(__name__)
         self._blocked_files: set[str] = set()
 
@@ -185,46 +191,39 @@ class OverviewExporter:
         survey_links = survey_link_count(counts)
         other = sum(counts.values()) - survey_links
 
+        texts = self.texts
+
+        def line(label: str, value: object) -> str:
+            return f"  {label + ':':<20} {value}"
+
         lines = [
-            "Telegram Survey Bot - Übersicht",
-            f"Stand: {now.strftime('%d.%m.%Y %H:%M:%S')} (wird jede Minute aktualisiert, solange der Bot läuft)",
+            texts.overview_title,
+            texts.overview_updated.format(now.strftime(texts.date_time)),
             "",
-            "TEILNEHMENDE",
-            f"  Gesamt:              {summary['total_participants']}",
-            f"  Aktiv:               {summary['active_participants']}",
-            f"  Beendet:             {summary['finished_participants']}",
-            f"  Abgemeldet:          {summary['unsubscribed_participants']}",
-            f"  Erste Anmeldung:     {format_time(summary['first_registration']) or 'unbekannt'}",
-            f"  Letzte Anmeldung:    {format_time(summary['last_registration']) or 'unbekannt'}",
+            texts.overview_participants,
+            line(texts.overview_total, summary["total_participants"]),
+            line(texts.active, summary["active_participants"]),
+            line(texts.finished, summary["finished_participants"]),
+            line(texts.unsubscribed, summary["unsubscribed_participants"]),
+            line(texts.first_registration, format_time(summary["first_registration"]) or texts.unknown),
+            line(texts.last_registration, format_time(summary["last_registration"]) or texts.unknown),
             "",
-            "NACHRICHTEN",
-            f"  Gesamt:              {sum(counts.values())}",
-            f"  Umfrage-Links:       {survey_links}",
-            *self._link_lines(counts, START, "Start-Links", by_kind.get(START, 0)),
-            *self._link_lines(counts, DAILY, "Tages-Links", by_kind.get(DAILY, 0)),
-            *self._link_lines(counts, END, "End-Links", by_kind.get(END, 0)),
-            f"  Andere Nachrichten:  {other}",
+            texts.overview_messages,
+            line(texts.overview_total, sum(counts.values())),
+            line(texts.survey_links, survey_links),
+            *self._link_lines(counts, START, texts.start_links, by_kind.get(START, 0)),
+            *self._link_lines(counts, DAILY, texts.daily_links, by_kind.get(DAILY, 0)),
+            *self._link_lines(counts, END, texts.end_links, by_kind.get(END, 0)),
+            line(texts.other_messages, other),
         ]
         if self.participant_number_digits is not None:
             lines += [
                 "",
-                "TEILNEHMERNUMMERN",
-                f"  Vergeben:            {self.db_handler.count_participant_numbers()}",
-                f"  Länge:               {self.participant_number_digits} Stellen",
+                texts.overview_numbers,
+                line(texts.overview_assigned, self.db_handler.count_participant_numbers()),
+                line(texts.overview_length, texts.digits.format(self.participant_number_digits)),
             ]
-        lines += [
-            "",
-            "WEITERE DATEIEN IN DIESEM ORDNER (öffnen z. B. mit Excel)",
-            f"  {PARTICIPANTS_FILE}  alle Teilnehmenden mit ihren Angaben und ihrem Status",
-            "                      (active = Termine stehen aus, finished = alle Termine vorbei,",
-            "                       unsubscribed = abgemeldet)",
-            f"  {DELIVERIES_FILE}    jede verschickte Nachricht mit Zeit, Typ und Umfrage",
-            "",
-            "Hinweis: Excel zeigt Teilnehmernummern ohne führende Nullen an (04711 wird zu 4711).",
-            "In der Datei selbst und in den Umfrage-Links steht die Nummer vollständig.",
-            "",
-            "Die Dateien werden vom Bot überschrieben. Zum Bearbeiten bitte eine Kopie anlegen.",
-        ]
+        lines += ["", *texts.overview_notes]
         return "\n".join(lines) + "\n"
 
     # ------------------------------------------------------------------

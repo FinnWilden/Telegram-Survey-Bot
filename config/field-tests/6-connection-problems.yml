@@ -73,7 +73,7 @@
 #  Ctrl + C stops the bot. Use a computer whose internet connection you can switch
 #  off (Wi-Fi off or network cable out) and that you do not control remotely.
 #
-#  Start with an empty database: once the bot runs, press u and then j (see
+#  Start with an empty database: once the bot runs, press u and then y (see
 #  STEP 5). If the bot asks at startup whether to reschedule survey dates of an
 #  earlier test, answer n to both questions first.
 #  Do this only once, before the test. When you restart the bot DURING the test,
@@ -151,7 +151,7 @@
 #  STEP 4: TRY IT YOURSELF (optional)
 # -----------------------------------------------------------------------------
 #
-#  Before each part: press u and j, then subscribe again with the current time.
+#  Before each part: press u and y, then subscribe again with the current time.
 #
 #  a) The computer sleeps: put the computer running the bot to sleep right after
 #     the "onTime" link and wake it up at 10:07.
@@ -181,9 +181,9 @@
 #  STEP 5: AFTER THE TEST
 # -----------------------------------------------------------------------------
 #
-#  Press u in the running bot and confirm with j. The bot saves the test data
-#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
-#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
 #  ready for the next field test. Then stop the bot with Ctrl + C.
 #
 # =============================================================================

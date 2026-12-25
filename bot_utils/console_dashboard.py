@@ -38,6 +38,7 @@ from rich.table import Table
 from rich.text import Text
 
 from bot_utils.db_handler import DbHandler
+from bot_utils.default_texts import DEFAULT_LANGUAGE
 from bot_utils.message_types import (
     DAILY,
     END,
@@ -48,6 +49,7 @@ from bot_utils.message_types import (
     split_message_type,
     survey_link_count,
 )
+from bot_utils.operator_texts import OPERATOR_TEXTS, OperatorTexts
 from bot_utils.overview_export import EXPORT_FOLDER
 
 
@@ -61,31 +63,24 @@ CONTROL_PANEL_LINES = 3
 
 # Participant columns that are hidden, in this order, when the terminal is too narrow.
 # The participant's own answers (condition, wake-up time, offset) always stay visible.
-OPTIONAL_PARTICIPANT_COLUMNS = ("Letzte Anm.", "Letzter Versand", "Erste Anm.", "Nachr.")
-
-MESSAGE_KIND_LABELS = {
-    START: "Start-Link",
-    DAILY: "Tages-Link",
-    END: "End-Link",
-    REMINDER: "Erinnerung",
-    MESSAGE: "Bot-Nachricht",
-}
+OPTIONAL_PARTICIPANT_COLUMNS = ("last_registration", "last_message", "first_registration", "messages")
 
 
-def message_type_label(message_type: str) -> str:
+def message_type_label(message_type: str, texts: OperatorTexts) -> str:
     """
-    E.g. "DAILY:morning" -> "Tages-Link (morning)".
+    E.g. "DAILY:morning" -> "Daily link (morning)".
     """
     kind, survey_name = split_message_type(message_type)
-    label = MESSAGE_KIND_LABELS.get(kind, kind)
+    labels = {
+        START: texts.start_link,
+        DAILY: texts.daily_link,
+        END: texts.end_link,
+        REMINDER: texts.reminder,
+        MESSAGE: texts.bot_message,
+    }
+    label = labels.get(kind, kind)
     return f"{label} ({survey_name})" if survey_name else label
 
-# Status of a participant -> (label, style) in the participant view
-PARTICIPANT_STATUS_LABELS = {
-    "active": ("Aktiv", "green"),
-    "finished": ("Beendet", "cyan"),
-    "unsubscribed": ("Abgemeldet", "dim"),
-}
 
 VIEW_COMMANDS = {
     "d": "dashboard",
@@ -94,8 +89,8 @@ VIEW_COMMANDS = {
 }
 
 NEW_SURVEY_KEY = "u"
-ARCHIVE_LABEL_EXAMPLE = "abgeschlossen_<Datum>_<Uhrzeit>"
-CONFIRM_KEYS = ("j", "y")
+ARCHIVE_LABEL = "closed_"      # followed by date and time, the same in every language
+CONFIRM_KEYS = ("j", "y")      # both work in every language
 
 
 class _KeyReader:
@@ -196,17 +191,20 @@ class ConsoleDashboard:
         console: Console,
         participant_number_digits: int | None = None,
         new_survey: Callable[[], str] | None = None,
+        language: str = DEFAULT_LANGUAGE,
     ) -> None:
         """
         :param participant_number_digits: configured length of the participant numbers,
             or None when links are not completed with participant numbers
         :param new_survey: closes the running survey and starts a new one (key u, after a
             confirmation); returns a short note where the old survey was saved
+        :param language: language of all labels, see OPERATOR_TEXTS
         """
         self.db_handler = db_handler
         self.console = console
         self.participant_number_digits = participant_number_digits
         self.new_survey = new_survey
+        self.texts = OPERATOR_TEXTS[language]
         self.view = "dashboard"
         self.page = 0
         self.confirming_new_survey = False
@@ -222,19 +220,25 @@ class ConsoleDashboard:
     # Formatting
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _format_timestamp(value: str | None, fmt: str = "%d.%m.%Y %H:%M:%S") -> str:
+    def _format_timestamp(self, value: str | None, fmt: str | None = None) -> str:
         if value is None:
-            return "Unbekannt"
+            return self.texts.unknown
 
         try:
-            return datetime.fromisoformat(value).astimezone().strftime(fmt)
+            return datetime.fromisoformat(value).astimezone().strftime(fmt or self.texts.date_time)
         except ValueError:
             return value
 
-    @classmethod
-    def _format_short_timestamp(cls, value: str | None) -> str:
-        return cls._format_timestamp(value, "%d.%m. %H:%M")
+    def _format_short_timestamp(self, value: str | None) -> str:
+        return self._format_timestamp(value, self.texts.short_date_time)
+
+    def _format_status(self, status: str) -> Text:
+        label, style = {
+            "active": (self.texts.active, "green"),
+            "finished": (self.texts.finished, "cyan"),
+            "unsubscribed": (self.texts.unsubscribed, "dim"),
+        }[status]
+        return Text(label, style)
 
     @staticmethod
     def _format_offset(seconds: int | None) -> str:
@@ -262,7 +266,7 @@ class ConsoleDashboard:
             if command in CONFIRM_KEYS:
                 self._start_new_survey()
             else:
-                self.notice = ("Abgebrochen, die Umfrage läuft unverändert weiter.", "yellow")
+                self.notice = (self.texts.new_survey_cancelled, "yellow")
             return
 
         if command in VIEW_COMMANDS:
@@ -281,14 +285,11 @@ class ConsoleDashboard:
             saved = self.new_survey()
         except Exception as err:  # the old survey simply continues; show why
             self.logger.exception("Could not start a new survey, the current survey continues unchanged")
-            self.notice = (
-                f"Neue Umfrage konnte nicht gestartet werden, die bisherige läuft unverändert weiter: {err}",
-                "bold red",
-            )
+            self.notice = (self.texts.new_survey_failed.format(err), "bold red")
             return
         self.view = "dashboard"
         self.page = 0
-        self.notice = (f"Neue Umfrage gestartet, die bisherige ist abgeschlossen. {saved}", "bold green")
+        self.notice = (self.texts.new_survey_started.format(saved), "bold green")
 
     def _enqueue_key(self, loop: asyncio.AbstractEventLoop, key: str) -> None:
         try:
@@ -316,8 +317,7 @@ class ConsoleDashboard:
         except Exception as err:  # keep the dashboard alive, e.g. while the database is locked
             return Group(
                 Panel(
-                    f"Daten konnten gerade nicht geladen werden: {err}\n"
-                    f"Neuer Versuch in {REFRESH_SECONDS} Sekunden.",
+                    f"{self.texts.loading_failed.format(err)}\n{self.texts.retry_in.format(REFRESH_SECONDS)}",
                     title="Telegram Survey Bot",
                     border_style="red",
                 ),
@@ -331,7 +331,7 @@ class ConsoleDashboard:
         page_count = max(1, math.ceil(len(rows) / per_page))
         self.page = min(self.page, page_count - 1)
         start = self.page * per_page
-        return rows[start:start + per_page], f"Seite {self.page + 1}/{page_count} · {len(rows)} Einträge"
+        return rows[start:start + per_page], self.texts.page.format(self.page + 1, page_count, len(rows))
 
     def _render_summary(self) -> Panel:
         summary = self.db_handler.get_dashboard_summary()
@@ -344,159 +344,152 @@ class ConsoleDashboard:
         table.add_column(justify="right")
         table.add_column(style="bold")
         table.add_column(justify="right")
+        texts = self.texts
         table.add_row(
-            "Teilnehmende gesamt",
-            str(summary["total_participants"]),
-            "Aktiv",
-            str(summary["active_participants"]),
+            texts.participants_total, str(summary["total_participants"]),
+            texts.active, str(summary["active_participants"]),
         )
         table.add_row(
-            "Beendet",
-            str(summary["finished_participants"]),
-            "Abgemeldet",
-            str(summary["unsubscribed_participants"]),
+            texts.finished, str(summary["finished_participants"]),
+            texts.unsubscribed, str(summary["unsubscribed_participants"]),
         )
         table.add_row(
-            "Erste Anmeldung",
-            self._format_timestamp(summary["first_registration"]),
-            "Letzte Anmeldung",
-            self._format_timestamp(summary["last_registration"]),
+            texts.first_registration, self._format_timestamp(summary["first_registration"]),
+            texts.last_registration, self._format_timestamp(summary["last_registration"]),
         )
         table.add_row(
-            "Nachrichten gesamt",
-            str(sum(counts.values())),
-            "Umfrage-Links",
-            str(survey_links),
+            texts.messages_total, str(sum(counts.values())),
+            texts.survey_links, str(survey_links),
         )
         table.add_row(
-            "Start-Links",
-            str(by_kind.get(START, 0)),
-            "Tages-Links",
-            str(by_kind.get(DAILY, 0)),
+            texts.start_links, str(by_kind.get(START, 0)),
+            texts.daily_links, str(by_kind.get(DAILY, 0)),
         )
         table.add_row(
-            "End-Links",
-            str(by_kind.get(END, 0)),
-            "Andere Nachrichten",
-            str(sum(counts.values()) - survey_links),
+            texts.end_links, str(by_kind.get(END, 0)),
+            texts.other_messages, str(sum(counts.values()) - survey_links),
         )
         if self.participant_number_digits is not None:
             table.add_row(
-                "Nummern vergeben",
-                str(self.db_handler.count_participant_numbers()),
-                "Nummernlänge",
-                f"{self.participant_number_digits} Stellen",
+                texts.numbers_assigned, str(self.db_handler.count_participant_numbers()),
+                texts.number_length, texts.digits.format(self.participant_number_digits),
             )
-        return Panel(table, title="Telegram Survey Bot · Live-Übersicht", border_style="cyan")
+        return Panel(table, title=texts.dashboard_title, border_style="cyan")
 
     def _render_participants(self) -> Table:
         rows, page_info = self._paginate(self.db_handler.get_participant_overview())
 
-        columns: list[tuple[str, str, Callable[[Any], str | Text]]] = [
-            ("Telegram-ID", "right", lambda p: str(p["chat_id"])),
+        texts = self.texts
+        # (key, header, alignment, content)
+        columns: list[tuple[str, str, str, Callable[[Any], str | Text]]] = [
+            ("telegram_id", texts.column_telegram_id, "right", lambda p: str(p["chat_id"])),
             *(
-                [("Nr.", "right", lambda p: self._format_optional(p["participant_number"]))]
+                [("number", texts.column_number, "right", lambda p: self._format_optional(p["participant_number"]))]
                 if self.participant_number_digits is not None else []
             ),
-            ("Erste Anm.", "left", lambda p: self._format_short_timestamp(p["first_registered_at"])),
-            ("Letzte Anm.", "left", lambda p: self._format_short_timestamp(p["last_registered_at"])),
-            ("Status", "left", lambda p: Text(*PARTICIPANT_STATUS_LABELS[p["status"]])),
-            ("Kond.", "right", lambda p: self._format_optional(p["condition"])),
-            ("Weckzeit", "left", lambda p: self._format_optional(p["wakeup_time"])),
-            ("Versatz", "right", lambda p: self._format_offset(p["time_offset"])),
-            ("Nachr.", "right", lambda p: str(p["message_count"])),
-            ("Letzter Versand", "left", lambda p: self._format_short_timestamp(p["last_message_at"])),
+            ("first_registration", texts.column_first_registration, "left",
+             lambda p: self._format_short_timestamp(p["first_registered_at"])),
+            ("last_registration", texts.column_last_registration, "left",
+             lambda p: self._format_short_timestamp(p["last_registered_at"])),
+            ("status", texts.column_status, "left", lambda p: self._format_status(p["status"])),
+            ("condition", texts.column_condition, "right", lambda p: self._format_optional(p["condition"])),
+            ("wakeup_time", texts.column_wakeup_time, "left", lambda p: self._format_optional(p["wakeup_time"])),
+            ("offset", texts.column_offset, "right", lambda p: self._format_offset(p["time_offset"])),
+            ("messages", texts.column_messages, "right", lambda p: str(p["message_count"])),
+            ("last_message", texts.column_last_message, "left",
+             lambda p: self._format_short_timestamp(p["last_message_at"])),
         ]
-        cells = [[render(participant) for _, _, render in columns] for participant in rows]
+        cells = [[render(participant) for _, _, _, render in columns] for participant in rows]
 
-        visible = self._fit_columns([header for header, _, _ in columns], cells)
-        caption_parts = [page_info, "Versatz = Uhrzeit der Person minus Serverzeit"]
+        visible = self._fit_columns([(key, header) for key, header, _, _ in columns], cells)
+        caption_parts = [page_info, texts.offset_hint]
         if len(visible) < len(columns):
-            caption_parts.append("weitere Spalten bei breiterem Fenster")
+            caption_parts.append(texts.more_columns_hint)
         # The page size assumes a one-line caption, so drop hints that would wrap.
         while len(caption_parts) > 1 and cell_len(" · ".join(caption_parts)) > self.console.width:
             caption_parts.pop()
         caption = " · ".join(caption_parts)
 
-        table = Table(title="Teilnehmende und ihre Angaben", caption=caption, expand=True)
+        table = Table(title=texts.participants_title, caption=caption, expand=True)
         for index in visible:
-            header, justify, _ = columns[index]
+            _, header, justify, _ = columns[index]
             table.add_column(header, justify=justify, no_wrap=True)
         for row in cells:
             table.add_row(*(row[index] for index in visible))
 
         return table
 
-    def _fit_columns(self, headers: list[str], cells: list[list[str | Text]]) -> list[int]:
+    def _fit_columns(self, columns: list[tuple[str, str]], cells: list[list[str | Text]]) -> list[int]:
         """
-        Return the indices of the columns that fit into the terminal width.
+        Return the indices of the columns (key, header) that fit into the terminal width.
         """
         widths = [
             max([cell_len(header)] + [cell_len(str(row[index])) for row in cells])
-            for index, header in enumerate(headers)
+            for index, (_, header) in enumerate(columns)
         ]
-        visible = list(range(len(headers)))
+        keys = [key for key, _ in columns]
+        visible = list(range(len(columns)))
 
         def table_width() -> int:
             # each column: content + 2 padding + 1 border, plus the closing border
             return sum(widths[index] + 3 for index in visible) + 1
 
-        for header in OPTIONAL_PARTICIPANT_COLUMNS:
+        for key in OPTIONAL_PARTICIPANT_COLUMNS:
             if table_width() <= self.console.width:
                 break
-            visible.remove(headers.index(header))
+            visible.remove(keys.index(key))
 
         return visible
 
     def _render_messages(self) -> Table:
         rows, page_info = self._paginate(self.db_handler.get_recent_outbound_messages())
 
-        table = Table(title="Letzte 100 versendete Nachrichten", caption=page_info, expand=True)
-        table.add_column("Versandzeit", no_wrap=True)
-        table.add_column("Telegram-ID", justify="right", no_wrap=True)
-        table.add_column("Typ", no_wrap=True)
+        table = Table(title=self.texts.messages_title, caption=page_info, expand=True)
+        table.add_column(self.texts.column_sent_at, no_wrap=True)
+        table.add_column(self.texts.column_telegram_id, justify="right", no_wrap=True)
+        table.add_column(self.texts.column_type, no_wrap=True)
 
         for message in rows:
             table.add_row(
                 self._format_timestamp(message["sent_at"]),
                 str(message["chat_id"]),
-                message_type_label(message["message_type"]),
+                message_type_label(message["message_type"], self.texts),
             )
 
         return table
 
     def _render_new_survey_question(self) -> Panel:
         active = self.db_handler.get_dashboard_summary()["active_participants"]
+        texts = self.texts
+        archive = f"{ARCHIVE_LABEL}{texts.archive_date}"
         text = Text()
-        text.append("Die laufende Umfrage wird abgeschlossen und eine neue mit derselben Config gestartet:\n\n")
-        text.append("  • Die Datenbank wird gesichert als ")
-        text.append(str(self.db_handler.archive_file(ARCHIVE_LABEL_EXAMPLE)), style="bold")
-        text.append(",\n    die Übersichtsdateien im Ordner ")
-        text.append(f"{EXPORT_FOLDER / ARCHIVE_LABEL_EXAMPLE}{os.sep}", style="bold")
+        text.append(f"{texts.new_survey_intro}\n\n")
+        text.append(f"  • {texts.new_survey_database} ")
+        text.append(str(self.db_handler.archive_file(archive)), style="bold")
+        text.append(f",\n    {texts.new_survey_files} ")
+        text.append(f"{EXPORT_FOLDER / archive}{os.sep}", style="bold")
         text.append(".\n")
-        text.append("  • Danach ist die Datenbank leer: keine Teilnehmenden, keine geplanten Termine.\n")
+        text.append(f"  • {texts.new_survey_empty}\n")
         if active:
-            text.append(
-                f"    {active} aktive Teilnehmende bekommen keine weiteren Links und keine Erinnerung.\n",
-                style="bold yellow",
-            )
-        text.append("  • Alle können sich mit /subscribe neu anmelden; Teilnehmernummern werden neu vergeben.\n")
-        text.append("  • Bereits geplante Link-Löschungen werden weiterhin ausgeführt.\n\n")
-        text.append("Bist du sicher?", style="bold")
-        return Panel(text, title="Neue Umfrage starten?", border_style="red")
+            text.append(f"    {texts.new_survey_active.format(active)}\n", style="bold yellow")
+        text.append(f"  • {texts.new_survey_subscribe}\n")
+        text.append(f"  • {texts.new_survey_deletions}\n\n")
+        text.append(texts.new_survey_sure, style="bold")
+        return Panel(text, title=texts.new_survey_title, border_style="red")
 
     def _render_controls(self) -> Panel:
+        texts = self.texts
         if self.confirming_new_survey:
-            controls = "[bold]j[/] Ja, Umfrage abschließen und neu starten   [bold]jede andere Taste[/] Abbrechen"
+            keys = [(texts.confirm_key, texts.confirm_new_survey), (texts.any_other_key, texts.cancel)]
         else:
-            controls = "[bold]d[/] Dashboard   [bold]p[/] Teilnehmende   [bold]v[/] Versandverlauf"
+            keys = [("d", "Dashboard"), ("p", texts.key_participants), ("v", texts.key_messages)]
             if self.view != "dashboard":
-                controls += "   [bold]n[/]/[bold]b[/] Seite vor/zurück"
+                keys.append(("n[/]/[bold]b", texts.key_pages))
             if self.new_survey is not None:
-                controls += "   [bold]u[/] Neue Umfrage"
-            controls += "   [bold]Strg+C[/] Bot beenden"
+                keys.append((NEW_SURVEY_KEY, texts.key_new_survey))
+            keys.append((f"{texts.ctrl}+C", texts.key_stop))
 
-        content = Text.from_markup(controls)
+        content = Text.from_markup("   ".join(f"[bold]{key}[/] {label}" for key, label in keys))
         if self.notice is not None:
             notice_text, style = self.notice
             content = Text.assemble((notice_text, style), "\n", content)
