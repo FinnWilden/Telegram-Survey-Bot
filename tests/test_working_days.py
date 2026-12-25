@@ -15,6 +15,7 @@ from telegram.warnings import PTBUserWarning
 import bot
 from bot_utils.analysis_export import PARTICIPANTS_FILE, AnalysisExporter
 from bot_utils.config import Config
+from bot_utils.config_lines import ConfigLines
 from bot_utils.config_validator import ConfigValidationException, ConfigValidator
 from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.overview_export import OverviewExporter
@@ -197,8 +198,8 @@ def test_the_names_on_the_buttons_must_be_complete(config_dict):
     ({"times": ["23:50"]}, 10, "the survey at 23:50 could be sent on the day before or after"),
     ({"times": ["23:50"]}, 9, None),
     ({"delayMinutesAfterWorkStart": 10}, 10, None),
-    ({"delayMinutesAfterWorkStart": 0}, 10, "the survey 0 minutes after the start of work could be sent before it"),
-    ({"delayMinutesAfterWakeup": 5}, 10, "the survey 5 minutes after the wake-up time could be sent before it"),
+    ({"delayMinutesAfterWorkStart": 0}, 10, "the survey 0 minutes after the wake-up time or start of work could be sent before it"),
+    ({"delayMinutesAfterWakeup": 5}, 10, "the survey 5 minutes after the wake-up time or start of work could be sent before it"),
     # the last one of a day and the first one of the next day
     ({"delayMinutesAfterWorkStart": [60, 1439]}, 40, "only 61 minutes apart"),
 ])
@@ -227,11 +228,11 @@ def test_older_configs_with_a_large_shift_still_start_with_a_warning(config_dict
     schedule = {"surveyDays": "1-7", "times": ["00:05", "10:00", "10:30"], "randomTimeShiftMinutes": 30}
     config = make_config(config_dict, schedule)
     ConfigValidator.validate_config(config)
-    monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config), raising=False)
+    monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config, lines=ConfigLines(), config_file="config.yml"), raising=False)
 
-    bot.warn_about_schedules()
+    bot.warn_about_config()
 
-    assert "'randomTimeShiftMinutes' of daily survey 'daily' is 30" in caplog.text
+    assert "Survey 'daily' in 'surveys.daily': 'schedule.randomTimeShiftMinutes' is 30" in caplog.text
     assert "only 30 minutes apart" in caplog.text and "With at most 14" in caplog.text
 
 
@@ -261,9 +262,9 @@ def test_an_end_survey_in_the_middle_of_a_longer_study_is_reported(config_dict, 
         end_schedule={"times": ["18:00"], **end})
     assert [(survey.name, daily.name) for survey, daily in ends_too_early(config.surveys)] == (
         [("end", "daily")] if too_early else [])
-    monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config), raising=False)
-    bot.warn_about_schedules()
-    assert ("end survey 'end' can come before the last link of daily survey 'daily'" in caplog.text) is too_early
+    monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config, lines=ConfigLines(), config_file="config.yml"), raising=False)
+    bot.warn_about_config()
+    assert ("The end survey 'end' can come before the last link of 'daily'" in caplog.text) is too_early
 
 
 def test_overlapping_links_are_found_on_every_day_of_the_week(config_dict):

@@ -27,11 +27,11 @@ without the block keep the numbers from 0 they always had (see Config.condition_
 from __future__ import annotations
 
 import random
-import re
 from dataclasses import dataclass
 
-# Codes stand in links, so they only consist of characters that need no encoding there
-CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+from bot_utils.config_messages import ConfigProblem
+from bot_utils.config_rules import RULES
+
 RANDOM_CODES = "random"
 
 # Characters of generated codes, without those that are easily mixed up (I, O, 0, 1)
@@ -53,29 +53,26 @@ def is_whole_number(value: object, minimum: int, maximum: int | None = None) -> 
             and value >= minimum and (maximum is None or value <= maximum))
 
 
-def parse_conditions(block: object, errors: list[str]) -> Conditions | None:
+def parse_conditions(block: object, errors: list[ConfigProblem]) -> Conditions | None:
     """
     Read the block 'conditions' of the config. Collects an error for every wrong value.
     """
     if block is None:
         return None
     if not isinstance(block, dict):
-        errors.append("'conditions' must consist of settings such as 'count', indented below it.")
+        errors.append(ConfigProblem("E206", "conditions", setting="conditions", example="count"))
         return None
 
     count = block.get("count")
-    if not is_whole_number(count, 2):
-        errors.append("'conditions.count' must be a whole number of at least 2. It is the number of conditions "
-                      "(groups) of the study. Remove the block 'conditions' if the study has none.")
+    if not RULES["conditions.count"].accepts(count):
+        errors.append(ConfigProblem("E231", "conditions.count"))
         return None
     conditions = Conditions(count=count)
 
     if "blockSize" in block:
         size = block["blockSize"]
         if not is_whole_number(size, count) or size % count:
-            errors.append(f"'conditions.blockSize' must be a multiple of the number of conditions ({count}), e.g. "
-                          f"{2 * count}. Every block of this many participants then contains each condition equally "
-                          "often. Remove the line to assign everyone independently of the others.")
+            errors.append(ConfigProblem("E232", "conditions.blockSize", count=count, example=2 * count))
         else:
             conditions.blockSize = size
     if "codes" in block:
@@ -84,7 +81,8 @@ def parse_conditions(block: object, errors: list[str]) -> Conditions | None:
     return conditions
 
 
-def parse_codes(value: object, setting: str, numbers: dict[int, int], errors: list[str]) -> dict[int, str | None]:
+def parse_codes(value: object, setting: str, numbers: dict[int, int],
+                errors: list[ConfigProblem]) -> dict[int, str | None]:
     """
     Read the codes of a config: "random", a list with one code per value, or codes for some of the
     values such as {1: "X4"}; the others are generated.
@@ -106,15 +104,14 @@ def parse_codes(value: object, setting: str, numbers: dict[int, int], errors: li
         given = None
     shown = ", ".join(map(str, numbers))
     if given is None or not set(given) <= set(numbers):
-        errors.append(f"'{setting}' must be \"random\", a list with {len(numbers)} codes (for {shown}), or codes with "
-                      f"their number, e.g. {{{next(iter(numbers))}: \"X4\"}}. Allowed numbers: {shown}.")
+        errors.append(ConfigProblem("E233", setting, setting=setting, count=len(numbers), numbers=shown,
+                                    first=next(iter(numbers))))
         return result
 
-    if not all(isinstance(code, str) and CODE_PATTERN.match(code) for code in given.values()):
-        errors.append(f"'{setting}' may only contain texts in quotes with letters (a-z, A-Z), digits, '-' and '_', "
-                      "at most 20 characters each, e.g. \"X4\".")
+    if not all(map(RULES[setting].accepts, given.values())):
+        errors.append(ConfigProblem("E234", setting, setting=setting))
     elif len(set(given.values())) < len(given):
-        errors.append(f"'{setting}' contains a code more than once. Every value needs its own code.")
+        errors.append(ConfigProblem("E235", setting, setting=setting))
     else:
         result.update({numbers[key]: code for key, code in given.items()})
     return result

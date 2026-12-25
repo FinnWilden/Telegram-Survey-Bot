@@ -159,7 +159,7 @@ def test_no_startup_warning_without_overlap(tmp_path, config_dict, monkeypatch, 
     make_study(tmp_path, config_dict, monkeypatch)  # one daily and one end link a day apart
     caplog.set_level(logging.WARNING)
 
-    bot.warn_about_link_overlaps()
+    bot.warn_about_config()
 
     assert "overlap" not in caplog.text
 

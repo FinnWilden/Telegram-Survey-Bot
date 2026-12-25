@@ -64,24 +64,23 @@ def shift_overtakes(schedule: SurveySchedule) -> int | None:
     return gap if gap is not None and schedule.randomTimeShiftMinutes > largest_safe_shift(gap) else None
 
 
-def shift_leaves_day(schedule: SurveySchedule) -> str | None:
+def shift_leaves_day(schedule: SurveySchedule) -> tuple[str, dict[str, object]] | None:
     """
-    Why the random time shift can move a date to another day, or None. With fixed times, this
-    depends on midnight. Otherwise, a survey must not come before the wake-up time or the start of
-    work, which can be shortly after midnight.
+    Whether the random time shift can move a date to another day. With fixed times, this depends on
+    midnight. Otherwise, a survey must not come before the wake-up time or the start of work, which
+    can be shortly after midnight.
+
+    :return: the code of the error with the values for its text, or None
     """
     shift = schedule.randomTimeShiftMinutes
     for moment in schedule.times:
         minutes = moment.hour * 60 + moment.minute
         if minutes < shift or minutes + shift >= DAY_MINUTES:
-            return f"the survey at {moment.strftime('%H:%M')} could be sent on the day before or after"
-    for key, delays, event in (
-        ("delayMinutesAfterWorkStart", schedule.delayMinutesAfterWorkStart, "start of work"),
-        ("delayMinutesAfterWakeup", schedule.delayMinutesAfterWakeup, "wake-up time"),
-    ):
+            return "E442", {"time": moment.strftime("%H:%M")}
+    for setting in ("delayMinutesAfterWorkStart", "delayMinutesAfterWakeup"):
+        delays = getattr(schedule, setting)
         if delays and delays[0] < shift:
-            return (f"the survey {delays[0]} minutes after the {event} could be sent before it, and even on the day "
-                    f"before. The numbers in '{key}' must be at least {shift}")
+            return "E443", {"delay": delays[0], "setting": setting}
     return None
 
 

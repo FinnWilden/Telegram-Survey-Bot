@@ -261,7 +261,7 @@ def test_warning_when_only_some_links_carry_the_prompt_id(
         tmp_path, config_dict, monkeypatch, caplog, with_id, warned):
     Study(tmp_path, config_dict, monkeypatch, survey_settings={name: with_prompt(name) for name in with_id})
 
-    bot.warn_about_missing_prompt_ids()
+    bot.warn_about_config()
 
     assert ("{prompt}" in caplog.text) is (warned is not None)
     assert (warned or "") in caplog.text

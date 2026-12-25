@@ -33,6 +33,7 @@ from datetime import datetime, time, timedelta
 
 from bot_utils.bot_enums import SurveyType
 from bot_utils.config import Config, Survey
+from bot_utils.default_texts import DEFAULT_LANGUAGE
 from bot_utils.schedule_check import EXAMPLE_WORKING_DAYS
 from bot_utils.time_util import TimeUtil
 
@@ -47,17 +48,19 @@ class LinkOverlap:
     next_link_after: timedelta   # time between the two links
     deleted_after: timedelta     # when the first link is deleted, counted from its sending
 
-    def describe(self) -> str:
-        return (
-            f"{self.link} -> {self.next_link}: the link is deleted {_minutes(self.deleted_after)} "
-            f"after sending, the next link comes after {_minutes(self.next_link_after)}"
-        )
+    def describe(self, language: str = DEFAULT_LANGUAGE) -> str:
+        text = {
+            "en": "%s -> %s: the link is deleted %s after sending, the next link comes after %s",
+            "de": "%s -> %s: der Link wird %s nach dem Senden gelöscht, der nächste kommt nach %s",
+        }[language]
+        return text % (self.link, self.next_link, _minutes(self.deleted_after, language),
+                       _minutes(self.next_link_after, language))
 
 
-def _minutes(value: timedelta) -> str:
+def _minutes(value: timedelta, language: str) -> str:
     minutes = round(value.total_seconds() / 60)
     if minutes >= 60 * 24 and minutes % (60 * 24) == 0:
-        return f"{minutes // (60 * 24)} day(s)"
+        return f"{minutes // (60 * 24)} {'Tag(e)' if language == 'de' else 'day(s)'}"
     if minutes >= 60 and minutes % 60 == 0:
         return f"{minutes // 60} h"
     return f"{minutes} min"
@@ -104,7 +107,8 @@ def _deletion_time(config: Config, links: list[tuple[datetime, Survey]], index: 
     return min(candidates) if candidates else None
 
 
-def find_link_overlaps(config: Config, today: datetime | None = None) -> list[LinkOverlap]:
+def find_link_overlaps(config: Config, today: datetime | None = None,
+                       language: str = DEFAULT_LANGUAGE) -> list[LinkOverlap]:
     """
     Every survey whose link is deleted only after the next link arrived, once per pair of
     surveys with the largest overlap. Empty when deleteOldLinksBeforeNewLink is on, because
@@ -112,6 +116,8 @@ def find_link_overlaps(config: Config, today: datetime | None = None) -> list[Li
 
     Links that are never deleted are not reported: keeping them is a choice, not an overlap.
     Start links that are sent together at the subscription are not reported either.
+
+    :param language: of the names of the surveys in the result
     """
     if config.deleteOldLinksBeforeNewLink:
         return []
@@ -131,7 +137,8 @@ def find_link_overlaps(config: Config, today: datetime | None = None) -> list[Li
         if deleted_at is None or deleted_at <= next_at:
             continue
 
-        overlap = LinkOverlap(survey.describe(), next_survey.describe(), next_at - sent_at, deleted_at - sent_at)
+        overlap = LinkOverlap(
+            survey.describe(language), next_survey.describe(language), next_at - sent_at, deleted_at - sent_at)
         key = (survey.name, next_survey.name)
         known = overlaps.get(key)
         if known is None or overlap.deleted_after - overlap.next_link_after > known.deleted_after - known.next_link_after:

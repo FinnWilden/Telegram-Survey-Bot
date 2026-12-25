@@ -20,18 +20,25 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from dataclasses import InitVar, dataclass, field, fields
+from dataclasses import MISSING, InitVar, dataclass, field, fields, replace
 from datetime import date, datetime, time
 from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
 from bot_utils.conditions import Conditions, is_whole_number, parse_codes, parse_conditions
+from bot_utils.config_messages import SURVEY_KINDS, ConfigProblem
+from bot_utils.config_rules import (
+    DATE_TIME_FORMAT,
+    MAX_PARTICIPANT_NUMBER_DIGITS,
+    MAX_SURVEY_DAY_IN_RANGE,
+    MAX_SURVEY_NAME_LENGTH,
+    RULES,
+)
 from bot_utils.default_texts import (
     DEFAULT_HELP_TEXTS,
     DEFAULT_LANGUAGE,
     DEFAULT_REMINDER_MESSAGES,
     DEFAULT_TEXTS,
-    LANGUAGES,
 )
 from bot_utils.problem_reports import ProblemReportSettings, parse_problem_reports
 from bot_utils.randomisation import (
@@ -79,17 +86,6 @@ DEFAULT_MAX_SEND_DELAY_MINUTES = 15
 # Column separator of the files for the data analysis; ";" opens in Excel with a double click,
 # also with German regional settings
 DEFAULT_EXPORT_SEPARATOR = ";"
-EXPORT_SEPARATORS = (";", ",", "\t")
-
-# SQLite integers hold at most 19 digits; 18 keeps every number of that length storable.
-MAX_PARTICIPANT_NUMBER_DIGITS = 18
-MAX_PARTICIPANT_NUMBER_START = 10 ** 12
-PARTICIPANT_NUMBER_PREFIX = re.compile(r"^[A-Za-z0-9_-]{1,10}$")
-
-# Survey names are part of the reminder buttons' callback data, which Telegram limits to
-# 64 bytes, and appear in log messages, job ids and the export files.
-MAX_SURVEY_NAME_LENGTH = 40
-SURVEY_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,%d}$" % MAX_SURVEY_NAME_LENGTH)
 
 # Section of 'surveys' -> survey type
 SURVEY_SECTIONS = {
@@ -137,9 +133,6 @@ REMINDER_KEYS = ("enabled", "delayHours", "message")
 FORMER_BLOCK = "linkDeletionSettings"
 FORMER_BLOCK_KEYS = ("deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages")
 
-# The start of work is one time for all days, so a later survey could belong to the next working day
-MAX_WORK_START_DELAY = 24 * 60 - 1
-
 # Settings of the config format before the 'surveys' section existed. A config that still
 # contains one of them is rejected with an explanation (see startup_errors.old_config_format).
 OLD_TOP_LEVEL_SETTINGS = (
@@ -181,22 +174,22 @@ TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 # A day or a range of days in 'surveyDays', e.g. "8" or "1-7" (word processors turn "-" into "–")
 DAYS_PATTERN = re.compile(r"^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$")
-MAX_SURVEY_DAY_IN_RANGE = 3650
-
 
 class ConfigValidationException(Exception):
     """
     Exception for config validation errors.
     """
-    message_list: list[str]
+    message_list: list[ConfigProblem]
+    config: Config | None        # the settings that could be read, to look for more errors
 
-    def __init__(self, message_list: list[str]) -> None:
+    def __init__(self, message_list: list[ConfigProblem], config: Config | None = None) -> None:
         """
         Constructor.
 
         :param message_list: list with error messages
         """
         self.message_list = message_list
+        self.config = config
         super().__init__("\n".join(message_list))
 
 
@@ -341,14 +334,11 @@ class Survey:
         """
         return f"{REMINDER_TYPE_PREFIX}:{self.name}"
 
-    def describe(self) -> str:
+    def describe(self, language: str = DEFAULT_LANGUAGE) -> str:
         """
         E.g. "daily survey 'morning'", for log messages.
         """
-        if self.is_alternative:
-            return f"alternative survey '{self.name}'"
-        kind = {SurveyType.SUBSCRIBE: "start", SurveyType.DAILY: "daily", SurveyType.END: "end"}[self.survey_type]
-        return f"{kind} survey '{self.name}'"
+        return SURVEY_KINDS[language][self.section.removeprefix("surveys.")] % self.name
 
     def url_for(self, condition: int) -> str:
         """
@@ -447,16 +437,12 @@ def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE, url_template: 
     :raises ConfigValidationException: with every problem found, each naming the survey
     """
     if not isinstance(data, dict):
-        raise ConfigValidationException([
-            "'surveys' must contain the sections 'start', 'daily' and 'end', each with a list of surveys "
-            "(see config/config.yml that comes with the bot)."
-        ])
+        raise ConfigValidationException([ConfigProblem("E301", "surveys")])
 
-    errors: list[str] = []
+    errors: list[ConfigProblem] = []
     for key in data:
         if key not in SURVEY_SECTIONS and key != ALTERNATIVE_SECTION:
-            errors.append(f"'surveys' contains the unknown section '{key}'. Allowed are 'start', 'daily' and 'end', "
-                          f"and '{ALTERNATIVE_SECTION}' for surveys that are sent instead of another one.")
+            errors.append(ConfigProblem("E302", ("surveys", key), section=key))
 
     sections: dict[str, list[Survey]] = {}
     for section, survey_type in {**SURVEY_SECTIONS, ALTERNATIVE_SECTION: SurveyType.DAILY}.items():
@@ -464,7 +450,7 @@ def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE, url_template: 
         if entries is None:
             entries = []
         if not isinstance(entries, list):
-            errors.append(f"'surveys.{section}' must be a list of surveys, each starting with '- name: ...'.")
+            errors.append(ConfigProblem("E303", ("surveys", section), section=section))
             entries = []
         parsed = [
             _SurveyParser(entry, section, survey_type, position, errors, language, url_template).parse()
@@ -482,7 +468,7 @@ class _SurveyParser:
     Reads one survey entry and collects every problem with a hint how to fix it.
     """
 
-    def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[str],
+    def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[ConfigProblem],
                  language: str = DEFAULT_LANGUAGE, url_template: str | None = None) -> None:
         self.entry = entry
         self.section = section
@@ -492,24 +478,29 @@ class _SurveyParser:
         self.language = language
         self.url_template = url_template
         self.failed = False
-        self.label = f"Survey {position} in 'surveys.{section}'"
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]:
-            self.label = f"Survey '{entry['name']}' in 'surveys.{section}'"
+        self.path = ("surveys", section, position - 1)
+        name = entry.get("name") if isinstance(entry, dict) else None
+        self.name = name if isinstance(name, str) and name else str(position)
 
-    def error(self, text: str) -> None:
-        self.errors.append(f"{self.label}: {text}")
+    def error(self, code: str, where: str = "", /, **values: object) -> None:
+        """
+        :param where: where the error is inside of the survey, e.g. "schedule.times"
+        :param values: for the text of the message
+        """
+        path = (*self.path, *where.split(".")) if where else self.path
+        self.errors.append(ConfigProblem(code, path, survey=self.name, **values))
         self.failed = True
 
     def parse(self) -> Survey | None:
         entry = self.entry
         if not isinstance(entry, dict):
-            self.error("must consist of settings such as 'name', 'url' and 'message' (see the example config).")
+            self.error("E304")
             return None
 
         if self.is_alternative:
             return self._alternative_survey(entry)
 
-        self._unknown_keys(entry, SURVEY_KEYS, "")
+        entry = self._known_keys(entry, SURVEY_KEYS, "")
         survey = Survey(
             name=self._name(entry),
             survey_type=self.survey_type,
@@ -529,9 +520,8 @@ class _SurveyParser:
         """
         for key in SURVEY_KEYS:
             if key in entry and key not in ALTERNATIVE_SURVEY_KEYS:
-                self.error(f"'{key}' cannot be used here. An alternative survey is sent instead of a daily survey "
-                           f"with 'randomisation' and uses the settings of that survey. Remove '{key}'.")
-        self._unknown_keys(entry, SURVEY_KEYS, "")
+                self.error("E305", key, setting=key)
+        entry = self._known_keys(entry, SURVEY_KEYS, "")
         survey = Survey(
             name=self._name(entry),
             survey_type=self.survey_type,
@@ -543,80 +533,90 @@ class _SurveyParser:
 
     # -- single settings --------------------------------------------------
 
-    def _unknown_keys(self, data: dict, allowed: tuple[str, ...], where: str) -> None:
-        for key in data:
-            if key not in allowed:
-                self.error(f"unknown setting '{where}{key}'. Check the spelling (names are case-sensitive) "
-                           "and the indentation.")
+    def _known_keys(self, data: dict, allowed: tuple[str, ...], where: str) -> dict:
+        """
+        Report unknown settings.
 
-    def _bool(self, data: dict, key: str, where: str, default: bool | None = None) -> bool | None:
-        if key not in data:
-            if default is None:
-                self.error(f"'{where}{key}' is missing (true or false).")
-            return default
-        value = data[key]
+        :return: the settings with the names that were probably meant, so a misspelled one is not
+            reported as missing, too
+        """
+        result = {key: value for key, value in data.items() if key in allowed}
+        for key in data:
+            if key in allowed:
+                continue
+            similar = get_close_matches(str(key), allowed, n=1)
+            self.errors.append(unknown_setting(
+                (*self.path, *where.split(".")[:-1], key), f"{where}{key}", similar, survey=self.name))
+            self.failed = True
+            if similar:
+                result.setdefault(similar[0], data[key])
+        return result
+
+    def _bool(self, data: dict, key: str, where: str, default: bool = False) -> bool:
+        value = data.get(key, default)
         if not isinstance(value, bool):
-            self.error(f"'{where}{key}' must be true or false.")
+            self.error("E204", f"{where}{key}", setting=f"{where}{key}", default=str(default).lower())
             return default
         return value
 
-    def _int(self, data: dict, key: str, where: str, minimum: int, default: int | None = None,
-             hint: str = "") -> int:
-        if key not in data:
-            if default is None:
-                self.error(f"'{where}{key}' is missing.{hint}")
-                return minimum
-            return default
-        value = data[key]
-        if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
-            limit = "greater than 0" if minimum == 1 else f"at least {minimum}"
-            self.error(f"'{where}{key}' must be a whole number {limit}.{hint}")
-            return minimum
+    def _number(self, data: dict, key: str, where: str, minimum: int | None = None, default: int | None = None) -> int:
+        """
+        A whole number according to the rule of the setting.
+
+        :param minimum: if it is another one than in the rule
+        :param default: None if the setting is required
+        """
+        rule = RULES[f"{where}{key}"]
+        if minimum is not None:
+            rule = replace(rule, minimum=minimum)
+        value = data.get(key, default)
+        if not rule.accepts(value):
+            self.error(rule.code, f"{where}{key}", minimum=rule.minimum)
+            return rule.minimum
         return value
 
     def _text(self, data: dict, key: str, where: str, required: bool = True) -> str:
         value = data.get(key)
         if value is None:
             if required:
-                self.error(f"'{where}{key}' is missing. It is the text sent to the participants.")
+                self.error("E314", f"{where}{key}", setting=f"{where}{key}")
             return ""
         if not isinstance(value, str) or (required and not value.strip()):
-            self.error(f"'{where}{key}' must be a text in quotes.")
+            self.error("E315", f"{where}{key}", setting=f"{where}{key}")
             return ""
         return value
 
     def _not_used(self, data: dict, key: str, needed: str) -> None:
         if key in data:
-            self.error(f"'schedule.{key}' is only used with '{needed}'. Remove it or change that setting.")
+            self.error("E345", f"schedule.{key}", setting=key, needed=needed)
 
     def _name(self, entry: dict) -> str:
         name = entry.get("name")
         if name is None:
-            self.error("'name' is missing. Every survey needs a unique name, e.g. name: \"morning\".")
+            self.error("E310")
             return ""
-        if not isinstance(name, str) or not SURVEY_NAME_PATTERN.match(name):
-            self.error(f"'name' must be at most {MAX_SURVEY_NAME_LENGTH} characters long and may only contain "
-                       "letters (a-z, A-Z), digits, '-' and '_', e.g. name: \"morning\".")
+        rule = RULES["name"]
+        if not rule.accepts(name):
+            self.error(rule.code, "name", maximum=MAX_SURVEY_NAME_LENGTH)
             return str(name)
         return name
 
     def _url(self, entry: dict) -> list[str]:
         url = entry.get("url", self.url_template)
         if url is None:
-            self.error("'url' is missing. It is the link to the survey, e.g. url: \"https://...\". Instead, you can "
-                       "write one 'urlTemplate' for all surveys.")
+            self.error("E312")
             return []
         urls = [url] if isinstance(url, str) else url
-        if not isinstance(urls, list) or not urls or not all(isinstance(item, str) and item.strip() for item in urls):
-            self.error("'url' must be a link in quotes, or a list with one link per condition.")
+        if not isinstance(urls, list) or not urls or not all(map(RULES["url"].accepts, urls)):
+            self.error("E313", "url")
             return []
         return urls
 
     def _survey_command(self, entry: dict) -> bool:
-        value = self._bool(entry, "surveyCommand", "", default=False)
+        value = self._bool(entry, "surveyCommand", "")
         if value and self.survey_type != SurveyType.DAILY:
-            self.error("'surveyCommand' is only available for daily surveys.")
-        return bool(value)
+            self.error("E316", "surveyCommand")
+        return value
 
     # -- randomisation ----------------------------------------------------
 
@@ -628,34 +628,27 @@ class _SurveyParser:
         if value is None:
             return None
         if self.survey_type != SurveyType.DAILY:
-            self.error("'randomisation' is only available for daily surveys.")
+            self.error("E320", "randomisation")
             return None
         if not isinstance(value, dict):
-            self.error("'randomisation' must consist of the settings 'mode' and 'probability'.")
+            self.error("E321", "randomisation")
             return None
 
         where = "randomisation."
-        self._unknown_keys(value, RANDOMISATION_KEYS, where)
+        value = self._known_keys(value, RANDOMISATION_KEYS, where)
         mode = value.get("mode")
         if mode not in MODES:
-            self.error("'randomisation.mode' must be \"choose\" (this survey or an alternative one), \"send_or_skip\" "
-                       "(this survey or nothing) or \"parameter_only\" (always this survey, the link says which "
-                       "version). There is no default, because the choice depends on the design of your study.")
+            self.error("E322", "randomisation.mode")
         if "probability" not in value:
-            self.error("'randomisation.probability' is missing. It is the probability of w = 1, a number from 0 to 1, "
-                       "e.g. 0.5, or one such number per condition.")
+            self.error("E323", "randomisation")
 
         alternative = value.get("alternative")
         if mode == CHOOSE and not isinstance(alternative, str):
-            self.error(f"'randomisation.alternative' must be the name of a survey in 'surveys.{ALTERNATIVE_SECTION}'. "
-                       "It is sent instead of this one if w = 0.")
+            self.error("E324", "randomisation.alternative")
         elif mode in MODES and mode != CHOOSE and alternative is not None:
-            self.error(f"'randomisation.alternative' is only used with mode: \"{CHOOSE}\". Remove it or change the "
-                       "mode.")
+            self.error("E325", "randomisation.alternative")
         if entry.get("surveyCommand") is True:
-            self.error("'surveyCommand' cannot be used together with 'randomisation', because /survey would send the "
-                       "link without a random draw. Use another daily survey for /survey, or remove one of the two "
-                       "settings.")
+            self.error("E326", "surveyCommand")
         return SurveyRandomisation(mode=mode, probability=value.get("probability"), alternative=alternative)
 
     # -- schedule ---------------------------------------------------------
@@ -663,30 +656,22 @@ class _SurveyParser:
     def _schedule(self, value: object) -> SurveySchedule | None:
         if self.survey_type == SurveyType.SUBSCRIBE:
             if value is not None:
-                self.error("start surveys are sent right after subscribing and have no 'schedule'. Remove it, "
-                           "or move the survey to 'surveys.daily' or 'surveys.end'.")
+                self.error("E340", "schedule")
             return None
         if value is None:
-            self.error("'schedule' is missing. Daily and end surveys need a schedule that says when they are sent.")
+            self.error("E341")
             return None
         if not isinstance(value, dict):
-            self.error("'schedule' must consist of settings such as 'surveyDays' and 'times'.")
+            self.error("E342", "schedule")
             return None
 
         where = "schedule."
-        self._unknown_keys(value, SCHEDULE_KEYS, where)
+        value = self._known_keys(value, SCHEDULE_KEYS, where)
         use_day = self._time_model(
-            value, "useDayCalculation", if_true=("surveyDays",), if_false=("dates",),
-            missing="'schedule' does not say on which days the survey is sent. Add 'surveyDays' (days after the "
-                    "subscription, e.g. surveyDays: [1, 2, 3]) or 'dates' (e.g. dates: [\"2027-03-25\"]).",
-        )
+            value, "useDayCalculation", if_true=("surveyDays",), if_false=("dates",), missing="E343")
         after_work_start = WORK_START_KEY in value
         use_time = None if after_work_start else self._time_model(
-            value, "useTimeCalculation", if_true=WAKEUP_TIME_KEYS, if_false=("times",),
-            missing="'schedule' does not say at which times the survey is sent. Add 'times' (e.g. times: "
-                    "[\"10:00\", \"18:30\"]), 'delayMinutesAfterWakeup' (minutes after the wake-up time) or "
-                    f"'{WORK_START_KEY}' (minutes after the start of work).",
-        )
+            value, "useTimeCalculation", if_true=WAKEUP_TIME_KEYS, if_false=("times",), missing="E344")
         schedule = SurveySchedule(useDayCalculation=bool(use_day), useTimeCalculation=bool(use_time))
 
         if use_day is True:
@@ -707,20 +692,18 @@ class _SurveyParser:
         if after_work_start:
             for key in ("useTimeCalculation", "times", *WAKEUP_TIME_KEYS):
                 if key in value:
-                    self.error(f"'schedule.{WORK_START_KEY}' and 'schedule.{key}' cannot be used together. "
-                               "Remove one of them.")
+                    self.error("E346", f"schedule.{key}", setting=WORK_START_KEY, other=key)
             schedule.delayMinutesAfterWorkStart = self._work_start_delays(value[WORK_START_KEY])
 
-        schedule.randomTimeShiftMinutes = self._int(value, "randomTimeShiftMinutes", where, minimum=0, default=0)
+        schedule.randomTimeShiftMinutes = self._number(value, "randomTimeShiftMinutes", where, default=0)
         self._weekday_filter(value, schedule)
         return schedule
 
     def _work_start_delays(self, value: object) -> list[int]:
         delays = value if isinstance(value, list) else [value]
-        if not delays or not all(is_whole_number(item, 0, MAX_WORK_START_DELAY) for item in delays):
-            self.error(f"'schedule.{WORK_START_KEY}' must be a whole number from 0 to {MAX_WORK_START_DELAY}, or a "
-                       f"list such as {WORK_START_KEY}: [0, 240]. It says how many minutes after the usual start of "
-                       "work the survey is sent.")
+        rule = RULES[f"schedule.{WORK_START_KEY}"]
+        if not delays or not all(map(rule.accepts, delays)):
+            self.error(rule.code, f"schedule.{WORK_START_KEY}", maximum=rule.maximum)
             return []
         self._no_duplicates(WORK_START_KEY, delays, [str(item) for item in delays])
         return sorted(delays)
@@ -736,20 +719,17 @@ class _SurveyParser:
             try:
                 schedule.weekdays = parse_weekdays(value)
             except ValueError as err:
-                self.error(f"'schedule.weekdays' must be weekdays such as \"Mon-Fri\" or [\"Mon\", \"Wed\"], or "
-                           f"\"{WORKING_DAYS}\" for the days the participant chooses when subscribing, but it "
-                           f"contains {err.args[0]!r}.")
+                self.error("E361", "schedule.weekdays", value=repr(err.args[0]))
                 return
 
-        schedule.countOnlyMatchingDays = bool(self._bool(data, "countOnlyMatchingDays", "schedule.", default=False))
+        schedule.countOnlyMatchingDays = self._bool(data, "countOnlyMatchingDays", "schedule.")
         if schedule.countOnlyMatchingDays and value is None:
-            self.error("'schedule.countOnlyMatchingDays' is only used with 'weekdays'. Add 'weekdays', or remove it.")
+            self.error("E362", "schedule.countOnlyMatchingDays")
         elif schedule.countOnlyMatchingDays and schedule.dates:
-            self.error("'schedule.countOnlyMatchingDays' is only used with 'surveyDays', because 'dates' are not "
-                       "counted. Remove it.")
+            self.error("E363", "schedule.countOnlyMatchingDays")
         if schedule.dates and schedule.weekdays is not None and not any(
                 day.weekday() in schedule.weekdays for day in schedule.dates):
-            self.error("this survey is never sent, because none of the 'dates' is on one of the 'weekdays'.")
+            self.error("E364", "schedule.dates")
 
     def _time_model(self, data: dict, switch: str, if_true: tuple[str, ...], if_false: tuple[str, ...],
                     missing: str) -> bool | None:
@@ -757,19 +737,20 @@ class _SurveyParser:
         The value of 'useDayCalculation' or 'useTimeCalculation'. Without the switch, the settings
         that are there decide: 'surveyDays' means 'useDayCalculation: true', 'dates' means false.
 
+        :param missing: the error if there is none of these settings
         :return: None after an error
         """
         if switch in data:
-            return self._bool(data, switch, "schedule.")
+            value = self._bool(data, switch, "schedule.")
+            return value if isinstance(data[switch], bool) else None
 
         found_true = [key for key in if_true if key in data]
         found_false = [key for key in if_false if key in data]
         if found_true and found_false:
-            self.error(f"'schedule.{found_true[0]}' and 'schedule.{found_false[0]}' cannot be used together. "
-                       "Remove one of them.")
+            self.error("E346", f"schedule.{found_true[0]}", setting=found_true[0], other=found_false[0])
             return None
         if not found_true and not found_false:
-            self.error(missing)
+            self.error(missing, "schedule")
             return None
         return bool(found_true)
 
@@ -781,47 +762,38 @@ class _SurveyParser:
         calculate the others with 'surveysPerDay' and 'delayMinutesBetweenSurveys'.
         """
         key = "delayMinutesAfterWakeup"
+        rule = RULES[f"schedule.{key}"]
         delays = data.get(key)
         if isinstance(delays, list):
             for old_key in WAKEUP_TIME_KEYS[1:]:
                 if old_key in data:
-                    self.error(f"'schedule.{old_key}' cannot be used when '{key}' is a list. Remove it; the list "
-                               "says how often the survey is sent.")
-            if not delays or not all(isinstance(item, int) and not isinstance(item, bool) and item > 0
-                                     for item in delays):
-                self.error(f"'schedule.{key}' must contain whole numbers greater than 0, e.g. {key}: [30, 150].")
+                    self.error("E355", f"schedule.{old_key}", setting=old_key)
+            if not delays or not all(map(rule.accepts, delays)):
+                self.error(rule.code, f"schedule.{key}")
                 return []
             self._no_duplicates(key, delays, [str(item) for item in delays])
             return sorted(delays)
 
-        first = self._int(
-            data, key, "schedule.", minimum=1,
-            hint=" It says how many minutes after the wake-up time the survey is sent; with a list such as "
-                 "[30, 150] it is sent several times a day.",
-        )
-        per_day = self._int(data, "surveysPerDay", "schedule.", minimum=1, default=1)
-        between = self._int(
-            data, "delayMinutesBetweenSurveys", "schedule.",
-            minimum=1 if per_day > 1 else 0,
-            default=None if per_day > 1 else 0,
-            hint=" It is needed when 'surveysPerDay' is more than 1." if per_day > 1 else "",
-        )
+        first = self._number(data, key, "schedule.")
+        per_day = self._number(data, "surveysPerDay", "schedule.", default=1)
+        between = self._number(data, "delayMinutesBetweenSurveys", "schedule.", minimum=1 if per_day > 1 else 0,
+                               default=None if per_day > 1 else 0)
         return [first + index * between for index in range(per_day)]
 
     def _list(self, data: dict, key: str, example: str) -> list:
         value = data.get(key)
         if value is None:
-            self.error(f"'schedule.{key}' is missing, e.g. {key}: {example}.")
+            self.error("E347", "schedule", setting=key, example=example)
             return []
         if not isinstance(value, list) or not value:
-            self.error(f"'schedule.{key}' must be a list with at least one entry, e.g. {key}: {example}.")
+            self.error("E348", f"schedule.{key}", setting=key, example=example)
             return []
         return value
 
     def _no_duplicates(self, key: str, values: list, shown: list[str]) -> None:
         duplicates = sorted({shown[index] for index, item in enumerate(values) if values.index(item) != index})
         if duplicates:
-            self.error(f"'schedule.{key}' contains {', '.join(duplicates)} more than once.")
+            self.error("E349", f"schedule.{key}", setting=key, values=", ".join(duplicates))
 
     def _day_list(self, data: dict) -> list[int]:
         """
@@ -841,13 +813,10 @@ class _SurveyParser:
                 match = DAYS_PATTERN.match(part) if isinstance(part, str) else None
                 first, last = (int(match.group(1)), int(match.group(2) or match.group(1))) if match else (1, 0)
                 if first > last:
-                    self.error("'schedule.surveyDays' must contain whole numbers of at least 0 (0 = day of "
-                               "subscription, 1 = the day after, ...) or ranges such as \"1-7\", but it contains "
-                               f"{part!r}.")
+                    self.error("E350", "schedule.surveyDays", value=repr(part))
                     return []
                 if last > MAX_SURVEY_DAY_IN_RANGE:
-                    self.error(f"'schedule.surveyDays' contains the range {part!r}. Its last day must be at most "
-                               f"{MAX_SURVEY_DAY_IN_RANGE}.")
+                    self.error("E351", "schedule.surveyDays", value=repr(part), maximum=MAX_SURVEY_DAY_IN_RANGE)
                     return []
                 days += range(first, last + 1)
         self._no_duplicates("surveyDays", days, [str(day) for day in days])
@@ -864,8 +833,7 @@ class _SurveyParser:
                 try:
                     dates.append(datetime.strptime(str(value), "%Y-%m-%d"))
                 except ValueError:
-                    self.error(f"'schedule.dates' contains '{value}', which is not a date in the format "
-                               "\"YYYY-MM-DD\", e.g. \"2027-03-25\".")
+                    self.error("E352", "schedule.dates", value=value)
                     return []
         self._no_duplicates("dates", dates, [day.strftime("%Y-%m-%d") for day in dates])
         return dates
@@ -875,8 +843,7 @@ class _SurveyParser:
         for value in self._list(data, "times", '["10:00", "18:30"]'):
             moment = parse_time(value)
             if moment is None:
-                self.error(f"'schedule.times' contains {value!r}, which is not a time in the format \"HH:MM\". "
-                           "Write every time in quotes, e.g. \"18:30\".")
+                self.error(RULES["schedule.times"].code, "schedule.times", value=repr(value))
                 return []
             times.append(moment)
         self._no_duplicates("times", times, [moment.strftime("%H:%M") for moment in times])
@@ -889,31 +856,25 @@ class _SurveyParser:
         if value is None:
             return deletion
         if not isinstance(value, dict):
-            self.error("'linkDeletion' must consist of settings such as 'deleteDelayMinutes'.")
+            self.error("E370", "linkDeletion")
             return deletion
 
         where = "linkDeletion."
-        self._unknown_keys(value, LINK_DELETION_KEYS, where)
+        value = self._known_keys(value, LINK_DELETION_KEYS, where)
         if self.survey_type == SurveyType.SUBSCRIBE:
             if "deleteAtNewLink" in value:
-                self.error("'linkDeletion.deleteAtNewLink' is only available for daily and end surveys, "
-                           "because a start survey is sent only once.")
-            deletion.deleteAtSubscriptionDeadline = bool(
-                self._bool(value, "deleteAtSubscriptionDeadline", where, default=False))
+                self.error("E371", "linkDeletion.deleteAtNewLink")
+            deletion.deleteAtSubscriptionDeadline = self._bool(value, "deleteAtSubscriptionDeadline", where)
         else:
             if "deleteAtSubscriptionDeadline" in value:
-                self.error("'linkDeletion.deleteAtSubscriptionDeadline' is only available for start surveys.")
-            deletion.deleteAtNewLink = bool(self._bool(value, "deleteAtNewLink", where, default=False))
+                self.error("E372", "linkDeletion.deleteAtSubscriptionDeadline")
+            deletion.deleteAtNewLink = self._bool(value, "deleteAtNewLink", where)
 
         # The delay alone decides. Older configs also have the switch 'deleteTimer': true needs a
         # delay, and false still means that the link is not deleted after the delay.
         switch = self._bool(value, "deleteTimer", where) if "deleteTimer" in value else None
-        delay = self._int(
-            value, "deleteDelayMinutes", where,
-            minimum=1 if switch else 0,
-            default=None if switch else 0,
-            hint=" It says how many minutes after sending the link is deleted.",
-        )
+        delay = self._number(value, "deleteDelayMinutes", where, minimum=1 if switch else 0,
+                             default=None if switch else 0)
         deletion.deleteDelayMinutes = 0 if switch is False else delay
         return deletion
 
@@ -922,18 +883,14 @@ class _SurveyParser:
         if value is None:
             return reminder
         if not isinstance(value, dict):
-            self.error("'reminder' must consist of settings such as 'delayHours' and 'message'.")
+            self.error("E380", "reminder")
             return reminder
 
         where = "reminder."
-        self._unknown_keys(value, REMINDER_KEYS, where)
-        reminder.enabled = bool(self._bool(value, "enabled", where, default=True))
-        reminder.delayHours = self._int(
-            value, "delayHours", where,
-            minimum=1 if reminder.enabled else 0,
-            default=None if reminder.enabled else 0,
-            hint=" It says how many hours after the link the reminder is sent." if reminder.enabled else "",
-        )
+        value = self._known_keys(value, REMINDER_KEYS, where)
+        reminder.enabled = self._bool(value, "enabled", where, default=True)
+        reminder.delayHours = self._number(value, "delayHours", where, minimum=1 if reminder.enabled else 0,
+                                           default=None if reminder.enabled else 0)
         if "message" in value:
             reminder.message = self._text(value, "message", where, required=reminder.enabled)
         elif reminder.enabled:
@@ -1001,7 +958,7 @@ class AnalysisExport:
     adminIds: list[int] = field(default_factory=list)   # Telegram IDs that may use /export; empty: no command
 
 
-def parse_analysis_export(block: object, errors: list[str]) -> AnalysisExport:
+def parse_analysis_export(block: object, errors: list[ConfigProblem]) -> AnalysisExport:
     """
     Read the block 'analysisExport' of the config. Collects an error for every wrong value.
     """
@@ -1009,26 +966,21 @@ def parse_analysis_export(block: object, errors: list[str]) -> AnalysisExport:
     if block is None:
         return result
     if not isinstance(block, dict):
-        errors.append("'analysisExport' must consist of settings such as 'dailyTime', indented below it.")
+        errors.append(ConfigProblem("E206", "analysisExport", setting="analysisExport", example="dailyTime"))
         return result
 
     if "dailyTime" in block:
         result.dailyTime = parse_time(block["dailyTime"])
         if result.dailyTime is None:
-            errors.append("'analysisExport.dailyTime' must be a time in the format \"HH:MM\" in quotes, e.g. \"03:00\". "
-                          "The files for the data analysis are then written every day at this time. "
-                          "Remove the line if you do not need this.")
+            errors.append(ConfigProblem("E221", "analysisExport.dailyTime"))
     if "separator" in block:
         result.separator = block["separator"]
-        if result.separator not in EXPORT_SEPARATORS:
-            errors.append("'analysisExport.separator' must be \";\", \",\" or \"\\t\" (tab). It separates the columns "
-                          "of the files for the data analysis.")
+        if not RULES["analysisExport.separator"].accepts(result.separator):
+            errors.append(ConfigProblem("E222", "analysisExport.separator"))
     if "adminIds" in block:
         ids = block["adminIds"]
-        if not isinstance(ids, list) or not all(
-                isinstance(item, int) and not isinstance(item, bool) and item > 0 for item in ids):
-            errors.append("'analysisExport.adminIds' must be a list of Telegram IDs, e.g. adminIds: [123456789]. "
-                          "These people can request the files for the data analysis with /export.")
+        if not isinstance(ids, list) or not all(map(RULES["analysisExport.adminIds"].accepts, ids)):
+            errors.append(ConfigProblem("E223", "analysisExport.adminIds"))
         else:
             result.adminIds = ids
     return result
@@ -1081,18 +1033,18 @@ class Config:
 
         :raises ConfigValidationException: with every problem found
         """
-        if isinstance(self.subscription_start_date, str):
-            self.subscription_start_date = datetime.strptime(self.subscription_start_date, "%Y-%m-%d %H:%M")
+        errors: list[ConfigProblem] = []
+        for name in ("subscription_start_date", "subscription_deadline"):
+            value = getattr(self, name)
+            if not RULES[name].accepts(value):
+                errors.append(ConfigProblem(RULES[name].code, name, setting=name))
+            elif isinstance(value, str):
+                setattr(self, name, datetime.strptime(value, DATE_TIME_FORMAT))
 
-        if isinstance(self.subscription_deadline, str):
-            self.subscription_deadline = datetime.strptime(self.subscription_deadline, "%Y-%m-%d %H:%M")
-
-        errors: list[str] = []
         language = self.language
-        if language not in LANGUAGES:
-            allowed = " or ".join(f'"{name}"' for name in LANGUAGES)
-            errors.append(f"'language' must be {allowed}. It is the language of the texts you do not write yourself.")
-            language = DEFAULT_LANGUAGE
+        if not RULES["language"].accepts(language):
+            errors.append(ConfigProblem("E210", "language"))
+            language = self.language = DEFAULT_LANGUAGE
 
         self._read_former_block(linkDeletionSettings, errors)
 
@@ -1116,9 +1068,8 @@ class Config:
             self.withinCodes = parse_codes(self.withinCodes, "withinCodes", WITHIN_VALUES, errors)
 
         url_template = self.urlTemplate
-        if url_template is not None and (not isinstance(url_template, str) or not url_template.strip()):
-            errors.append("'urlTemplate' must be a link in quotes. It is used for every survey without its own 'url', "
-                          "e.g. urlTemplate: \"https://www.surveysite.com/?q={survey}&r={participant}\".")
+        if url_template is not None and not RULES["urlTemplate"].accepts(url_template):
+            errors.append(ConfigProblem("E216", "urlTemplate"))
             url_template = "-"  # reported here, not again for every survey
 
         if not isinstance(self.surveys, Surveys):
@@ -1130,7 +1081,9 @@ class Config:
         if not errors:
             self._read_probabilities(errors)
         if errors:
-            raise ConfigValidationException(errors)
+            if self.useParticipantNumbers is None:
+                self.useParticipantNumbers = False   # not known without the surveys
+            raise ConfigValidationException(errors, self)
 
         if self.participantNumberDigits is None:
             self.participantNumberDigits = (
@@ -1139,15 +1092,15 @@ class Config:
         if self.useParticipantNumbers is None:
             self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
 
-    def _read_probabilities(self, errors: list[str]) -> None:
+    def _read_probabilities(self, errors: list[ConfigProblem]) -> None:
         numbers = [self.condition_number(condition) for condition in range(self.condition_count)]
         for survey in self.surveys.randomised():
-            survey.randomisation.probabilities, problem = read_probabilities(
+            survey.randomisation.probabilities, code, values = read_probabilities(
                 survey.randomisation.probability, numbers)
-            if problem:
-                errors.append(f"Survey '{survey.name}' in '{survey.section}': 'randomisation.probability' {problem}")
+            if code:
+                errors.append(survey_problem(code, self.surveys, survey, "randomisation.probability", **values))
 
-    def _read_former_block(self, block: object, errors: list[str]) -> None:
+    def _read_former_block(self, block: object, errors: list[ConfigProblem]) -> None:
         """
         Older configs have two of the settings in the block 'linkDeletionSettings'. They are read
         from there, unless the config also has them outside of the block.
@@ -1157,8 +1110,7 @@ class Config:
             if getattr(self, name) is None:
                 setattr(self, name, values[name])
             elif isinstance(block, dict) and name in block:
-                errors.append(f"'{name}' is in the config twice. Remove it from the block '{FORMER_BLOCK}'; "
-                              "the block is no longer needed.")
+                errors.append(ConfigProblem("E208", (FORMER_BLOCK, name), setting=name, block=FORMER_BLOCK))
 
     @property
     def number_settings(self) -> dict[str, object]:
@@ -1212,7 +1164,37 @@ class Config:
         return self.surveys.uses_wakeup_time
 
 
-def _with_defaults(block: str, values: object, defaults: dict, errors: list[str]) -> dict:
+def survey_path(surveys: Surveys, survey: Survey, setting: str = "") -> tuple[str | int, ...]:
+    """
+    Where a setting of a survey is in the config, e.g. ("surveys", "daily", 0, "schedule", "times").
+    """
+    section = survey.section.removeprefix("surveys.")
+    position = next(index for index, other in enumerate(getattr(surveys, section)) if other is survey)
+    return ("surveys", section, position, *(setting.split(".") if setting else ()))
+
+
+def survey_problem(code: str, surveys: Surveys, survey: Survey, where: str = "", /,
+                   **values: object) -> ConfigProblem:
+    """
+    An error or a warning about a survey that was already read.
+
+    :param where: where it is inside of the survey, e.g. "schedule.times"
+    :param values: for the text of the message
+    """
+    return ConfigProblem(code, survey_path(surveys, survey, where), survey=survey.name, **values)
+
+
+def unknown_setting(path: tuple[str | int, ...], shown: str, suggestions: list[str],
+                    survey: str | None = None) -> ConfigProblem:
+    """
+    The error for a setting that does not exist, with the setting that was probably meant.
+    """
+    if suggestions:
+        return ConfigProblem("E201", path, survey=survey, setting=shown, suggestion=suggestions[0])
+    return ConfigProblem("E202", path, survey=survey, setting=shown)
+
+
+def _with_defaults(block: str, values: object, defaults: dict, errors: list[ConfigProblem]) -> dict:
     """
     The settings of a block such as 'texts', with the default value for each one that is left out.
     Collects an error for every value that has another type than its default.
@@ -1220,14 +1202,15 @@ def _with_defaults(block: str, values: object, defaults: dict, errors: list[str]
     if values is None:
         return dict(defaults)
     if not isinstance(values, dict):
-        errors.append(f"'{block}' must consist of settings such as '{next(iter(defaults))}', "
-                      "indented below it.")
+        errors.append(ConfigProblem("E206", block, setting=block, example=next(iter(defaults))))
         return dict(defaults)
+    result = {**defaults, **values}
     for key, default in defaults.items():
-        if key in values and type(values[key]) is not type(default):
-            expected = "true or false" if isinstance(default, bool) else "a text in quotes"
-            errors.append(f"'{block}.{key}' must be {expected}. Remove the line to use the default value.")
-    return {**defaults, **values}
+        if type(result[key]) is not type(default):
+            errors.append(ConfigProblem("E204" if isinstance(default, bool) else "E205", (block, key),
+                                        setting=f"{block}.{key}", default=str(default).lower()))
+            result[key] = default
+    return result
 
 
 # The settings by the block they stand in; the 'surveys' block is checked by parse_surveys
@@ -1267,3 +1250,29 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
                 suggestions += [where + name for name in get_close_matches(str(key), names, n=1)]
             result[f"{where}{key}"] = suggestions[0] if suggestions else None
     return result
+
+
+def without_unknown_settings(data: dict, unknown: dict[str, str | None]) -> dict:
+    """
+    The config as it was probably meant, to look for more errors in it: with the right names
+    instead of misspelled ones, and without other unknown settings.
+    """
+    data = {key: dict(value) if isinstance(value, dict) else value for key, value in data.items()}
+    blocks = {where: data if where == "" else data.get(where.rstrip(".")) for where in _KNOWN_SETTINGS}
+    for where, block in blocks.items():
+        if not isinstance(block, dict):
+            continue
+        for key in [key for key in block if f"{where}{key}" in unknown]:
+            value, suggestion = block.pop(key), unknown[f"{where}{key}"] or ""
+            name = suggestion.removeprefix(where)
+            if suggestion.startswith(where) and name and "." not in name and name not in block:
+                block[name] = value
+    return data
+
+
+def find_missing_settings(data: dict) -> list[str]:
+    """
+    The settings without a default value that the config does not contain.
+    """
+    return [setting.name for setting in fields(Config)
+            if setting.default is MISSING and setting.default_factory is MISSING and setting.name not in data]

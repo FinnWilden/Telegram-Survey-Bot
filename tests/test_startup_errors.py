@@ -20,11 +20,10 @@ from bot_utils.startup_errors import (
     StartupError,
     check_api_token,
     config_file_not_found,
-    config_incomplete,
+    invalid_config,
     config_syntax_error,
     invalid_token_error,
     network_error,
-    unknown_settings,
 )
 
 
@@ -115,7 +114,7 @@ def test_missing_config_file_message():
 def test_no_config_file_at_all_message():
     error = FileNotFoundError("No config file found. Expected one of: config/config.yml")
 
-    assert config_file_not_found(error).title.startswith("No config file was found")
+    assert "'config/config.yml' was not found" in config_file_not_found(error).title
 
 
 def test_yaml_error_message_contains_line_and_column():
@@ -138,34 +137,8 @@ def test_json_error_message_contains_line_and_column():
     assert "(line 3, column 3)" in config_syntax_error(error, CONFIG_FILE).title
 
 
-def test_missing_setting_is_named(config_dict):
-    data = config_dict()
-    data.pop("api_token")
-    data.pop("surveys")
-    with pytest.raises(TypeError) as exc_info:
-        Config(**data)
-
-    title = config_incomplete(exc_info.value, CONFIG_FILE).title
-    assert "is missing the setting(s): api_token, surveys" in title
-
-
-def test_unknown_setting_is_named_with_a_suggestion():
-    error = unknown_settings(CONFIG_FILE, {"useParticipantNumber": "useParticipantNumbers"})
-
-    assert error.title.endswith(
-        "contains an unknown setting: 'useParticipantNumber' (did you mean 'useParticipantNumbers'?).")
-    assert "misspelled" in error.describe()
-
-
-def test_several_unknown_settings_are_named_together():
-    error = unknown_settings(CONFIG_FILE, {"texts.welcom": "texts.welcome", "colour": None})
-
-    assert error.title.endswith(
-        "contains unknown settings: 'texts.welcom' (did you mean 'texts.welcome'?), 'colour'.")
-
-
 def test_other_type_errors_fall_back_to_a_generic_message():
-    error = config_incomplete(TypeError("something else"), CONFIG_FILE)
+    error = invalid_config(TypeError("something else"), CONFIG_FILE)
 
     assert "contains an invalid setting" in error.title
     assert "something else" in error.describe()
@@ -371,7 +344,7 @@ def test_main_reports_missing_setting(run_main, caplog, config_dict):
     code, _ = run_main(config_text=yaml.safe_dump(data))
 
     assert code == 1
-    assert "is missing the setting(s): surveys" in logged_text(caplog)
+    assert "The setting 'surveys' is missing" in logged_text(caplog)
 
 
 def test_main_reports_misspelled_optional_setting(run_main, caplog):
@@ -413,7 +386,7 @@ def test_main_lists_config_validation_errors(run_main, caplog):
     text = logged_text(caplog)
     assert code == 1
     assert "contains errors" in text
-    assert "subscription start date is after subscription deadline" in text
+    assert "subscription start date is after the subscription deadline" in text
 
 
 def test_main_strips_spaces_around_a_valid_token(run_main):

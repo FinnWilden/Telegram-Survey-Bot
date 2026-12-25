@@ -17,13 +17,19 @@ from bot_utils.config import (
     SURVEY_PLACEHOLDER,
     WITHIN_PLACEHOLDER,
     Config,
+    ConfigValidationException,
     Survey,
+    find_missing_settings,
     find_old_format_settings,
     find_unknown_settings,
+    unknown_setting,
+    without_unknown_settings,
 )
+from bot_utils.config_lines import ConfigLines, guess_language
+from bot_utils.config_messages import ConfigProblem
 from bot_utils.config_validator import ConfigValidator
 from bot_utils.randomisation import format_probability
-from bot_utils.startup_errors import old_config_format, unknown_settings
+from bot_utils.startup_errors import StartupError, config_syntax_error, old_config_format
 
 
 CONFIG_DIR = Path("config")
@@ -32,6 +38,29 @@ CONFIG_FILES = [
     CONFIG_DIR / "config.yaml",
     CONFIG_DIR / "config.json",
 ]
+
+
+# Instead of missing settings, to look for more errors
+PLACEHOLDER_VALUES = {
+    "api_token": "",
+    "subscription_start_date": "2000-01-01 00:00",
+    "subscription_deadline": "2999-01-01 00:00",
+    "surveys": {},
+}
+
+
+class ConfigFileException(ConfigValidationException):
+    """
+    All errors of a config file, with what is needed to describe them.
+    """
+
+    def __init__(self, message_list: list[ConfigProblem], config_file: Path, language: str, lines: ConfigLines,
+                 api_token: object) -> None:
+        super().__init__(message_list)
+        self.config_file = config_file
+        self.language = language
+        self.lines = lines
+        self.api_token = api_token
 
 
 class ConfigHandler:
@@ -52,18 +81,47 @@ class ConfigHandler:
         self.config_file = config_file or self.find_config_file()
         self.logger.info("Using config file: %s", self.config_file)
 
-        data = self._load_config_file(self.config_file)
+        text = self._read_text(self.config_file)
+        self.language = guess_language(text)
+        data = self._load_config_file(self.config_file, text, self.language)
+        self.lines = ConfigLines(text)
 
         old_settings = find_old_format_settings(data)
         if old_settings:
-            raise old_config_format(self.config_file, old_settings)
+            raise old_config_format(self.config_file, old_settings, self.language)
 
+        errors, config = self._read_config(data)
+        if errors:
+            raise ConfigFileException(errors, self.config_file, self.language, self.lines, data.get("api_token"))
+        self.config = config
+
+    @staticmethod
+    def _read_config(data: dict) -> tuple[list[ConfigProblem], Config | None]:
+        """
+        Read all settings and collect every error. After an error, checks that depend on the wrong
+        settings are left out, because they would only lead to misleading messages.
+        """
         unknown = find_unknown_settings(data)
-        if unknown:
-            raise unknown_settings(self.config_file, unknown)
+        errors = [
+            unknown_setting(tuple(name.split(".")), name, [suggestion] if suggestion else [])
+            for name, suggestion in unknown.items()
+        ]
+        data = without_unknown_settings(data, unknown)
+        missing = find_missing_settings(data)
+        errors += [ConfigProblem("E203", (), setting=name) for name in missing if name != "api_token"]
+        surveys_missing = "surveys" in missing
+        data = {**{name: PLACEHOLDER_VALUES[name] for name in missing}, **data}
 
-        self.config = Config(**data)
-        ConfigValidator.validate_config(self.config)
+        try:
+            config = Config(**data)
+        except ConfigValidationException as err:
+            errors += [error for error in err.message_list if not (surveys_missing and error.path[:1] == ("surveys",))]
+            errors += ConfigValidator.validate_general_settings(err.config)
+        else:
+            errors += ConfigValidator.find_errors(config) if not surveys_missing else (
+                ConfigValidator.validate_general_settings(config))
+            return errors, config
+        return errors, None
 
     @staticmethod
     def find_config_file() -> Path:
@@ -85,30 +143,27 @@ class ConfigHandler:
         )
 
     @staticmethod
-    def _load_config_file(config_file: Path) -> dict[str, Any]:
+    def _read_text(config_file: Path) -> str:
+        try:
+            return config_file.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as err:
+            raise StartupError.from_code("E105", file=config_file) from err
+
+    @staticmethod
+    def _load_config_file(config_file: Path, text: str, language: str) -> dict[str, Any]:
         """
         Load a JSON or YAML config file.
         """
         suffix = config_file.suffix.lower()
+        if suffix not in {".yml", ".yaml", ".json"}:
+            raise StartupError.from_code("E104", language, file=config_file)
 
-        with config_file.open(encoding="utf-8") as file:
-            if suffix in {".yml", ".yaml"}:
-                data = yaml.safe_load(file)
-            elif suffix == ".json":
-                data = json.load(file)
-            else:
-                raise ValueError(
-                    f"Unsupported config file format: {config_file.suffix}"
-                )
-
-        if data is None:
-            raise ValueError(f"Config file is empty: {config_file}")
-
+        try:
+            data = json.loads(text) if suffix == ".json" else yaml.safe_load(text)
+        except (yaml.YAMLError, json.JSONDecodeError) as err:
+            raise config_syntax_error(err, config_file, language) from err
         if not isinstance(data, dict):
-            raise TypeError(
-                f"Config file must contain a dictionary/object at top level: {config_file}"
-            )
-
+            raise StartupError.from_code("E103", language, file=config_file)
         return data
 
     def get_condition_count(self) -> int:

@@ -34,6 +34,8 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
+from bot_utils.config_rules import RULES
+
 CHOOSE = "choose"
 SEND_OR_SKIP = "send_or_skip"
 PARAMETER_ONLY = "parameter_only"
@@ -55,38 +57,34 @@ class SurveyRandomisation:
         return self.probabilities[condition]
 
 
-def _is_probability(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
-
-
-def read_probabilities(value: object, condition_numbers: list[int]) -> tuple[list[float], str | None]:
+def read_probabilities(value: object, condition_numbers: list[int]) -> tuple[list[float], str | None, dict]:
     """
     The probability of every condition: one number for all, a list with one number per condition,
     or numbers by condition such as {1: 0.3, 2: 0.6}.
 
     :param condition_numbers: the numbers of the conditions as people see them
-    :return: the probabilities, and what is wrong with the value or None
+    :return: the probabilities, and the code of the error or None with the values for its text
     """
+    accepts = RULES["randomisation.probability"].accepts
     count = len(condition_numbers)
-    if _is_probability(value):
-        return [float(value)] * count, None
+    if accepts(value):
+        return [float(value)] * count, None, {}
     if isinstance(value, dict):
         # JSON only allows texts as names
         given = {int(key) if isinstance(key, str) and key.isdigit() else key: item for key, item in value.items()}
         missing = [number for number in condition_numbers if number not in given]
         unknown = [key for key in given if key not in condition_numbers]
         if missing:
-            return [], f"has no value for condition {', '.join(map(str, missing))}. Every condition needs one."
+            return [], "E327", {"conditions": ", ".join(map(str, missing))}
         if unknown:
-            return [], (f"contains the condition {', '.join(map(str, unknown))}, but the conditions of this study are "
-                        f"{', '.join(map(str, condition_numbers))}.")
+            return [], "E328", {"conditions": ", ".join(map(str, unknown)),
+                                "numbers": ", ".join(map(str, condition_numbers))}
         value = [given[number] for number in condition_numbers]
     if isinstance(value, list) and len(value) != count:
-        return [], f"has {len(value)} values, but the study has {count} condition{'s' if count > 1 else ''}."
-    if not isinstance(value, list) or not all(_is_probability(item) for item in value):
-        return [], ("must be a number from 0 to 1, written with a point, e.g. 0.5, or one such number per condition, "
-                    "e.g. {1: 0.3, 2: 0.6}. It is the probability of w = 1.")
-    return [float(item) for item in value], None
+        return [], "E329", {"given": len(value), "count": count}
+    if not isinstance(value, list) or not all(map(accepts, value)):
+        return [], "E330", {}
+    return [float(item) for item in value], None, {}
 
 
 def draw_within(probability: float, seed: int | None = None, index: int = 0) -> int:

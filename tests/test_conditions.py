@@ -11,8 +11,9 @@ from rich.console import Console
 import bot
 import bot_utils.db_handler as db_module
 from bot_utils.analysis_export import CODEBOOK_FILE, PARTICIPANTS_FILE, PROMPTS_FILE, AnalysisExporter
-from bot_utils.conditions import CODE_PATTERN, Conditions, generate_code, parse_conditions
+from bot_utils.conditions import Conditions, generate_code, parse_conditions
 from bot_utils.config import Config
+from bot_utils.config_rules import RULES
 from bot_utils.config_validator import ConfigValidationException, ConfigValidator
 from bot_utils.console_dashboard import ConsoleDashboard
 from bot_utils.db_handler import DbHandler
@@ -187,7 +188,7 @@ def test_generated_codes_are_short_and_different():
     used = set()
     for _ in range(300):
         code = generate_code(used)
-        assert CODE_PATTERN.match(code)
+        assert RULES["conditions.codes"].accepts(code)
         used.add(code)
     assert len(used) == 300
     assert len(generate_code(set())) == 2

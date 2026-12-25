@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from bot_utils.config import SurveySchedule
 
 FIVE_MINUTES_SECONDS = 300
+TELEGRAM_DELETE_LIMIT = timedelta(hours=48)   # bots cannot delete older messages
 
 
 class TimeUtil:
