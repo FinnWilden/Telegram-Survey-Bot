@@ -1,8 +1,8 @@
 # Field Tests
 
-Five example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
+Six example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
 
-- runs a short study of 15 to 25 minutes, with all surveys on the day of subscription;
+- runs a short study of 15 to 30 minutes, with all surveys on the day of subscription;
 - explains its settings in comments, so you see how to use them in your own study (settings that are not in the file have their default value);
 - has a checklist of what the testers do and what should happen;
 - ends with ideas to change the file yourself.
@@ -14,6 +14,7 @@ Five example configurations for trying out the bot with real people before a stu
 | [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1–5 |
 | [4-conditions.yml](4-conditions.yml) | One link per condition, participants entering their condition, conditions given out once each (limited places) | 2 × 15 min | 2–3 |
 | [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
+| [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1–5 |
 
 Start with field test 1. The others can be run in any order.
 
@@ -21,7 +22,7 @@ Start with field test 1. The others can be run in any order.
 
 - **A version of the bot that knows the `surveys` section:** the source code from the main branch, or a release newer than v2.0.0. Older versions do not start with these files.
 - **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
-- **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test.
+- **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test. In field test 6, you switch its internet connection off for a few minutes.
 - **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.
 
 ## How to Run a Field Test
@@ -40,7 +41,7 @@ Start with field test 1. The others can be run in any order.
    Each file says what to fill in under "STEP 1".
 
 3. **Start the bot with the copy**, e.g. `python bot.py config\local-1-first-steps.yml`. Without the file name, the bot uses `config/config.yml`.
-4. **Empty the database:** press `u` in the running bot and confirm with `j`. Each field test then starts without the participants of an earlier test.
+4. **Empty the database:** press `u` in the running bot and confirm with `j`. Each field test then starts without the participants of an earlier test. Do this only before a test, not when you restart the bot during one.
 5. **Follow the checklist** in the file ("STEP 3"). Tick off what worked and note what did not.
 6. **After the test**, press `u` and `j` again. The test data are saved under `db/` and `export/` with the label `abgeschlossen_<date>_<time>`, and the database is empty for the next test.
 

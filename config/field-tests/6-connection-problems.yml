@@ -1,0 +1,249 @@
+# =============================================================================
+#  FIELD TEST 6: CONNECTION PROBLEMS AND RESTARTS
+#  Survey links still arrive when the internet connection fails for a few
+#  minutes or the bot is restarted. Links that would come too late are not
+#  sent, and participants who unsubscribe get no reminder.
+# =============================================================================
+#
+#  WHY THIS TEST?
+#    During a real study, the internet connection will fail or the computer will
+#    restart sooner or later. Here you cause these problems on purpose and see
+#    what the participants notice and what the log says.
+#
+#  WHAT YOU WILL SEE
+#    - A: the internet connection fails, the link comes a few minutes late
+#    - B: the bot is restarted, a link that became due meanwhile is sent
+#         right after the start
+#    - C: the bot is stopped for too long, the link is not sent any more and
+#         the log says so ("maxSendDelayMinutes")
+#    - D: a participant who unsubscribes gets no reminder
+#
+#  TIME NEEDED:  about 30 minutes, plus a short check 1 hour later (part D)
+#  TESTERS:      1 to 5 people with Telegram on their phone. With 2 or more, part D
+#                also shows that the others still get their reminder.
+#                One person sits at the computer running the bot and does the steps
+#                marked with COMPUTER. That can be one of the testers.
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\6-connection-problems.yml config\local-6-connection-problems.yml
+#       macOS / Linux:         cp config/field-tests/6-connection-problems.yml config/local-6-connection-problems.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-6-connection-problems.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links under "surveys" with links of your survey
+#     tool. Keep {participant} in every link. example.com links are fine for
+#     this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). The bot only accepts subscriptions in this
+#     period, so it must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  These files need a version of the bot that knows the "surveys" section:
+#  the source code from the main branch, or a release newer than v2.0.0.
+#  Older versions do not start with them.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-6-connection-problems.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-6-connection-problems.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-6-connection-problems.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-6-connection-problems.yml
+#
+#  Ctrl + C stops the bot. Use a computer whose internet connection you can switch
+#  off (Wi-Fi off or network cable out) and that you do not control remotely.
+#
+#  Start with an empty database: once the bot runs, press u and then j (see
+#  STEP 5). If the bot asks at startup whether to reschedule survey dates of an
+#  earlier test, answer n to both questions first.
+#  Do this only once, before the test. When you restart the bot DURING the test,
+#  answer y and do NOT press u: otherwise the bot forgets the testers.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  Read parts A to D once before you start; the steps follow each other quickly.
+#
+#  All testers at the same time:
+#  [ ]  1. Open the chat with the bot and send /subscribe.
+#  [ ]  2. Enter the CURRENT time as the wake-up time. Everyone enters the same
+#          time, e.g. 10:00.
+#
+#  With 10:00 as the example:
+#    10:00  "start" link
+#    10:02  "onTime" link: everything works
+#
+#  A) THE INTERNET CONNECTION FAILS
+#  [ ]  3. COMPUTER, right after the "onTime" link: switch off the internet
+#          connection of the computer running the bot (not of the phones).
+#    10:05  The "outage" link is due, but nothing arrives.
+#  [ ]  4. COMPUTER: the log shows a warning like "1 of 1 participant(s) could not
+#          be reached yet. Trying again in 30 seconds." It comes again with every
+#          attempt. Lines such as "Update None caused error httpx.ConnectError" in
+#          between are normal: the bot also cannot ask Telegram for new messages.
+#  [ ]  5. COMPUTER, at 10:07: switch the internet connection on again.
+#          -> The "outage" link arrives within about one minute, exactly once.
+#
+#  B) THE BOT IS RESTARTED
+#  [ ]  6. COMPUTER, when the "outage" link has arrived: stop the bot with
+#          Ctrl + C.
+#    10:11  The "restart" link is due, but nothing arrives.
+#  [ ]  7. COMPUTER, at 10:13: start the bot again with the same command as before.
+#          -> "Found 3 open survey dates. Do you want to reschedule them?"
+#             (more if the testers entered different times). Answer y.
+#          -> The "restart" link arrives right away, although it is 2 minutes
+#             late. No link that was sent before comes a second time.
+#
+#  C) THE BOT IS STOPPED FOR TOO LONG
+#  [ ]  8. COMPUTER, when the "restart" link has arrived: stop the bot again.
+#    10:18  The "tooLate" link is due, but nothing arrives.
+#  [ ]  9. COMPUTER, at 10:25: start the bot again. The link is now 7 minutes late,
+#          and this file allows 5 (maxSendDelayMinutes: 5).
+#          -> A warning that begins with "While the bot was not running" and names
+#             the link of 'tooLate' and for how many participants it was missed.
+#          -> "Found 1 open survey dates. ..." Answer y.
+#          -> The "tooLate" link never arrives.
+#
+#  D) UNSUBSCRIBING BEFORE A REMINDER
+#    10:28  "final" link. Its reminder is planned for 11:28.
+#  [ ] 10. One tester sends /unsubscribe before 11:28. The others do nothing.
+#  [ ] 11. COMPUTER: let the bot run until after 11:28, without a restart.
+#    11:28  The tester who unsubscribed gets NO reminder. The log shows a line that
+#           begins with "No reminder of end survey 'final' for".
+#           The others get "Have you already filled out the final survey?".
+#
+#  On the computer running the bot, at the end:
+#  [ ] 12. Open export/deliveries.csv: every tester has one row for each of "start",
+#          "onTime", "outage", "restart" and "final", and none for "tooLate". The
+#          column "sent_at" shows that "outage" and "restart" came late.
+#
+#  Important: whoever enters a time that is more than a few minutes in the
+#  past misses the links whose times are already over; they are not sent late,
+#  because they were over before the subscription. In that case: /unsubscribe,
+#  /subscribe, enter the current time.
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  Before each part: press u and j, then subscribe again with the current time.
+#
+#  a) The computer sleeps: put the computer running the bot to sleep right after
+#     the "onTime" link and wake it up at 10:07.
+#     [ ] The "outage" link arrives about one minute after waking up.
+#
+#  b) The internet connection fails for too long: like part A, but switch the
+#     connection on again only 11 minutes after subscribing.
+#     [ ] The log says that the daily survey 'outage' "was not sent to 1
+#         participant(s)". The link never arrives; the "restart" link does.
+#
+#  c) A participant blocks the bot: right after the "start" link, open the
+#     bot's profile in Telegram and choose "Stop bot" / "Block bot".
+#     [ ] The log says that the bot is "blocked or forbidden". It does not try
+#         again. Unblock the bot afterwards.
+#
+#  d) A longer limit: set maxSendDelayMinutes to 10, restart the bot and repeat
+#     part C.
+#     [ ] The "tooLate" link now arrives right after the start.
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with j. The bot saves the test data
+#  (db/userIdDb_abgeschlossen_<date>_<time>.db and the folder
+#  export/abgeschlossen_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# How many minutes late a survey link or reminder may still be sent. Without this
+# line: 15. This test uses 5, so that part C does not take so long. In your own
+# study, choose the time after which an answer is no longer useful.
+maxSendDelayMinutes: 5
+
+# -----------------------------------------------------------------------------
+#  SURVEYS
+#  Every link comes once. The names say what happens to the link in this test.
+# -----------------------------------------------------------------------------
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "onTime"
+      url: "https://example.com/on-time?id={participant}"
+      message: "ON TIME: this link comes 2 minutes after the subscription."
+      schedule:
+        surveyDays: [0]                 # 0 = the day of the subscription
+        delayMinutesAfterWakeup: 2
+
+    - name: "outage"                    # part A: due while the internet is off
+      url: "https://example.com/outage?id={participant}"
+      message: "OUTAGE: this link was due 5 minutes after the subscription."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 5
+
+    - name: "restart"                   # part B: due while the bot is stopped
+      url: "https://example.com/restart?id={participant}"
+      message: "RESTART: this link was due 11 minutes after the subscription."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 11
+
+    - name: "tooLate"                   # part C: too late, must not arrive
+      url: "https://example.com/too-late?id={participant}"
+      message: "TOO LATE: this link should not arrive in part C."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 18
+
+  end:
+    - name: "final"
+      url: "https://example.com/final?id={participant}"
+      message: "FINAL: this is the last link."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 28
+      reminder:                         # part D
+        delayHours: 1                   # 1 hour after the link (whole hours only)
+        message: "Have you already filled out the final survey?"
+
+texts:
+  welcome: "Welcome to field test 6! Send /subscribe to take part."
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
