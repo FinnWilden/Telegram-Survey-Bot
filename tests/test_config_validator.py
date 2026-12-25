@@ -78,16 +78,6 @@ def test_invalid_maximum_send_delay_is_rejected(config_dict, value):
     assert "'maxSendDelayMinutes' must be a whole number of at least 1" in error
 
 
-def test_link_deletion_settings_are_optional(config_dict):
-    data = config_dict()
-    del data["linkDeletionSettings"]
-
-    config = Config(**data)
-
-    assert config.linkDeletionSettings.deleteOldLinksBeforeNewLink is False
-    assert config.linkDeletionSettings.deleteSubscriptionSetupMessages is False
-
-
 # ---------------------------------------------------------------------------
 # Reading the surveys
 # ---------------------------------------------------------------------------

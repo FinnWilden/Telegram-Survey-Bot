@@ -107,7 +107,7 @@ def find_link_overlaps(config: Config, today: datetime | None = None) -> list[Li
     Links that are never deleted are not reported: keeping them is a choice, not an overlap.
     Start links that are sent together at the subscription are not reported either.
     """
-    if config.linkDeletionSettings.deleteOldLinksBeforeNewLink:
+    if config.deleteOldLinksBeforeNewLink:
         return []
 
     links = example_links(config, today)

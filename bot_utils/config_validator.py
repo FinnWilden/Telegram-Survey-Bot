@@ -30,7 +30,14 @@ from bot_utils.config import (
 __all__ = ["ConfigValidationException", "ConfigValidator"]
 
 # Optional features of the whole study, all off by default
-SWITCHES = ("useTimeZoneCalculation", "participantsEnterCondition", "uniqueConditions", "useParticipantNumbers")
+SWITCHES = (
+    "useTimeZoneCalculation",
+    "participantsEnterCondition",
+    "uniqueConditions",
+    "useParticipantNumbers",
+    "deleteOldLinksBeforeNewLink",
+    "deleteSubscriptionSetupMessages",
+)
 
 
 class ConfigValidator:

@@ -14,7 +14,6 @@ from bot_utils.config import (
     Config,
     ConfigValidationException,
     Help,
-    LinkDeletionSettings,
     SurveyLinkDeletion,
     Texts,
     find_unknown_settings,
@@ -88,8 +87,8 @@ def test_additional_features_are_off_in_a_minimal_config(load):
     assert config.participantsEnterCondition is False
     assert config.uniqueConditions is False
     assert config.useParticipantNumbers is False
-    assert config.linkDeletionSettings == LinkDeletionSettings(
-        deleteSubscriptionSetupMessages=False, deleteOldLinksBeforeNewLink=False)
+    assert config.deleteOldLinksBeforeNewLink is False
+    assert config.deleteSubscriptionSetupMessages is False
     assert config.asks_wakeup_time is False
     for survey in config.surveys.all():
         assert survey.reminder.enabled is False
@@ -347,6 +346,34 @@ def test_reminder_needs_its_delay(load):
 
 
 # ---------------------------------------------------------------------------
+# The former block 'linkDeletionSettings'
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages"])
+@pytest.mark.parametrize("value", [True, False])
+def test_former_block_is_read_like_the_settings_without_it(load, name, value):
+    config = load(linkDeletionSettings={name: value})
+
+    assert getattr(config, name) is value
+    assert config == load(**{name: value})
+
+
+def test_setting_inside_and_outside_of_the_former_block_is_reported(load):
+    [error] = errors_of(load, deleteOldLinksBeforeNewLink=False,
+                        linkDeletionSettings={"deleteOldLinksBeforeNewLink": True})
+
+    assert error.startswith("'deleteOldLinksBeforeNewLink' is in the config twice.")
+
+
+def test_former_block_can_stay_next_to_the_other_setting(load):
+    config = load(deleteOldLinksBeforeNewLink=True, linkDeletionSettings={"deleteSubscriptionSetupMessages": True})
+
+    assert config.deleteOldLinksBeforeNewLink is True
+    assert config.deleteSubscriptionSetupMessages is True
+
+
+# ---------------------------------------------------------------------------
 # Misspelled settings and wrong values
 # ---------------------------------------------------------------------------
 
@@ -356,6 +383,9 @@ def test_reminder_needs_its_delay(load):
     ({"maxSendDelay": 30}, "maxSendDelay", "maxSendDelayMinutes"),
     ({"texts": {"welcom": "Hi"}}, "texts.welcom", "texts.welcome"),
     ({"help": {"helpEnable": False}}, "help.helpEnable", "help.helpEnabled"),
+    ({"deleteOldLinksBeforeNewLinks": True}, "deleteOldLinksBeforeNewLinks", "deleteOldLinksBeforeNewLink"),
+    ({"texts": {"deleteOldLinksBeforeNewLink": True}},
+     "texts.deleteOldLinksBeforeNewLink", "deleteOldLinksBeforeNewLink"),
     ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLinks": True}},
      "linkDeletionSettings.deleteOldLinksBeforeNewLinks", "linkDeletionSettings.deleteOldLinksBeforeNewLink"),
     # the right name in the wrong place
@@ -384,6 +414,9 @@ def test_all_settings_of_the_full_config_are_known(config_dict):
     ({"uniqueConditions": None}, "'uniqueConditions' must be true or false."),
     ({"useParticipantNumbers": 0}, "'useParticipantNumbers' must be true or false."),
     ({"help": {"helpEnabled": "no"}}, "'help.helpEnabled' must be true or false."),
+    ({"deleteOldLinksBeforeNewLink": "yes"}, "'deleteOldLinksBeforeNewLink' must be true or false."),
+    ({"deleteSubscriptionSetupMessages": 1}, "'deleteSubscriptionSetupMessages' must be true or false."),
+    ({"linkDeletionSettings": True}, "'linkDeletionSettings' must consist of settings such as"),
     ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLink": None}},
      "'linkDeletionSettings.deleteOldLinksBeforeNewLink' must be true or false."),
     # reminderYes: Yes without quotes is true in YAML

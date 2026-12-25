@@ -20,7 +20,7 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, fields
 from datetime import date, datetime, time
 from difflib import get_close_matches
 
@@ -87,6 +87,9 @@ WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBet
 # 'deleteTimer' is no longer needed, see _SurveyParser._link_deletion
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
 REMINDER_KEYS = ("enabled", "delayHours", "message")
+# Older configs have these two settings in a block of their own, see Config._read_former_block
+FORMER_BLOCK = "linkDeletionSettings"
+FORMER_BLOCK_KEYS = ("deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages")
 
 # Settings of the config format before the 'surveys' section existed. A config that still
 # contains one of them is rejected with an explanation (see startup_errors.old_config_format).
@@ -719,21 +722,6 @@ class _SurveyParser:
 
 
 @dataclass
-class LinkDeletionSettings:
-    """
-    Deletion settings that do not belong to a single survey. Each survey has its own
-    'linkDeletion' settings.
-    """
-    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
-    # once the subscription is complete.
-    deleteSubscriptionSetupMessages: bool = False
-    # Before any survey link is sent, delete all survey links of that participant that are
-    # still shown, so only the newest link is ever visible. Start links sent together at the
-    # subscription all stay.
-    deleteOldLinksBeforeNewLink: bool = False
-
-
-@dataclass
 class Texts:
     """
     Texts sent to participants. Texts that the config leaves out come from DEFAULT_TEXTS.
@@ -779,13 +767,20 @@ class Config:
     useTimeZoneCalculation: bool = False
     participantsEnterCondition: bool = False
     uniqueConditions: bool = False
-    linkDeletionSettings: LinkDeletionSettings | dict | None = None
+    # Before any survey link is sent, delete all survey links of that participant that are
+    # still shown, so only the newest link is ever visible. Start links sent together at the
+    # subscription all stay. Each survey also has its own 'linkDeletion' settings.
+    deleteOldLinksBeforeNewLink: bool | None = None       # None: false
+    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
+    # once the subscription is complete.
+    deleteSubscriptionSetupMessages: bool | None = None   # None: false
     # Without the switch, the placeholder '{participant}' in the urls decides. Older configs have it.
     useParticipantNumbers: bool | None = None
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
+    linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, linkDeletionSettings: dict | None) -> None:
         """
         Convert the values of the config file and fill in the default values.
 
@@ -804,10 +799,7 @@ class Config:
             errors.append(f"'language' must be {allowed}. It is the language of the texts you do not write yourself.")
             language = DEFAULT_LANGUAGE
 
-        if not isinstance(self.linkDeletionSettings, LinkDeletionSettings):
-            defaults = {setting.name: setting.default for setting in fields(LinkDeletionSettings)}
-            self.linkDeletionSettings = LinkDeletionSettings(
-                **_with_defaults("linkDeletionSettings", self.linkDeletionSettings, defaults, errors))
+        self._read_former_block(linkDeletionSettings, errors)
 
         if not isinstance(self.texts, Texts):
             self.texts = Texts(**_with_defaults("texts", self.texts, DEFAULT_TEXTS[language], errors))
@@ -827,6 +819,19 @@ class Config:
 
         if self.useParticipantNumbers is None:
             self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
+
+    def _read_former_block(self, block: object, errors: list[str]) -> None:
+        """
+        Older configs have two of the settings in the block 'linkDeletionSettings'. They are read
+        from there, unless the config also has them outside of the block.
+        """
+        values = _with_defaults(FORMER_BLOCK, block, dict.fromkeys(FORMER_BLOCK_KEYS, False), errors)
+        for name in FORMER_BLOCK_KEYS:
+            if getattr(self, name) is None:
+                setattr(self, name, values[name])
+            elif isinstance(block, dict) and name in block:
+                errors.append(f"'{name}' is in the config twice. Remove it from the block '{FORMER_BLOCK}'; "
+                              "the block is no longer needed.")
 
     @property
     def asks_wakeup_time(self) -> bool:
@@ -854,8 +859,13 @@ def _with_defaults(block: str, values: object, defaults: dict, errors: list[str]
     return {**defaults, **values}
 
 
-# Blocks whose settings are read here; the 'surveys' block is checked by parse_surveys
-_BLOCKS = {"texts": Texts, "help": Help, "linkDeletionSettings": LinkDeletionSettings}
+# The settings by the block they stand in; the 'surveys' block is checked by parse_surveys
+_KNOWN_SETTINGS = {
+    "": [*(setting.name for setting in fields(Config)), FORMER_BLOCK],
+    "texts.": [setting.name for setting in fields(Texts)],
+    "help.": [setting.name for setting in fields(Help)],
+    f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
+}
 _SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}
 
 
@@ -869,11 +879,8 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
     :return: unknown setting -> the setting that was probably meant, or None,
              e.g. {"texts.welcom": "texts.welcome"}
     """
-    known = {"": [setting.name for setting in fields(Config)]}
-    known.update({f"{block}.": [setting.name for setting in fields(cls)] for block, cls in _BLOCKS.items()})
-
     result: dict[str, str | None] = {}
-    for where, names in known.items():
+    for where, names in _KNOWN_SETTINGS.items():
         values = data if where == "" else data.get(where.rstrip("."))
         if not isinstance(values, dict):
             continue
@@ -881,7 +888,7 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
             if key in names:
                 continue
             # the right name in the wrong place, or a similar name in the same place
-            suggestions = [other + key for other, others in known.items() if key in others]
+            suggestions = [other + key for other, others in _KNOWN_SETTINGS.items() if key in others]
             if key not in _SETTINGS_OF_A_SURVEY:  # only the indentation is wrong, not the name
                 suggestions += [where + name for name in get_close_matches(str(key), names, n=1)]
             result[f"{where}{key}"] = suggestions[0] if suggestions else None

@@ -715,7 +715,7 @@ async def delete_subscribe_messages(chat_id: int) -> None:
     Deletes the subscription questions and answers of a participant once the last answer
     arrived, if 'deleteSubscriptionSetupMessages' is switched on.
     """
-    if config_handler.config.linkDeletionSettings.deleteSubscriptionSetupMessages:
+    if config_handler.config.deleteSubscriptionSetupMessages:
         await delete_tracked_messages(db_handler.get_tracked_messages([chat_id], SurveyType.SUBSCRIBE))
 
 
@@ -1148,7 +1148,7 @@ def remember_link(chat_id: int, message_id: int, survey: Survey) -> None:
     if (
         survey.survey_type != SurveyType.SUBSCRIBE
         or survey.linkDeletion.any
-        or config_handler.config.linkDeletionSettings.deleteOldLinksBeforeNewLink
+        or config_handler.config.deleteOldLinksBeforeNewLink
     ):
         db_handler.insert_message_id(chat_id, message_id, survey.link_type, link_delete_time(survey))
 
@@ -1161,7 +1161,7 @@ async def delete_links_before_new_link(chat_ids: list[int], survey: Survey | Non
 
     :param survey: the survey of the new link; None for the start links sent at subscription
     """
-    if config_handler.config.linkDeletionSettings.deleteOldLinksBeforeNewLink:
+    if config_handler.config.deleteOldLinksBeforeNewLink:
         link_types = [*config_handler.config.surveys.link_types, *LEGACY_SURVEY_LINK_TYPES]
     elif survey is not None and survey.linkDeletion.deleteAtNewLink:
         link_types = [survey.link_type]
