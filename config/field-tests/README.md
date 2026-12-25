@@ -60,7 +60,7 @@ Copy `config/config.yml` (or the field test closest to your study) to `config/lo
 
 - the subscription period;
 - your survey links;
-- the real survey days, e.g. `surveyDays: [1, 2, 3, 4, 5, 6, 7]` instead of `[0]`;
+- the real survey days, e.g. `surveyDays: "1-7"` instead of `[0]`;
 - the real delays, e.g. `delayMinutesAfterWakeup: 30` instead of `3`.
 
 The [Configure](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure) page of the wiki describes every setting.

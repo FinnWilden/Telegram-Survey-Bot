@@ -42,9 +42,7 @@ class TimeSettings:
     Settings for time-based survey scheduling.
     """
     wakeup_time: time
-    delay_minutes_after_wakeup: int
-    survey_count: int
-    delay_minutes_between_surveys: int
+    delays_minutes_after_wakeup: list[int]   # one entry per survey of the day
 
 class KeyboardBuilder:
     """

@@ -352,6 +352,18 @@ async def test_a_single_url_is_used_for_every_condition(tmp_path, config_dict, m
 
 
 @pytest.mark.asyncio
+async def test_placeholder_alone_switches_the_numbers_on(tmp_path, config_dict, monkeypatch):
+    study = Study(tmp_path, config_dict, monkeypatch, useParticipantNumbers=None)
+
+    await study.subscribe(101)
+    await study.send_daily()
+
+    number = study.number(101)
+    assert number is not None
+    assert study.telegram.urls_for(101) == [link(START_URL, number), link(DAILY_URL, number)]
+
+
+@pytest.mark.asyncio
 async def test_links_are_unchanged_when_feature_is_disabled(tmp_path, config_dict, monkeypatch):
     study = Study(tmp_path, config_dict, monkeypatch, useParticipantNumbers=False, survey_settings={
         "start": {"url": "https://survey.example/start-1"},

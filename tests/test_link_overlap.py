@@ -20,8 +20,6 @@ START = "start survey 'start'"
 DAILY = "daily survey 'daily'"
 END = "end survey 'end'"
 
-REPLACE_OLD_LINKS = {"deleteSubscriptionSetupMessages": False, "deleteOldLinksBeforeNewLink": True}
-
 
 def wakeup_schedule(delay, per_day=1, between=None):
     schedule = {
@@ -100,7 +98,7 @@ def test_setting_to_delete_old_links_first_removes_every_overlap(config_dict):
         config_dict,
         start={"deleteDelayMinutes": 20},
         daily={"deleteDelayMinutes": 10},
-        linkDeletionSettings=REPLACE_OLD_LINKS,
+        deleteOldLinksBeforeNewLink=True,
     )
     assert pairs(config) == set()
 
@@ -139,11 +137,6 @@ def test_delete_at_new_link_waits_for_the_next_link_of_the_same_survey(config_di
     ]
 
 
-def test_configs_without_the_setting_still_load(config_dict):
-    config = make_config(config_dict, linkDeletionSettings={"deleteSubscriptionSetupMessages": False})
-    assert config.linkDeletionSettings.deleteOldLinksBeforeNewLink is False
-
-
 # ----------------------------------------------------------------------------
 # Startup warning
 # ----------------------------------------------------------------------------
@@ -178,7 +171,7 @@ def test_no_startup_warning_without_overlap(tmp_path, config_dict, monkeypatch, 
 
 def make_replacing_study(tmp_path, config_dict, monkeypatch, **settings):
     return make_study(tmp_path, config_dict, monkeypatch, start={}, daily={}, end={},
-                      linkDeletionSettings=REPLACE_OLD_LINKS, **settings)
+                      deleteOldLinksBeforeNewLink=True, **settings)
 
 
 @pytest.mark.asyncio
@@ -275,7 +268,7 @@ def test_shipped_test_config_runs_as_its_comments_describe():
     ]
     assert config.surveys.get("end").reminder.delayHours == 1  # 15:15
     assert config.surveys.survey_command.name == "daytime"
-    assert config.linkDeletionSettings.deleteSubscriptionSetupMessages is True
+    assert config.deleteSubscriptionSetupMessages is True
     assert {(o.link, o.next_link) for o in find_link_overlaps(config, TODAY)} == {
         (START, "daily survey 'morning'"),
         ("daily survey 'morning'", "daily survey 'daytime'"),

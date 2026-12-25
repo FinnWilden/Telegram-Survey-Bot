@@ -186,8 +186,7 @@ subscription_deadline: "2027-12-31 23:59"
 #   neither of them                     the bot picks a condition at random
 participantsEnterCondition: true
 
-useParticipantNumbers: true         # a personal number in every link, see field test 1
-participantNumberDigits: 4
+participantNumberDigits: 4          # length of the personal number in every link, see field test 1
 
 # -----------------------------------------------------------------------------
 #  SURVEYS
@@ -212,9 +211,7 @@ surveys:
       message: "Time for today's exercise!"
       schedule:
         surveyDays: [0]                 # on the day of subscription
-        delayMinutesAfterWakeup: 5      # +5 and +8 minutes after the wake-up time
-        surveysPerDay: 2
-        delayMinutesBetweenSurveys: 3
+        delayMinutesAfterWakeup: [5, 8]   # 2 links: 5 and 8 minutes after the wake-up time
 
   end:
     - name: "final"

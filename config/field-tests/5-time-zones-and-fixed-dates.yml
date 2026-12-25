@@ -13,7 +13,7 @@
 #        "fixedTime"  a fixed date and a fixed time, the same for everyone
 #        "final"      days after subscribing, at a fixed time
 #    - links without a participant number, sent exactly as written
-#      (the config has no "useParticipantNumbers: true")
+#      (the urls do not contain {participant})
 #    - no answer to /help ("helpEnabled: false") and to /survey (no survey has
 #      "surveyCommand: true")
 #
@@ -164,8 +164,8 @@
 #     /help now shows the default help text. It does not mention /survey,
 #     because no survey has "surveyCommand: true".
 #
-#  d) Participant numbers: add the line "useParticipantNumbers: true" and add
-#     {participant} to every url, e.g. "https://example.com/start?id={participant}".
+#  d) Participant numbers: add {participant} to every url, e.g.
+#     "https://example.com/start?id={participant}".
 #     If one url lacks it, the bot does not start and names that url.
 #
 # -----------------------------------------------------------------------------
@@ -199,8 +199,7 @@ useTimeZoneCalculation: true
 #           participant enters
 #           or times: fixed times, "HH:MM", on every day
 #  The bot asks for the wake-up time only if a survey needs it.
-#  Without "useParticipantNumbers: true", the urls are sent exactly as written
-#  and must not contain {participant}.
+#  The urls do not contain {participant}, so they are sent exactly as written.
 # -----------------------------------------------------------------------------
 surveys:
 

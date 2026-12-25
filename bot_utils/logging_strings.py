@@ -55,7 +55,7 @@ NEW_SURVEY_STARTED = (
 LINKS_OVERLAP = (
     "Survey links overlap: with the current 'linkDeletion' settings of the surveys, some links are still "
     "shown when the next link arrives ({}). If every link should disappear before the next one is sent, set "
-    "'linkDeletionSettings.deleteOldLinksBeforeNewLink: true'. If the overlap is intended, ignore this "
+    "'deleteOldLinksBeforeNewLink: true'. If the overlap is intended, ignore this "
     "warning. (Calculated for a participant who subscribes at the wake-up time they enter; random time "
     "shifts are not included.)"
 )

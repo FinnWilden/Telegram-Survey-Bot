@@ -237,7 +237,6 @@ async def test_start_link_and_questions_are_deleted_at_the_deadline_after_downti
     assert sorted(deleted(study)) == [(101, question), (101, start_link), (101, 900)]
 
 
-DELETE_SETUP_MESSAGES = {"deleteSubscriptionSetupMessages": True, "deleteOldLinksBeforeNewLink": False}
 WAKEUP_SCHEDULE = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": True,
                    "delayMinutesAfterWakeup": 1}
 
@@ -246,7 +245,7 @@ WAKEUP_SCHEDULE = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalcula
 async def test_setup_questions_and_all_answers_are_deleted_right_after_subscribing(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch, linkDeletionSettings=DELETE_SETUP_MESSAGES,
+    study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
                        survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE}})
     context = study.context()
     await bot.subscribe(study.update(101), context)
@@ -264,8 +263,10 @@ async def test_setup_questions_and_all_answers_are_deleted_right_after_subscribi
 async def test_setup_messages_of_every_question_are_deleted_after_the_last_answer(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch, linkDeletionSettings=DELETE_SETUP_MESSAGES,
-                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE}},
+    study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
+                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE,
+                                                  "url": ["https://a.example/{participant}",
+                                                          "https://b.example/{participant}"]}},
                        useTimeZoneCalculation=True, participantsEnterCondition=True)
     context = study.context()
     await bot.subscribe(study.update(101), context)
@@ -282,7 +283,7 @@ async def test_setup_messages_of_every_question_are_deleted_after_the_last_answe
 async def test_time_zone_question_and_answer_are_deleted_when_it_is_the_only_question(
     tmp_path, config_dict, monkeypatch, clock
 ):
-    study = make_study(tmp_path, config_dict, monkeypatch, linkDeletionSettings=DELETE_SETUP_MESSAGES,
+    study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
                        useTimeZoneCalculation=True)
     context = study.context()
     await bot.subscribe(study.update(101), context)

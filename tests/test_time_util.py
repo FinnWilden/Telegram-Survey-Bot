@@ -82,9 +82,7 @@ def test_generate_date_time_list_with_time_settings():
     dates = [datetime(2026, 5, 15)]
     settings = TimeSettings(
         wakeup_time=time(6, 30),
-        delay_minutes_after_wakeup=60,
-        survey_count=3,
-        delay_minutes_between_surveys=120,
+        delays_minutes_after_wakeup=[60, 180, 300],
     )
 
     result = TimeUtil.generate_date_time_list(dates, settings)
@@ -112,9 +110,7 @@ def test_generate_date_time_list_raises_on_length_mismatch():
 def test_add_dates():
     settings = TimeSettings(
         wakeup_time=time(6, 0),
-        delay_minutes_after_wakeup=30,
-        survey_count=2,
-        delay_minutes_between_surveys=90,
+        delays_minutes_after_wakeup=[30, 120],
     )
 
     result = TimeUtil.add_dates(datetime(2026, 5, 15), settings)
@@ -180,7 +176,7 @@ def test_survey_times_are_on_the_participants_clock(monkeypatch):
 def test_survey_days_count_from_the_participants_today(monkeypatch):
     evening_server_clock(monkeypatch)
     schedule = SurveySchedule(useDayCalculation=True, surveyDays=[0, 1], useTimeCalculation=True,
-                              delayMinutesAfterWakeup=30)
+                              delayMinutesAfterWakeup=[30])
 
     # nine hours ahead, it is already 05:00 on 2027-03-03 for the participant: day 0 is the 3rd
     result = TimeUtil.survey_date_times(schedule, wakeup_time=time(7, 0), offset=9 * 3600)

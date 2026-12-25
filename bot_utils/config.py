@@ -20,7 +20,7 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, fields
 from datetime import date, datetime, time
 from difflib import get_close_matches
 
@@ -34,9 +34,11 @@ from bot_utils.default_texts import (
 )
 
 
-# Placeholder that every survey url must contain when 'useParticipantNumbers' is
-# enabled. It is replaced by the participant's number and may stand anywhere in the url.
+# Placeholder in the survey urls that is replaced by the participant's number. It may stand
+# anywhere in the url and switches the participant numbers on; every url must contain it then.
 PARTICIPANT_PLACEHOLDER = "{participant}"
+# Text in curly brackets, also with one bracket missing: "{name}", "{name" or "name}"
+_PLACEHOLDER_LIKE = re.compile(r"\{[^{}/?&=#]*\}?|[^{}/?&=#]*\}")
 
 DEFAULT_PARTICIPANT_NUMBER_DIGITS = 5
 
@@ -79,11 +81,15 @@ SCHEDULE_KEYS = (
     "delayMinutesBetweenSurveys",
     "randomTimeShiftMinutes",
 )
-# Settings of a schedule that calculates the times from the wake-up time
+# Settings of a schedule that calculates the times from the wake-up time. The last two are no
+# longer needed, see _SurveyParser._wakeup_delays.
 WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
 # 'deleteTimer' is no longer needed, see _SurveyParser._link_deletion
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
 REMINDER_KEYS = ("enabled", "delayHours", "message")
+# Older configs have these two settings in a block of their own, see Config._read_former_block
+FORMER_BLOCK = "linkDeletionSettings"
+FORMER_BLOCK_KEYS = ("deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages")
 
 # Settings of the config format before the 'surveys' section existed. A config that still
 # contains one of them is rejected with an explanation (see startup_errors.old_config_format).
@@ -124,6 +130,10 @@ OLD_TEXT_SETTINGS = (
 
 TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
 
+# A day or a range of days in 'surveyDays', e.g. "8" or "1-7" (word processors turn "-" into "–")
+DAYS_PATTERN = re.compile(r"^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$")
+MAX_SURVEY_DAY_IN_RANGE = 3650
+
 
 class ConfigValidationException(Exception):
     """
@@ -139,6 +149,18 @@ class ConfigValidationException(Exception):
         """
         self.message_list = message_list
         super().__init__("\n".join(message_list))
+
+
+def find_misspelled_placeholder(url: str) -> str | None:
+    """
+    A misspelled '{participant}' in a url, e.g. "{particpant}" or "{Participant}", or None.
+    Other text in curly brackets is not reported; it may belong to the survey tool.
+    """
+    word = PARTICIPANT_PLACEHOLDER.strip("{}")
+    for candidate in _PLACEHOLDER_LIKE.findall(url.replace(PARTICIPANT_PLACEHOLDER, "")):
+        if get_close_matches(candidate.strip("{} ").lower(), [word]):
+            return candidate
+    return None
 
 
 def find_old_format_settings(data: dict) -> list[str]:
@@ -173,9 +195,7 @@ class SurveySchedule:
     surveyDays: list[int] = field(default_factory=list)
     dates: list[datetime] = field(default_factory=list)
     times: list[time] = field(default_factory=list)
-    delayMinutesAfterWakeup: int = 0
-    surveysPerDay: int = 1
-    delayMinutesBetweenSurveys: int = 0
+    delayMinutesAfterWakeup: list[int] = field(default_factory=list)   # one entry per survey of the day
     randomTimeShiftMinutes: int = 0
 
 
@@ -273,6 +293,10 @@ class Surveys:
 
     def get(self, name: str) -> Survey | None:
         return next((survey for survey in self.all() if survey.name == name), None)
+
+    @property
+    def urls(self) -> list[str]:
+        return [url for survey in self.all() for url in survey.url]
 
     @property
     def condition_count(self) -> int:
@@ -492,18 +516,7 @@ class _SurveyParser:
             self._not_used(value, "surveyDays", "useDayCalculation: true")
 
         if use_time is True:
-            schedule.delayMinutesAfterWakeup = self._int(
-                value, "delayMinutesAfterWakeup", where, minimum=1,
-                hint=" It says how many minutes after the wake-up time the (first) survey of the day is sent.",
-            )
-            schedule.surveysPerDay = self._int(value, "surveysPerDay", where, minimum=1, default=1)
-            several = schedule.surveysPerDay > 1
-            schedule.delayMinutesBetweenSurveys = self._int(
-                value, "delayMinutesBetweenSurveys", where,
-                minimum=1 if several else 0,
-                default=None if several else 0,
-                hint=" It is needed when 'surveysPerDay' is more than 1." if several else "",
-            )
+            schedule.delayMinutesAfterWakeup = self._wakeup_delays(value)
             self._not_used(value, "times", "useTimeCalculation: false")
         elif use_time is False:
             schedule.times = self._time_list(value)
@@ -535,6 +548,41 @@ class _SurveyParser:
             return None
         return bool(found_true)
 
+    def _wakeup_delays(self, data: dict) -> list[int]:
+        """
+        How many minutes after the wake-up time the survey is sent, one number per survey of the day.
+
+        'delayMinutesAfterWakeup' is one number or a list. Older configs give the first number and
+        calculate the others with 'surveysPerDay' and 'delayMinutesBetweenSurveys'.
+        """
+        key = "delayMinutesAfterWakeup"
+        delays = data.get(key)
+        if isinstance(delays, list):
+            for old_key in WAKEUP_TIME_KEYS[1:]:
+                if old_key in data:
+                    self.error(f"'schedule.{old_key}' cannot be used when '{key}' is a list. Remove it; the list "
+                               "says how often the survey is sent.")
+            if not delays or not all(isinstance(item, int) and not isinstance(item, bool) and item > 0
+                                     for item in delays):
+                self.error(f"'schedule.{key}' must contain whole numbers greater than 0, e.g. {key}: [30, 150].")
+                return []
+            self._no_duplicates(key, delays, [str(item) for item in delays])
+            return sorted(delays)
+
+        first = self._int(
+            data, key, "schedule.", minimum=1,
+            hint=" It says how many minutes after the wake-up time the survey is sent; with a list such as "
+                 "[30, 150] it is sent several times a day.",
+        )
+        per_day = self._int(data, "surveysPerDay", "schedule.", minimum=1, default=1)
+        between = self._int(
+            data, "delayMinutesBetweenSurveys", "schedule.",
+            minimum=1 if per_day > 1 else 0,
+            default=None if per_day > 1 else 0,
+            hint=" It is needed when 'surveysPerDay' is more than 1." if per_day > 1 else "",
+        )
+        return [first + index * between for index in range(per_day)]
+
     def _list(self, data: dict, key: str, example: str) -> list:
         value = data.get(key)
         if value is None:
@@ -551,11 +599,32 @@ class _SurveyParser:
             self.error(f"'schedule.{key}' contains {', '.join(duplicates)} more than once.")
 
     def _day_list(self, data: dict) -> list[int]:
-        days = self._list(data, "surveyDays", "[1, 2, 3]")
-        if not all(isinstance(day, int) and not isinstance(day, bool) and day >= 0 for day in days):
-            self.error("'schedule.surveyDays' must contain whole numbers of at least 0 "
-                       "(0 = day of subscription, 1 = the day after, ...).")
-            return []
+        """
+        The days of 'surveyDays': a list such as [1, 2, 3], a range such as "1-7", several of them
+        such as "1-5, 8-12", or a single day.
+        """
+        value = data.get("surveyDays")
+        if isinstance(value, (int, str)) and not isinstance(value, bool):
+            data = {"surveyDays": [value]}
+
+        days: list[int] = []
+        for entry in self._list(data, "surveyDays", "[1, 2, 3]"):
+            if isinstance(entry, int) and not isinstance(entry, bool) and entry >= 0:
+                days.append(entry)
+                continue
+            for part in entry.split(",") if isinstance(entry, str) else [entry]:
+                match = DAYS_PATTERN.match(part) if isinstance(part, str) else None
+                first, last = (int(match.group(1)), int(match.group(2) or match.group(1))) if match else (1, 0)
+                if first > last:
+                    self.error("'schedule.surveyDays' must contain whole numbers of at least 0 (0 = day of "
+                               "subscription, 1 = the day after, ...) or ranges such as \"1-7\", but it contains "
+                               f"{part!r}.")
+                    return []
+                if last > MAX_SURVEY_DAY_IN_RANGE:
+                    self.error(f"'schedule.surveyDays' contains the range {part!r}. Its last day must be at most "
+                               f"{MAX_SURVEY_DAY_IN_RANGE}.")
+                    return []
+                days += range(first, last + 1)
         self._no_duplicates("surveyDays", days, [str(day) for day in days])
         return days
 
@@ -653,21 +722,6 @@ class _SurveyParser:
 
 
 @dataclass
-class LinkDeletionSettings:
-    """
-    Deletion settings that do not belong to a single survey. Each survey has its own
-    'linkDeletion' settings.
-    """
-    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
-    # once the subscription is complete.
-    deleteSubscriptionSetupMessages: bool = False
-    # Before any survey link is sent, delete all survey links of that participant that are
-    # still shown, so only the newest link is ever visible. Start links sent together at the
-    # subscription all stay.
-    deleteOldLinksBeforeNewLink: bool = False
-
-
-@dataclass
 class Texts:
     """
     Texts sent to participants. Texts that the config leaves out come from DEFAULT_TEXTS.
@@ -713,12 +767,20 @@ class Config:
     useTimeZoneCalculation: bool = False
     participantsEnterCondition: bool = False
     uniqueConditions: bool = False
-    linkDeletionSettings: LinkDeletionSettings | dict | None = None
-    useParticipantNumbers: bool = False
+    # Before any survey link is sent, delete all survey links of that participant that are
+    # still shown, so only the newest link is ever visible. Start links sent together at the
+    # subscription all stay. Each survey also has its own 'linkDeletion' settings.
+    deleteOldLinksBeforeNewLink: bool | None = None       # None: false
+    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
+    # once the subscription is complete.
+    deleteSubscriptionSetupMessages: bool | None = None   # None: false
+    # Without the switch, the placeholder '{participant}' in the urls decides. Older configs have it.
+    useParticipantNumbers: bool | None = None
     participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
+    linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, linkDeletionSettings: dict | None) -> None:
         """
         Convert the values of the config file and fill in the default values.
 
@@ -737,10 +799,7 @@ class Config:
             errors.append(f"'language' must be {allowed}. It is the language of the texts you do not write yourself.")
             language = DEFAULT_LANGUAGE
 
-        if not isinstance(self.linkDeletionSettings, LinkDeletionSettings):
-            defaults = {setting.name: setting.default for setting in fields(LinkDeletionSettings)}
-            self.linkDeletionSettings = LinkDeletionSettings(
-                **_with_defaults("linkDeletionSettings", self.linkDeletionSettings, defaults, errors))
+        self._read_former_block(linkDeletionSettings, errors)
 
         if not isinstance(self.texts, Texts):
             self.texts = Texts(**_with_defaults("texts", self.texts, DEFAULT_TEXTS[language], errors))
@@ -757,6 +816,22 @@ class Config:
 
         if errors:
             raise ConfigValidationException(errors)
+
+        if self.useParticipantNumbers is None:
+            self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
+
+    def _read_former_block(self, block: object, errors: list[str]) -> None:
+        """
+        Older configs have two of the settings in the block 'linkDeletionSettings'. They are read
+        from there, unless the config also has them outside of the block.
+        """
+        values = _with_defaults(FORMER_BLOCK, block, dict.fromkeys(FORMER_BLOCK_KEYS, False), errors)
+        for name in FORMER_BLOCK_KEYS:
+            if getattr(self, name) is None:
+                setattr(self, name, values[name])
+            elif isinstance(block, dict) and name in block:
+                errors.append(f"'{name}' is in the config twice. Remove it from the block '{FORMER_BLOCK}'; "
+                              "the block is no longer needed.")
 
     @property
     def asks_wakeup_time(self) -> bool:
@@ -784,8 +859,13 @@ def _with_defaults(block: str, values: object, defaults: dict, errors: list[str]
     return {**defaults, **values}
 
 
-# Blocks whose settings are read here; the 'surveys' block is checked by parse_surveys
-_BLOCKS = {"texts": Texts, "help": Help, "linkDeletionSettings": LinkDeletionSettings}
+# The settings by the block they stand in; the 'surveys' block is checked by parse_surveys
+_KNOWN_SETTINGS = {
+    "": [*(setting.name for setting in fields(Config)), FORMER_BLOCK],
+    "texts.": [setting.name for setting in fields(Texts)],
+    "help.": [setting.name for setting in fields(Help)],
+    f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
+}
 _SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}
 
 
@@ -799,11 +879,8 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
     :return: unknown setting -> the setting that was probably meant, or None,
              e.g. {"texts.welcom": "texts.welcome"}
     """
-    known = {"": [setting.name for setting in fields(Config)]}
-    known.update({f"{block}.": [setting.name for setting in fields(cls)] for block, cls in _BLOCKS.items()})
-
     result: dict[str, str | None] = {}
-    for where, names in known.items():
+    for where, names in _KNOWN_SETTINGS.items():
         values = data if where == "" else data.get(where.rstrip("."))
         if not isinstance(values, dict):
             continue
@@ -811,7 +888,7 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
             if key in names:
                 continue
             # the right name in the wrong place, or a similar name in the same place
-            suggestions = [other + key for other, others in known.items() if key in others]
+            suggestions = [other + key for other, others in _KNOWN_SETTINGS.items() if key in others]
             if key not in _SETTINGS_OF_A_SURVEY:  # only the indentation is wrong, not the name
                 suggestions += [where + name for name in get_close_matches(str(key), names, n=1)]
             result[f"{where}{key}"] = suggestions[0] if suggestions else None

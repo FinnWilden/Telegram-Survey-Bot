@@ -14,7 +14,6 @@ from bot_utils.config import (
     Config,
     ConfigValidationException,
     Help,
-    LinkDeletionSettings,
     SurveyLinkDeletion,
     Texts,
     find_unknown_settings,
@@ -88,8 +87,8 @@ def test_additional_features_are_off_in_a_minimal_config(load):
     assert config.participantsEnterCondition is False
     assert config.uniqueConditions is False
     assert config.useParticipantNumbers is False
-    assert config.linkDeletionSettings == LinkDeletionSettings(
-        deleteSubscriptionSetupMessages=False, deleteOldLinksBeforeNewLink=False)
+    assert config.deleteOldLinksBeforeNewLink is False
+    assert config.deleteSubscriptionSetupMessages is False
     assert config.asks_wakeup_time is False
     for survey in config.surveys.all():
         assert survey.reminder.enabled is False
@@ -184,6 +183,7 @@ def test_help_can_be_switched_off_with_one_line(load):
 @pytest.mark.parametrize("days, use_day", [({"surveyDays": [1, 2]}, True), ({"dates": ["2027-03-25"]}, False)])
 @pytest.mark.parametrize("times, use_time", [
     ({"delayMinutesAfterWakeup": 30}, True),
+    ({"delayMinutesAfterWakeup": [30, 90]}, True),
     ({"delayMinutesAfterWakeup": 30, "surveysPerDay": 2, "delayMinutesBetweenSurveys": 60}, True),
     ({"times": ["09:00"]}, False),
 ])
@@ -215,6 +215,77 @@ def test_unclear_schedule_is_reported(load, schedule, expected):
 
     assert len(errors) == 1
     assert errors[0].startswith(f"Survey 'daily' in 'surveys.daily': {expected}")
+
+
+def schedule_of(load, **schedule):
+    return load(surveys=surveys_with(schedule=schedule)).surveys.get("daily").schedule
+
+
+@pytest.mark.parametrize("settings, delays", [
+    ({"delayMinutesAfterWakeup": 30}, [30]),
+    ({"delayMinutesAfterWakeup": [30]}, [30]),
+    ({"delayMinutesAfterWakeup": [240, 30, 420]}, [30, 240, 420]),
+    # the former settings give the same list
+    ({"delayMinutesAfterWakeup": 240, "surveysPerDay": 3, "delayMinutesBetweenSurveys": 180}, [240, 420, 600]),
+    ({"delayMinutesAfterWakeup": 240, "surveysPerDay": 1, "delayMinutesBetweenSurveys": 180}, [240]),
+    ({"delayMinutesAfterWakeup": 240, "delayMinutesBetweenSurveys": 180}, [240]),
+])
+def test_delays_after_the_wakeup_time(load, settings, delays):
+    assert schedule_of(load, surveyDays=[1], **settings).delayMinutesAfterWakeup == delays
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({"delayMinutesAfterWakeup": []}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers greater than 0"),
+    ({"delayMinutesAfterWakeup": [30, 0]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
+    ({"delayMinutesAfterWakeup": [30, "60"]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
+    ({"delayMinutesAfterWakeup": [30, 30]}, "'schedule.delayMinutesAfterWakeup' contains 30 more than once."),
+    ({"delayMinutesAfterWakeup": "30"}, "'schedule.delayMinutesAfterWakeup' must be a whole number greater than 0."),
+    ({"delayMinutesAfterWakeup": [30, 60], "surveysPerDay": 2},
+     "'schedule.surveysPerDay' cannot be used when 'delayMinutesAfterWakeup' is a list."),
+])
+def test_invalid_delays_after_the_wakeup_time_are_reported(load, settings, expected):
+    [error] = errors_of(load, surveys=surveys_with(schedule={"surveyDays": [1], **settings}))
+
+    assert expected in error
+
+
+@pytest.mark.parametrize("days, expected", [
+    ("1-7", [1, 2, 3, 4, 5, 6, 7]),
+    ("0 - 2", [0, 1, 2]),
+    ("1–3", [1, 2, 3]),
+    ("1-3, 8-9, 14", [1, 2, 3, 8, 9, 14]),
+    (["1-3", 8], [1, 2, 3, 8]),
+    ("8", [8]),
+    (8, [8]),
+    (0, [0]),
+])
+def test_survey_days_can_be_ranges(load, days, expected):
+    assert schedule_of(load, surveyDays=days, times=["09:00"]).surveyDays == expected
+
+
+def test_survey_days_need_no_quotes(load):
+    # "surveyDays: 1-7" and "surveyDays: [1-5, 8]" are strings for YAML, too
+    schedule = yaml.safe_load("{surveyDays: [1-5, 8], times: ['09:00']}")
+    assert schedule_of(load, **schedule).surveyDays == [1, 2, 3, 4, 5, 8]
+    schedule = yaml.safe_load("surveyDays: 1-5, 8\ntimes: ['09:00']")
+    assert schedule_of(load, **schedule).surveyDays == [1, 2, 3, 4, 5, 8]
+
+
+@pytest.mark.parametrize("days, expected", [
+    ("7-1", "or ranges such as \"1-7\", but it contains '7-1'."),
+    ("1-", "but it contains '1-'."),
+    ("Monday", "but it contains 'Monday'."),
+    (["1-3", 1.5], "but it contains 1.5."),
+    (-1, "but it contains -1."),
+    (True, "'schedule.surveyDays' must be a list"),
+    ("", "but it contains ''."),
+    ("1-3, 3-5", "'schedule.surveyDays' contains 3 more than once."),
+    ("1-99999999", "Its last day must be at most 3650."),
+])
+def test_invalid_survey_days_are_reported(load, days, expected):
+    [error] = errors_of(load, surveys=surveys_with(schedule={"surveyDays": days, "times": ["09:00"]}))
+
+    assert expected in error
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +346,34 @@ def test_reminder_needs_its_delay(load):
 
 
 # ---------------------------------------------------------------------------
+# The former block 'linkDeletionSettings'
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages"])
+@pytest.mark.parametrize("value", [True, False])
+def test_former_block_is_read_like_the_settings_without_it(load, name, value):
+    config = load(linkDeletionSettings={name: value})
+
+    assert getattr(config, name) is value
+    assert config == load(**{name: value})
+
+
+def test_setting_inside_and_outside_of_the_former_block_is_reported(load):
+    [error] = errors_of(load, deleteOldLinksBeforeNewLink=False,
+                        linkDeletionSettings={"deleteOldLinksBeforeNewLink": True})
+
+    assert error.startswith("'deleteOldLinksBeforeNewLink' is in the config twice.")
+
+
+def test_former_block_can_stay_next_to_the_other_setting(load):
+    config = load(deleteOldLinksBeforeNewLink=True, linkDeletionSettings={"deleteSubscriptionSetupMessages": True})
+
+    assert config.deleteOldLinksBeforeNewLink is True
+    assert config.deleteSubscriptionSetupMessages is True
+
+
+# ---------------------------------------------------------------------------
 # Misspelled settings and wrong values
 # ---------------------------------------------------------------------------
 
@@ -284,6 +383,9 @@ def test_reminder_needs_its_delay(load):
     ({"maxSendDelay": 30}, "maxSendDelay", "maxSendDelayMinutes"),
     ({"texts": {"welcom": "Hi"}}, "texts.welcom", "texts.welcome"),
     ({"help": {"helpEnable": False}}, "help.helpEnable", "help.helpEnabled"),
+    ({"deleteOldLinksBeforeNewLinks": True}, "deleteOldLinksBeforeNewLinks", "deleteOldLinksBeforeNewLink"),
+    ({"texts": {"deleteOldLinksBeforeNewLink": True}},
+     "texts.deleteOldLinksBeforeNewLink", "deleteOldLinksBeforeNewLink"),
     ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLinks": True}},
      "linkDeletionSettings.deleteOldLinksBeforeNewLinks", "linkDeletionSettings.deleteOldLinksBeforeNewLink"),
     # the right name in the wrong place
@@ -312,6 +414,9 @@ def test_all_settings_of_the_full_config_are_known(config_dict):
     ({"uniqueConditions": None}, "'uniqueConditions' must be true or false."),
     ({"useParticipantNumbers": 0}, "'useParticipantNumbers' must be true or false."),
     ({"help": {"helpEnabled": "no"}}, "'help.helpEnabled' must be true or false."),
+    ({"deleteOldLinksBeforeNewLink": "yes"}, "'deleteOldLinksBeforeNewLink' must be true or false."),
+    ({"deleteSubscriptionSetupMessages": 1}, "'deleteSubscriptionSetupMessages' must be true or false."),
+    ({"linkDeletionSettings": True}, "'linkDeletionSettings' must consist of settings such as"),
     ({"linkDeletionSettings": {"deleteOldLinksBeforeNewLink": None}},
      "'linkDeletionSettings.deleteOldLinksBeforeNewLink' must be true or false."),
     # reminderYes: Yes without quotes is true in YAML

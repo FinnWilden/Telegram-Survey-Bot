@@ -12,10 +12,8 @@ def config_dict():
             "useTimeZoneCalculation": False,
             "participantsEnterCondition": False,
             "uniqueConditions": False,
-            "linkDeletionSettings": {
-                "deleteSubscriptionSetupMessages": False,
-                "deleteOldLinksBeforeNewLink": False,
-            },
+            "deleteSubscriptionSetupMessages": False,
+            "deleteOldLinksBeforeNewLink": False,
             "surveys": {
                 "start": [
                     {
