@@ -519,11 +519,15 @@ def test_query_reminders_groups_participants_by_date_and_survey(db_handler):
 
 
 def test_unsubscribe_removes_pending_reminders(db_handler):
-    db_handler.insert_reminder_entries("final", [(1, 0)], "2099-01-01-10:00")
+    date_str = "2099-01-01-10:00"
+    db_handler.insert_reminder_entries("final", [(1, 0), (2, 0)], date_str)
+    assert db_handler.query_reminder_recipients(date_str, "final") == [1, 2]
+    assert db_handler.query_reminder_recipients(date_str, "other") == []
 
     db_handler.remove_subscriber(1)
 
-    assert db_handler.query_reminders() == {}
+    assert db_handler.query_reminder_recipients(date_str, "final") == [2]
+    assert db_handler.query_reminders() == {(datetime(2099, 1, 1, 10, 0), "final"): [2]}
 
 
 # ---------------------------------------------------------------------------

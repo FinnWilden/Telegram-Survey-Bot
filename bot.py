@@ -1202,11 +1202,20 @@ async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, sur
     """
     Sends the reminder question of a survey with Yes/No buttons. Participants who cannot be
     reached are tried again later.
+
+    :param chat_id_list: the participants the reminder was planned for; those who unsubscribed
+        since then get no reminder
     """
     survey = config_handler.config.surveys.get(survey_name)
     if survey is None:
         logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
         return
+
+    still_planned = set(db_handler.query_reminder_recipients(date_str, survey.name))
+    for chat_id in chat_id_list:
+        if chat_id not in still_planned:
+            logging.info(REMINDER_NOT_NEEDED.format(survey.describe(), chat_id))
+    chat_id_list = [chat_id for chat_id in chat_id_list if chat_id in still_planned]
 
     callback_yes = "+".join((ER_YES, date_str, survey.name))
     callback_no = "+".join((ER_NO, date_str, survey.name))

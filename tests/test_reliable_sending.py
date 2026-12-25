@@ -326,6 +326,48 @@ async def test_a_second_run_of_the_same_date_sends_nothing(study):
 
 
 @pytest.mark.asyncio
+async def test_no_reminder_after_unsubscribing(study):
+    await study.send_end()
+    [((date, survey_name), chat_ids)] = study.reminders().items()
+    assert chat_ids == PARTICIPANTS
+    await bot.unsubscribe(study.update(102, "/unsubscribe"), study.context())
+    study.telegram.clear()
+
+    # the job still has the participants from when the reminder was planned
+    await bot.send_survey_reminder_async(chat_ids, date, survey_name)
+
+    assert [message.chat_id for message in study.telegram.sent] == [101, 103, 104, 105]
+
+
+@pytest.mark.asyncio
+async def test_no_old_reminder_after_subscribing_again(study):
+    await study.send_end()
+    [((date, survey_name), chat_ids)] = study.reminders().items()
+    await bot.unsubscribe(study.update(102, "/unsubscribe"), study.context())
+    await study.subscribe(102)
+    study.telegram.clear()
+
+    await bot.send_survey_reminder_async(chat_ids, date, survey_name)
+
+    assert study.telegram.sent and 102 not in [message.chat_id for message in study.telegram.sent]
+
+
+@pytest.mark.asyncio
+async def test_unsubscribed_participants_get_no_further_attempt_of_a_reminder(study, outage):
+    date = minutes_ago(1)
+    study.db_handler.insert_reminder_entries("end", [(101, 0), (102, 0)], date)
+    outage.errors = {"all": NetworkError("offline")}
+    await bot.send_survey_reminder_async([101, 102], date, "end")
+    [(_, _, args)] = planned_retries(study)
+    study.db_handler.remove_subscriber(101)
+
+    outage.errors = {}
+    await bot.send_survey_reminder_async(*args)
+
+    assert [message.chat_id for message in study.telegram.sent] == [102]
+
+
+@pytest.mark.asyncio
 async def test_dates_before_the_subscription_are_never_sent(study):
     over = datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=2)
     survey = study.config_handler.config.surveys.get("daily")
