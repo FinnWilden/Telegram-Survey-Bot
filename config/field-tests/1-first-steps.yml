@@ -139,14 +139,16 @@
 #     and read the error message. The bot does not start until the config is
 #     correct. Undo the change afterwards.
 #       - remove {participant} from one url
-#         -> "Url '...' must contain '{participant}' because 'useParticipantNumbers' is true."
+#         -> "Url '...' must contain '{participant}', because another url contains it."
+#       - misspell it in one url, e.g. {particpant}
+#         -> "Url '...' contains '{particpant}'. Write '{participant}' ..."
 #       - rename the end survey from "final" to "checkIn"
 #         -> "The survey name 'checkIn' is used twice ..."
 #       - misspell a setting, e.g. "mesage" instead of "message"
 #         -> "... unknown setting 'mesage'. Check the spelling ..."
-#       - misspell a setting outside of the surveys, e.g. "useParticipantNumber"
-#         -> "... contains an unknown setting: 'useParticipantNumber' (did you
-#            mean 'useParticipantNumbers'?)."
+#       - misspell a setting outside of the surveys, e.g. "participantNumberDigit"
+#         -> "... contains an unknown setting: 'participantNumberDigit' (did you
+#            mean 'participantNumberDigits'?)."
 #
 #  b) Subscription not open yet: set subscription_start_date to tomorrow and
 #     restart the bot. /subscribe -> "Sorry, the survey has not started yet."
@@ -159,9 +161,8 @@
 #     e.g. python bot.py config\local-1-first-steps.yml --debug. The log then
 #     also shows every planned survey date.
 #
-#  e) Your own schedule: change delayMinutesAfterWakeup, surveysPerDay or
-#     delayMinutesBetweenSurveys of "checkIn", restart the bot, press u and j,
-#     and subscribe again.
+#  e) Your own schedule: change the numbers in delayMinutesAfterWakeup of
+#     "checkIn" or add one, restart the bot, press u and j, and subscribe again.
 #
 # -----------------------------------------------------------------------------
 #  STEP 5: AFTER THE TEST
@@ -182,8 +183,8 @@ subscription_deadline: "2027-12-31 23:59"
 
 # Participant numbers: every participant gets a random number that nobody else
 # has. It replaces {participant} in all links of that participant and never
-# changes, also not after /unsubscribe and /subscribe.
-useParticipantNumbers: true
+# changes, also not after /unsubscribe and /subscribe. Links without
+# {participant} are sent exactly as written.
 participantNumberDigits: 4          # length incl. leading zeros: 4 -> e.g. 0471
 
 # -----------------------------------------------------------------------------
@@ -213,10 +214,9 @@ surveys:
       message: "Time for a short check-in!"
       schedule:
         surveyDays: [0]                 # days after the subscription, 0 = the same day.
-                                        # A real study would use e.g. [1, 2, 3, 4, 5, 6, 7]
-        delayMinutesAfterWakeup: 3      # the 1st link 3 minutes after the wake-up time,
-        surveysPerDay: 3                # 3 links a day,
-        delayMinutesBetweenSurveys: 2   # 2 minutes apart
+                                        # A real study would use e.g. "1-7"
+        delayMinutesAfterWakeup: [3, 5, 7]   # 3 links a day: 3, 5 and 7 minutes after
+                                             # the wake-up time
       surveyCommand: true               # /survey sends this link at any time
                                         # (at most one daily survey can have this)
 

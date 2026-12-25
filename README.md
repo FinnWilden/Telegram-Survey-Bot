@@ -155,7 +155,7 @@ surveys:
       url: "https://survey.example/daily"
       message: "Time for a short survey."
       schedule:
-        surveyDays: [1, 2, 3]
+        surveyDays: "1-7"              # days after the subscription
         times: ["10:00", "18:00"]
 ```
 
@@ -167,18 +167,23 @@ are only in the file when a study uses them:
 | `language` | `"en"` | Language of all texts that are not in the config: `"en"` or `"de"` |
 | `texts` | default texts | Replaces single texts, e.g. `welcome` |
 | `help` | on, with a default text | `/help`; `helpEnabled: false` switches it off |
-| `useParticipantNumbers` | `false` | Personal number in every link, see [below](#participant-numbers-in-survey-links) |
-| `participantNumberDigits` | `5` | Length of the participant numbers |
+| `participantNumberDigits` | `5` | Length of the numbers that replace `{participant}` in the links, see [below](#participant-numbers-in-survey-links) |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
 | `participantsEnterCondition` | `false` | Participants enter their condition themselves |
 | `uniqueConditions` | `false` | Every condition is given to one participant only |
-| `linkDeletionSettings` | all `false` | Deletion settings for all surveys together |
+| `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
+| `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
 | `maxSendDelayMinutes` | `15` | See [Late survey links](#late-survey-links) |
 
 * The optional settings of a single survey (`linkDeletion`, `reminder`, `surveyCommand`,
   `randomTimeShiftMinutes`) work the same way: without them, the feature is off.
 * The bot does not start when the config contains an unknown setting. It names the setting and
   suggests the right name, so a typo never silently leads to the default value.
+* `uniqueConditions` and `participantsEnterCondition` need at least one survey with a list of
+  urls, one per condition. Otherwise there is only one condition, and the bot does not start.
+* Older configs still work: the settings `useParticipantNumbers`, `linkDeletionSettings`,
+  `surveysPerDay`, `delayMinutesBetweenSurveys`, `deleteTimer`, `useDayCalculation` and
+  `useTimeCalculation` are no longer needed, but are read as before.
 * The default texts are in `bot_utils/default_texts.py`, the default values in `bot_utils/config.py`.
 
 ---
@@ -200,7 +205,7 @@ surveys:
       url: "https://survey.example/morning?id={participant}"
       message: "Good morning!"
       schedule:
-        surveyDays: [1, 2, 3, 4, 5, 6, 7]   # days after the subscription
+        surveyDays: "1-7"                   # days after the subscription
         delayMinutesAfterWakeup: 30         # 30 minutes after the wake-up time
       linkDeletion:
         deleteAtNewLink: true               # when the next 'morning' link comes
@@ -208,7 +213,7 @@ surveys:
       url: "https://survey.example/daytime?id={participant}"
       message: "Time for a short survey."
       schedule:
-        surveyDays: [1, 2, 3, 4, 5, 6, 7]
+        surveyDays: "1-7"
         times: ["12:00", "16:00"]           # the same times on every day
       surveyCommand: true                   # /survey sends this link
   end:
@@ -227,13 +232,14 @@ surveys:
   the log, the operator console and the export files.
 * `url` is one url for all conditions, or a list with one url per condition.
 * Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
-  or `dates`, and `times` or `delayMinutesAfterWakeup`. The switches `useDayCalculation` and
-  `useTimeCalculation` follow from these settings; configs that contain them still work.
-  Different times on different days: add the survey twice under two names.
+  or `dates`, and `times` or `delayMinutesAfterWakeup`.
+  * `surveyDays` is a list (`[1, 3, 5]`), a range (`"1-7"`) or several ranges (`"1-5, 8-12"`).
+  * `delayMinutesAfterWakeup` is one number, or a list with one number per survey of the day:
+    `[30, 150, 420]` sends the survey 30, 150 and 420 minutes after the wake-up time.
+  * Different times on different days: add the survey twice under two names.
 * `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
   surveys, `deleteDelayMinutes`) and `reminder` are optional. `deleteDelayMinutes: 60` deletes the
-  link 60 minutes after sending; without it, there is no fixed time. The former switch
-  `deleteTimer` is no longer needed; configs that contain it still work. A `reminder` needs
+  link 60 minutes after sending; without it, there is no fixed time. A `reminder` needs
   only `delayHours`; without `message`, it asks "Have you already filled out the survey?".
 * Configs of older versions (with `urls`, `daily_times`, `endSurveyReminderEnabled`
   and so on) are no longer read: the bot does not start and lists the old settings.
@@ -272,8 +278,7 @@ placeholder `{participant}`, and the bot fills in a number for every
 participant:
 
 ```yaml
-useParticipantNumbers: true
-participantNumberDigits: 5    # 5 -> numbers like 04711 (default: 5)
+participantNumberDigits: 5    # optional: 5 -> numbers like 04711 (default: 5)
 
 surveys:
   start:
@@ -296,15 +301,15 @@ surveys:
   participant's links: every start, daily and end survey, `/survey` and the
   links sent again after a reminder. It stays the same after unsubscribing and subscribing again,
   across bot restarts, and even if `participantNumberDigits` is changed later.
-* While `useParticipantNumbers` is `true`, **every url must contain
-  `{participant}`**, anywhere in the url. The bot refuses to start otherwise
-  and names the url. Keep the quotes around urls in YAML.
+* The placeholder alone switches the numbers on. As soon as one url contains it, **every url
+  must contain `{participant}`**, anywhere in the url. The bot refuses to start otherwise
+  and names the url, also when the placeholder is misspelled, e.g. `{particpant}`. Keep the
+  quotes around urls in YAML.
 * One url per survey is enough. A list of urls (the same count in every survey
   that has a list) defines several conditions.
-* Participants who subscribed before the option was enabled get their number
+* Participants who subscribed before the placeholder was added get their number
   with their next link.
-* Without `useParticipantNumbers: true` the urls are sent exactly as written and
-  must not contain `{participant}`.
+* Without the placeholder, the urls are sent exactly as written.
 
 ---
 

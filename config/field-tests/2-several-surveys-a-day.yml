@@ -132,16 +132,15 @@
 #  After each change: save, restart the bot, press u and j, and subscribe again.
 #
 #  a) Fixed clock times instead of the wake-up time (variant A): in "ema",
-#     replace the three lines from "delayMinutesAfterWakeup: 4" to
-#     "delayMinutesBetweenSurveys: 3" with
+#     replace the line "delayMinutesAfterWakeup: [4, 7, 10]" with
 #         times: ["10:30", "10:35", "10:40"]
 #     and set the three times to a few minutes after you restart the bot.
 #     A real study would use e.g. ["10:00", "14:00", "18:00"]. The times apply
 #     to every survey day.
 #
 #  b) Different times on different days: add the survey twice under two names,
-#     e.g. "emaWeekday" with surveyDays: [1, 2, 3, 4, 5] and "emaWeekend" with
-#     surveyDays: [6, 7], each with its own times. Both can use the same url.
+#     e.g. "emaWeekday" with surveyDays: "1-5" and "emaWeekend" with
+#     surveyDays: "6-7", each with its own times. Both can use the same url.
 #
 #  c) Another reminder: copy the "reminder" block of "morning" into "final"
 #     and change its message.
@@ -167,8 +166,7 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-useParticipantNumbers: true         # a personal number in every link, see field test 1
-participantNumberDigits: 4
+participantNumberDigits: 4          # length of the personal number in every link, see field test 1
 
 # -----------------------------------------------------------------------------
 #  SURVEYS
@@ -203,9 +201,8 @@ surveys:
       message: "How are you right now?"
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: 4      # 1st link 4 minutes after the wake-up time,
-        surveysPerDay: 3                # 3 links a day,
-        delayMinutesBetweenSurveys: 3   # 3 minutes apart: +4, +7 and +10 minutes
+        delayMinutesAfterWakeup: [4, 7, 10]   # 3 links a day: 4, 7 and 10 minutes
+                                              # after the wake-up time
       surveyCommand: true               # /survey sends the "ema" link
 
     # Variant B again: due at the same time as the 2nd "ema" link (+7 minutes).

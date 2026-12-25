@@ -178,20 +178,16 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-useParticipantNumbers: true         # a personal number in every link, see field test 1
-participantNumberDigits: 4
+participantNumberDigits: 4          # length of the personal number in every link, see field test 1
 
-# Settings for ALL links. When the link of a particular survey is deleted is
-# set in the "linkDeletion" of that survey below.
-linkDeletionSettings:
-  # true: the bot's questions during the subscription (wake-up time, condition,
-  # time zone) and the answers are deleted right after subscribing.
-  deleteSubscriptionSetupMessages: true
+# true: the bot's questions during the subscription (wake-up time, condition,
+# time zone) and the answers are deleted right after subscribing.
+deleteSubscriptionSetupMessages: true
 
-  # true: right before every new survey link, ALL older survey links of the
-  # participant are deleted, so the chat only ever shows the newest link.
-  # This works in addition to the "linkDeletion" of the surveys. (STEP 4a)
-  deleteOldLinksBeforeNewLink: false
+# true: right before every new survey link, ALL older survey links of the
+# participant are deleted, so the chat only ever shows the newest link.
+# This works in addition to the "linkDeletion" of the surveys below. (STEP 4a)
+deleteOldLinksBeforeNewLink: false
 
 # -----------------------------------------------------------------------------
 #  SURVEYS
@@ -220,9 +216,8 @@ surveys:
       message: "How are you right now? (This link disappears when the next one comes.)"
       schedule:
         surveyDays: [0]                 # on the day of subscription
-        delayMinutesAfterWakeup: 2      # +2, +5 and +8 minutes after the wake-up time
-        surveysPerDay: 3
-        delayMinutesBetweenSurveys: 3
+        delayMinutesAfterWakeup: [2, 5, 8]   # 3 links: 2, 5 and 8 minutes after the
+                                             # wake-up time
       linkDeletion:
         deleteAtNewLink: true           # the next "ema" link deletes the previous one
         deleteDelayMinutes: 10          # the last "ema" link has no successor, so it

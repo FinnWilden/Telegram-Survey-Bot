@@ -190,17 +190,16 @@ subscription_deadline: "2027-05-31 23:59"
 
 language: "de"     # Sprache aller Texte, die hier nicht stehen (Standard: "en")
 
+deleteSubscriptionSetupMessages: true         # Frage nach der Aufwachzeit nach der Antwort löschen
+deleteOldLinksBeforeNewLink: false            # true: vor jedem neuen Link alle alten löschen
+
 # Jede Person bekommt eine zufällige, feste 5-stellige Nummer (z. B. 04711),
 # die in allen ihren Links an der Stelle von {participant} steht.
-useParticipantNumbers: true
-
+#
 # Wann ein Link gelöscht wird, steht bei der jeweiligen Umfrage (linkDeletion).
 # Die Zeiten sind kurz, damit jede Lösch-Einstellung im Testlauf sichtbar wird
 # (Zeitplan siehe Abschnitt 3 oben). Für die echte Studie längere Zeiten wählen.
-linkDeletionSettings:
-  deleteSubscriptionSetupMessages: true       # Frage nach der Aufwachzeit nach der Antwort löschen
-  deleteOldLinksBeforeNewLink: false          # true: vor jedem neuen Link alle alten löschen
-
+#
 # Alle Umfragen kommen am Tag der Anmeldung (surveyDays: [0]), ein paar Minuten
 # nach der eingegebenen Aufwachzeit (hier: aktuelle Uhrzeit). Ohne
 # randomTimeShiftMinutes, damit die Zeiten oben genau stimmen.
@@ -230,9 +229,7 @@ surveys:
       message: "Zeit für eine kurze Tages-Umfrage!"
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: 5            # 1. Link 5 Minuten nach der Eingabe ...
-        surveysPerDay: 2                      # ... 2 Links ...
-        delayMinutesBetweenSurveys: 2         # ... im Abstand von 2 Minuten
+        delayMinutesAfterWakeup: [5, 7]       # 2 Links: 5 und 7 Minuten nach der Eingabe
       linkDeletion:
         deleteAtNewLink: true                 # der nächste daytime-Link löscht den vorherigen
         deleteDelayMinutes: 10                # spätestens 10 Minuten nach Versand löschen
