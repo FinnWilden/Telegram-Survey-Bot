@@ -37,6 +37,11 @@ UNSUBSCRIBE = "Got unsubscribe command from {}"
 SEND_SURVEY = "Send {} to {}"
 SEND_REMINDER = "Send reminder of {} to {}"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
+SEND_RETRY = "{} of {} participant(s) could not be reached yet. Trying again in {} seconds."
+SEND_MISSED = (
+    "The {} planned for {} was not sent to {} participant(s), because it could not be sent within "
+    "'maxSendDelayMinutes' ({} minutes): {}"
+)
 SU_ADD_JOB = "Add job with id: {}"
 DB_UPDATE_CONDITION = "Update condition for {}: {}"
 DB_INSERT_SUBSCRIBER_ENTRY = "Insert subscriber entries:"
@@ -62,7 +67,7 @@ BOT_RUNNING = "Bot is running. Press Ctrl+C to stop it."
 EMERGENCY_DATES_FOUND = (
     "\n"
     "--------------!!!!!!!     WARNING      !!!!!!!--------------\n\n"
-    "Found {} future survey dates. Do you want to reschedule them?"
+    "Found {} open survey dates. Do you want to reschedule them?"
 )
 EMERGENCY_DATES_WARN = (
     "\n"
@@ -72,6 +77,10 @@ EMERGENCY_DATES_WARN = (
 )
 EMERGENCY_DATES_RESCHEDULE = "Reschedule {} survey dates:"
 EMERGENCY_REMINDERS_RESCHEDULE = "Reschedule {} reminder dates"
+EMERGENCY_MISSED = (
+    "While the bot was not running, survey links or reminders became due that are now more than "
+    "'maxSendDelayMinutes' ({} minutes) late. They are not sent any more: {}."
+)
 EMERGENCY_UNKNOWN_SURVEYS = (
     "{} stored survey date(s) or reminder(s) belong to surveys that are not in the config, so they are not "
     "sent: {}. This happens when a survey was renamed or removed, or when the database was used with an "

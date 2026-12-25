@@ -6,7 +6,7 @@ import pytest
 import bot_utils.db_handler as db_module
 from conftest import survey_entry
 
-from bot_utils.bot_enums import SurveyType
+from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import Config
 from bot_utils.db_handler import DbHandler
 from bot_utils.emergency_start import EmergencyStart
@@ -132,13 +132,55 @@ def test_only_pending_reminders_still_ask_and_get_rescheduled(db_handler, answer
 
 def test_past_dates_and_reminders_are_ignored_without_asking(db_handler, answers, schedule_util):
     add_survey(db_handler, 1, minutes(-30))
-    add_reminder(db_handler, [1], minutes(-5))
+    add_reminder(db_handler, [1], minutes(-30))
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder)
 
     assert answers.asked == []
     schedule_util.add_job.assert_not_called()
     schedule_util.schedule_reminder_at.assert_not_called()
+
+
+def test_dates_that_are_only_a_little_late_are_rescheduled(db_handler, answers, schedule_util):
+    late_survey, late_reminder = minutes(-10), minutes(-5)
+    add_survey(db_handler, 1, late_survey)
+    add_reminder(db_handler, [1], late_reminder)
+    answers.set("y")
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    schedule_util.add_job.assert_called_once_with(late_survey, broadcast, survey(schedule_util, "daily"))
+    schedule_util.schedule_reminder_at.assert_called_once_with(
+        reminder, late_reminder, [1], survey(schedule_util, "end"))
+
+
+def test_dates_that_are_too_late_are_reported_once_as_missed(db_handler, answers, schedule_util, caplog):
+    for chat_id in (1, 2):
+        add_survey(db_handler, chat_id, minutes(-30))
+    add_reminder(db_handler, [1], minutes(-30))
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    [warning] = [r.getMessage() for r in caplog.records if "While the bot was not running" in r.getMessage()]
+    assert "link of 'daily' (2)" in warning
+    assert "reminder of 'end' (1)" in warning
+    assert db_handler.query_survey_dates() == []
+    assert db_handler.is_already_subscribed(1)
+
+    caplog.clear()
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)  # the next restart
+    assert caplog.records == []
+
+
+def test_dates_that_were_already_sent_are_not_rescheduled(db_handler, answers, schedule_util):
+    date = minutes(5)  # sent early because of the random time shift
+    add_survey(db_handler, 1, date)
+    db_handler.set_delivery_state([1], date.strftime("%Y-%m-%d-%H:%M"), "DAILY", "daily", DeliveryState.SENT)
+
+    EmergencyStart(schedule_util, db_handler, broadcast, reminder)
+
+    assert answers.asked == []
+    schedule_util.add_job.assert_not_called()
 
 
 def test_reminders_are_skipped_when_the_survey_has_no_reminder(db_handler, answers, schedule_util):

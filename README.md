@@ -28,6 +28,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Optional timezone support
 * Optional reminder for every survey ("Did you fill it in?" with Yes/No; "No" sends the link again)
 * Automatic deletion of expired survey links, optionally so that only the newest link is visible (`deleteOldLinksBeforeNewLink`)
+* Survey links still arrive after a short internet outage or restart (`maxSendDelayMinutes`)
 * SQLite-based lightweight persistence
 * Logging and emergency restart handling
 * Fully configurable through a single PyYaml configuration file
@@ -192,6 +193,27 @@ surveys:
   `config/config.yml` and the Wiki show the new format. The database is converted
   automatically, but dates and reminders planned by an older version are not sent
   any more; update between studies, not while one is running.
+
+---
+
+# Late survey links
+
+If a survey link or reminder cannot be sent on time, because the internet connection is down,
+Telegram asks the bot to slow down, the computer was asleep or the bot was being restarted, it is
+sent as soon as possible, but at most 15 minutes late. The optional setting changes this limit:
+
+```yaml
+maxSendDelayMinutes: 30   # default without this line: 15
+```
+
+* After a temporary problem, the bot tries again every 30 seconds, only for the participants who
+  have not received the message yet.
+* With `randomTimeShiftMinutes`, the limit counts from the latest possible send time.
+* After the limit, the link is not sent any more; the log names the survey and the participants.
+* The database stores for every planned date whether it was sent (`subscribers.state`, see
+  `DeliveryState` in `bot_utils/bot_enums.py`), so a restart does not send a link twice.
+* If the connection breaks at the exact moment a message is delivered, Telegram's confirmation can
+  get lost; the bot then sends that message a second time rather than risk a missing link.
 
 ---
 

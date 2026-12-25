@@ -30,3 +30,16 @@ class SurveyType(Enum):
     SUBSCRIBE = 1
     DAILY = 2
     END = 3
+
+
+class DeliveryState(Enum):
+    """
+    What happened to a planned survey date or reminder of a participant. Only open ones are sent,
+    so nothing is sent twice after a restart or when sending is tried again.
+    """
+    OPEN = "open"        # still to be sent
+    SENT = "sent"
+    MISSED = "missed"    # could not be sent within 'maxSendDelayMinutes'
+    FAILED = "failed"    # Telegram refused the message, e.g. because the bot is blocked
+    SKIPPED = "skipped"  # was already over when the participant subscribed
+    UNKNOWN = "unknown"  # was over before the bot recorded the state (older versions)

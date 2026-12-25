@@ -23,15 +23,19 @@ from datetime import datetime
 from typing import Callable
 
 from bot_utils.config import Survey
-from bot_utils.db_handler import DbHandler
+from bot_utils.bot_enums import DeliveryState
+from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.logging_strings import *
-from bot_utils.schedule_util import ScheduleUtil
+from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
 
 
 class EmergencyStart:
     """
     Class for the Emergency-Start: reschedules the planned survey dates and reminders that
     are stored in the database when the bot starts again.
+
+    Dates that became due while the bot was not running are sent right away, unless they are more
+    than 'maxSendDelayMinutes' late; those are marked as missed.
     """
     schedule_util: ScheduleUtil
     db_handler: DbHandler
@@ -68,6 +72,7 @@ class EmergencyStart:
         :param reminder_function: the send survey reminder function of the bot main file
         :return: None
         """
+        self.mark_missed()
         future_dates = self.get_future_survey_dates()
         future_reminders = self.get_future_reminders()
         self.report_unknown_surveys(future_dates, future_reminders)
@@ -91,6 +96,50 @@ class EmergencyStart:
                 else:
                     self.logger.info(EMERGENCY_DATES_IGNORE.format(count))
 
+    def _survey_date_is_open(self, date: datetime, name: str, now: datetime) -> bool:
+        """
+        True when a stored survey date can still be sent.
+        """
+        survey = self._survey(name)
+        if survey is None:
+            return now < date
+        return now <= survey_deadline(date, survey, self.schedule_util.config)
+
+    def _reminder_is_open(self, date: datetime, now: datetime) -> bool:
+        return now <= reminder_deadline(date, self.schedule_util.config)
+
+    def mark_missed(self) -> None:
+        """
+        Mark survey dates and reminders that are too late to be sent as missed, and report them.
+        """
+        now = datetime.now()
+        missed: Counter[str] = Counter()
+
+        for date, name in self.db_handler.query_survey_dates():
+            survey = self._survey(name)
+            if survey is None or self._survey_date_is_open(date, name, now):
+                continue
+            date_str = date.strftime(SURVEY_DATE_FORMAT)
+            chat_ids = [
+                chat_id for chat_id, _ in
+                self.db_handler.query_subscribers_by_date_survey(date_str, survey.survey_type, name)
+            ]
+            self.db_handler.set_delivery_state(
+                chat_ids, date_str, survey.survey_type.name, name, DeliveryState.MISSED)
+            missed[f"link of '{name}'"] += len(chat_ids)
+
+        for (date, name), chat_ids in self.db_handler.query_reminders().items():
+            survey = self._survey(name)
+            if survey is None or not survey.reminder.enabled or self._reminder_is_open(date, now):
+                continue
+            self.db_handler.set_delivery_state(
+                chat_ids, date.strftime(SURVEY_DATE_FORMAT), REMINDER_TYPE, name, DeliveryState.MISSED)
+            missed[f"reminder of '{name}'"] += len(chat_ids)
+
+        if missed:
+            details = ", ".join(f"{label} ({count})" for label, count in sorted(missed.items()))
+            self.logger.warning(EMERGENCY_MISSED.format(self.schedule_util.config.maxSendDelayMinutes, details))
+
     def report_unknown_surveys(self,
                                future_dates: list[tuple[datetime, str]],
                                future_reminders: dict[tuple[datetime, str], list[int]]) -> None:
@@ -108,7 +157,7 @@ class EmergencyStart:
 
     def get_future_reminders(self) -> dict[tuple[datetime, str], list[int]]:
         """
-        Queries the stored reminders that are still ahead.
+        Queries the stored reminders that are still ahead or can still be sent late.
 
         :return: (reminder date, survey name) -> chat ids to remind
         """
@@ -116,7 +165,7 @@ class EmergencyStart:
         return {
             key: chat_ids
             for key, chat_ids in self.db_handler.query_reminders().items()
-            if datetime_now < key[0]
+            if self._reminder_is_open(key[0], datetime_now)
         }
 
     def restore_reminders(self,
@@ -137,12 +186,15 @@ class EmergencyStart:
 
     def get_future_survey_dates(self) -> list[tuple[datetime, str]]:
         """
-        Queries all survey dates in the database and picks the future dates out to reschedule them.
+        Queries the survey dates that are still ahead or can still be sent late, to reschedule them.
 
-        :return: list of future dates (datetime, survey name)
+        :return: list of dates (datetime, survey name)
         """
         datetime_now = datetime.now()
-        return [(date, name) for date, name in self.db_handler.query_survey_dates() if datetime_now < date]
+        return sorted(
+            (date, name) for date, name in self.db_handler.query_survey_dates()
+            if self._survey_date_is_open(date, name, datetime_now)
+        )
 
     def ask_yes_no(self, message: str, default: bool) -> bool:
         """

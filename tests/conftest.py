@@ -31,7 +31,7 @@ def config_dict():
                         "message": "Daily reminder",
                         "schedule": {
                             "useDayCalculation": False,
-                            "dates": ["2026-05-16"],
+                            "dates": ["2099-05-16"],
                             "useTimeCalculation": False,
                             "times": ["09:00"],
                         },
@@ -45,7 +45,7 @@ def config_dict():
                         "message": "End reminder",
                         "schedule": {
                             "useDayCalculation": False,
-                            "dates": ["2026-05-18"],
+                            "dates": ["2099-05-18"],
                             "useTimeCalculation": False,
                             "times": ["18:00"],
                         },

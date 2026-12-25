@@ -80,19 +80,19 @@ def test_schedule_reminder_without_recipients_does_nothing(schedule_util, db_han
     db_handler.insert_reminder_entries.assert_not_called()
 
 
-def test_add_job_adds_cron_job(schedule_util):
-    run_date = datetime(2026, 5, 15, 9, 30)
+def test_add_job_adds_the_job_of_a_survey_date(schedule_util):
+    run_date = datetime(2099, 5, 15, 9, 30)
     survey = schedule_util.config.surveys.get("daily")
 
     schedule_util.add_job(run_date, dummy_job, survey)
 
-    job_id = "2026-05-15-09:30 daily"
+    job_id = "2099-05-15-09:30 daily"
     job = schedule_util.scheduler.get_job(job_id)
 
     assert survey_job_id(run_date, survey) == job_id
     assert job is not None
     assert job.func == dummy_job
-    assert job.args == ("daily", job_id, "2026-05-15-09:30")
+    assert job.args == ("daily", job_id, "2099-05-15-09:30")
 
 
 def test_add_job_uses_the_random_time_shift_of_the_survey(scheduler, db_handler, config_dict):
@@ -104,20 +104,22 @@ def test_add_job_uses_the_random_time_shift_of_the_survey(scheduler, db_handler,
     })
 
     date = (datetime.now() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
-    schedule_util.add_job(date, dummy_job, schedule_util.config.surveys.get("shifted"))
-    schedule_util.add_job(date, dummy_job, schedule_util.config.surveys.get("exact"))
-    shifted = schedule_util.scheduler.get_job(survey_job_id(date, schedule_util.config.surveys.get("shifted")))
-    exact = schedule_util.scheduler.get_job(survey_job_id(date, schedule_util.config.surveys.get("exact")))
 
-    def fire_times(trigger, count):
-        now = datetime.now(trigger.timezone)
-        return [trigger.get_next_fire_time(None, now).replace(tzinfo=None) for _ in range(count)]
+    def fire_times(name, count):
+        survey = schedule_util.config.surveys.get(name)
+        times = []
+        for _ in range(count):
+            schedule_util.add_job(date, dummy_job, survey)
+            job = scheduler.get_job(survey_job_id(date, survey))
+            times.append(job.trigger.run_date.replace(tzinfo=None))
+            scheduler.remove_job(job.id)
+        return times
 
     # randomly up to 5 minutes earlier or later
-    times = fire_times(shifted.trigger, 200)
+    times = fire_times("shifted", 200)
     assert all(date - timedelta(minutes=5) <= fire_time <= date + timedelta(minutes=5) for fire_time in times)
     assert min(times) < date - timedelta(minutes=2) and max(times) > date + timedelta(minutes=2)
-    assert fire_times(exact.trigger, 1) == [date]
+    assert fire_times("exact", 1) == [date]
 
 
 SHIFTED_SCHEDULE = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalculation": False, "times": ["09:00"],
@@ -150,7 +152,7 @@ def test_send_window_without_random_shift_is_the_date(schedule_util):
 
 
 def test_add_jobs_from_list_does_not_duplicate_existing_job(schedule_util):
-    run_date = datetime(2026, 5, 15, 9, 30)
+    run_date = datetime(2099, 5, 15, 9, 30)
     survey = schedule_util.config.surveys.get("daily")
 
     schedule_util.add_jobs_from_list([run_date], dummy_job, survey)
@@ -163,12 +165,12 @@ def test_add_new_subscriber_inserts_the_dates_of_every_scheduled_survey(schedule
     schedule_util.add_new_subscriber(chat_id=123, condition=1, exec_function=dummy_job)
 
     assert [call.args for call in db_handler.insert_survey_dates.call_args_list] == [
-        (123, SurveyType.DAILY, "daily", [datetime(2026, 5, 16, 9, 0)], 1),
-        (123, SurveyType.END, "end", [datetime(2026, 5, 18, 18, 0)], 1),
+        (123, SurveyType.DAILY, "daily", [datetime(2099, 5, 16, 9, 0)], 1),
+        (123, SurveyType.END, "end", [datetime(2099, 5, 18, 18, 0)], 1),
     ]
     assert sorted(job.id for job in schedule_util.scheduler.get_jobs()) == [
-        "2026-05-16-09:00 daily",
-        "2026-05-18-18:00 end",
+        "2099-05-16-09:00 daily",
+        "2099-05-18-18:00 end",
     ]
 
 
@@ -184,7 +186,7 @@ def test_add_new_subscriber_uses_stored_condition_if_unique_conditions_enabled(s
 def test_add_new_subscriber_requires_wakeup_time_when_time_calculation_enabled(scheduler, db_handler, config_dict):
     schedule_util = make_schedule_util(scheduler, db_handler, config_dict, surveys={
         "start": [survey_entry("start", "start")],
-        "daily": [survey_entry("daily", schedule=wakeup_schedule(["2026-05-16"], 30))],
+        "daily": [survey_entry("daily", schedule=wakeup_schedule(["2099-05-16"], 30))],
     })
 
     with pytest.raises(BotScheduleError):
@@ -195,22 +197,22 @@ def test_each_survey_uses_its_own_time_model(scheduler, db_handler, config_dict)
     schedule_util = make_schedule_util(scheduler, db_handler, config_dict, surveys={
         "start": [survey_entry("start", "start")],
         "daily": [
-            survey_entry("morning", schedule=wakeup_schedule(["2026-05-16"], 30, per_day=2, between=60)),
+            survey_entry("morning", schedule=wakeup_schedule(["2099-05-16"], 30, per_day=2, between=60)),
             survey_entry("evening", schedule={
-                "useDayCalculation": False, "dates": ["2026-05-16", "2026-05-17"],
+                "useDayCalculation": False, "dates": ["2099-05-16", "2099-05-17"],
                 "useTimeCalculation": False, "times": ["20:30"],
             }),
         ],
-        "end": [survey_entry("end", "end", schedule=wakeup_schedule(["2026-05-18"], 45))],
+        "end": [survey_entry("end", "end", schedule=wakeup_schedule(["2099-05-18"], 45))],
     })
 
     schedule_util.add_new_subscriber(chat_id=123, condition=0, exec_function=dummy_job, wakeup_time=time(6, 30))
 
     calls = {call.args[2]: call.args[3] for call in db_handler.insert_survey_dates.call_args_list}
     assert calls == {
-        "morning": [datetime(2026, 5, 16, 7, 0), datetime(2026, 5, 16, 8, 0)],
-        "evening": [datetime(2026, 5, 16, 20, 30), datetime(2026, 5, 17, 20, 30)],
-        "end": [datetime(2026, 5, 18, 7, 15)],
+        "morning": [datetime(2099, 5, 16, 7, 0), datetime(2099, 5, 16, 8, 0)],
+        "evening": [datetime(2099, 5, 16, 20, 30), datetime(2099, 5, 17, 20, 30)],
+        "end": [datetime(2099, 5, 18, 7, 15)],
     }
     assert len(schedule_util.scheduler.get_jobs()) == 5
 
@@ -243,8 +245,8 @@ def test_time_zone_offset_shifts_every_survey(scheduler, db_handler, config_dict
     schedule_util.add_new_subscriber(chat_id=123, condition=0, exec_function=dummy_job)
 
     assert [call.args[3] for call in db_handler.insert_survey_dates.call_args_list] == [
-        [datetime(2026, 5, 16, 10, 0)],
-        [datetime(2026, 5, 18, 19, 0)],
+        [datetime(2099, 5, 16, 10, 0)],
+        [datetime(2099, 5, 18, 19, 0)],
     ]
 
 

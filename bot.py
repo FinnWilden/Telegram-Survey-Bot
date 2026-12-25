@@ -35,7 +35,7 @@ from rich.console import Console
 from rich.highlighter import NullHighlighter
 from rich.logging import RichHandler
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
-from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, TelegramError
+from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
     ApplicationBuilder,
@@ -48,17 +48,17 @@ from telegram.ext import (
     filters,
 )
 
-from bot_utils.bot_enums import SurveyType
+from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
 from bot_utils.config import Survey
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
 from bot_utils.console_dashboard import ConsoleDashboard
-from bot_utils.db_handler import DbHandler, TrackedMessage
+from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
-from bot_utils.schedule_util import ScheduleUtil
+from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
 from bot_utils.startup_errors import (
     HideBootstrapTracebacks,
     StartupError,
@@ -145,6 +145,11 @@ NOTICE_DELETE_MINUTES = 1
 LEGACY_SURVEY_LINK_TYPES = ("START_LINK", SurveyType.DAILY.name, SurveyType.END.name)
 deletion_lock = asyncio.Lock()
 
+# Sending surveys and reminders: participants who could not be reached because of a network
+# problem are tried again until 'maxSendDelayMinutes' is over.
+SEND_RETRY_SECONDS = 30
+NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the round is stopped
+
 TIMEZONE_STATE = 0
 TIME_STATE = 1
 CONDITION_STATE = 2
@@ -181,6 +186,20 @@ def init_application() -> Application:
         .post_init(post_init)
         .post_shutdown(post_shutdown)
         .build()
+    )
+
+
+def init_scheduler() -> BackgroundScheduler:
+    """
+    Initializes the scheduler.
+
+    By default, APScheduler drops a job that starts more than one second late, e.g. because the
+    computer was asleep or busy. Here every job runs, however late it is; the functions that send
+    surveys and reminders check themselves whether it is too late ('maxSendDelayMinutes').
+    """
+    return BackgroundScheduler(
+        executors={"default": ThreadPoolExecutor(5)},
+        job_defaults={"misfire_grace_time": None, "coalesce": True},
     )
 
 
@@ -973,7 +992,8 @@ async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT
 
 async def send_notification_broadcast_async(survey_name: str, job_id: str, date_str: str) -> None:
     """
-    Sends a survey link with the survey's message to all participants scheduled for a date.
+    Sends a survey link with the survey's message to all participants scheduled for a date who
+    have not received it yet. Those who cannot be reached are tried again later.
     """
     remove_job_from_scheduler(job_id)
 
@@ -982,47 +1002,142 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
         logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
         return
 
-    subscriber_information: list[tuple[int, int]] = db_handler.query_subscribers_by_date_survey(
-        date_str,
-        survey.survey_type,
-        survey.name,
+    entry_type = survey.survey_type.name
+    deadline = survey_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), survey, config_handler.config)
+    conditions: dict[int, int] = dict(
+        db_handler.query_subscribers_by_date_survey(date_str, survey.survey_type, survey.name)
     )
 
-    await delete_links_before_new_link([chat_id for chat_id, _ in subscriber_information], survey)
-
-    for chat_id, condition in subscriber_information:
-        try:
-            participant_number = get_link_participant_number(chat_id)
-        except (sqlite3.Error, RuntimeError) as err:
-            # one participant's database problem must not stop the broadcast for everyone else
-            logging.error("Can't send survey to %d, no participant number: %s", chat_id, err)
-            continue
-
-        markup: InlineKeyboardMarkup = KeyboardBuilder.generate_link_markup(
+    async def send(chat_id: int) -> None:
+        markup = KeyboardBuilder.generate_link_markup(
             config_handler,
             survey,
-            condition,
-            participant_number,
+            conditions[chat_id],
+            get_link_participant_number(chat_id),
         )
+        logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
+        await delete_links_before_new_link([chat_id], survey)
+        msg = await send_tracked_message(application.bot, chat_id, survey.message, survey.link_type, markup)
         try:
-            logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
-            msg = await send_tracked_message(
-                application.bot,
-                chat_id,
-                survey.message,
-                survey.link_type,
-                markup,
-            )
             remember_link(chat_id, msg.message_id, survey)
-        except Forbidden as err:
-            logging.error("Can't send survey to %d because the bot is blocked or forbidden: %s", chat_id, err)
-        except NetworkError as err:
-            logging.error("Network error while sending survey to %d: %s", chat_id, err)
-        except TelegramError as err:
-            logging.error("Telegram error while sending survey to %d: %s", chat_id, err)
+        except sqlite3.Error as err:  # the link has arrived, so it must not be sent again
+            logging.error("Could not remember the link sent to %d for its deletion: %s", chat_id, err)
 
-    if survey.reminder.enabled:
-        schedule_util.schedule_reminder(send_survey_reminder, survey, subscriber_information)
+    sent, waiting, retry_seconds = await deliver(list(conditions), send, deadline, date_str, entry_type, survey)
+
+    if sent and survey.reminder.enabled:
+        schedule_util.schedule_reminder(
+            send_survey_reminder, survey, [(chat_id, conditions[chat_id]) for chat_id in sent])
+
+    if waiting:
+        # the next attempt reads the participants who are still waiting from the database
+        retry_id = f"{date_str} {survey.name} retry"
+        retry_or_give_up(
+            waiting, len(conditions), retry_seconds, deadline, date_str, entry_type, survey,
+            send_notification_broadcast, [survey.name, retry_id, date_str], retry_id,
+        )
+
+
+async def deliver(
+    chat_ids: list[int],
+    send: Callable[[int], Awaitable[None]],
+    deadline: datetime,
+    date_str: str,
+    entry_type: str,
+    survey: Survey,
+) -> tuple[list[int], list[int], float]:
+    """
+    Sends a survey link or reminder to several participants and stores for each whether it was
+    sent or refused by Telegram.
+
+    One participant's problem never stops the others. Participants who could not be reached
+    because of a temporary problem (network, Telegram's rate limit, database) stay open. The
+    round ends early when Telegram asks to wait, when several participants in a row fail
+    because of the network, or at the deadline.
+
+    :param send: sends the message to one chat id
+    :param deadline: nothing is sent after this time
+    :return: chat ids that got the message, chat ids still waiting, seconds until the next attempt
+    """
+    sent: list[int] = []
+    waiting: list[int] = []
+    network_errors = 0
+
+    for index, chat_id in enumerate(chat_ids):
+        if network_errors >= NETWORK_ERRORS_BEFORE_PAUSE or datetime.now() > deadline:
+            return sent, waiting + chat_ids[index:], SEND_RETRY_SECONDS
+        try:
+            await send(chat_id)
+        except RetryAfter as err:
+            logging.warning("Telegram asks the bot to send more slowly: %s", err)
+            seconds = err.retry_after
+            if isinstance(seconds, timedelta):
+                seconds = seconds.total_seconds()
+            return sent, waiting + chat_ids[index:], max(seconds + 1, SEND_RETRY_SECONDS)
+        except (sqlite3.Error, RuntimeError) as err:
+            logging.error("Can't send %s to %d because of a database problem: %s", survey.describe(), chat_id, err)
+            waiting.append(chat_id)
+            continue
+        except NetworkError as err:
+            if not isinstance(err, BadRequest):  # Telegram's library counts it as a network error
+                logging.warning("Network error while sending %s to %d: %s", survey.describe(), chat_id, err)
+                waiting.append(chat_id)
+                network_errors += 1
+                continue
+            logging.error("Telegram refused %s for %d: %s", survey.describe(), chat_id, err)
+            state = DeliveryState.FAILED
+        except Forbidden as err:
+            logging.error("Can't send %s to %d because the bot is blocked or forbidden: %s",
+                          survey.describe(), chat_id, err)
+            state = DeliveryState.FAILED
+        except TelegramError as err:
+            logging.error("Telegram error while sending %s to %d: %s", survey.describe(), chat_id, err)
+            state = DeliveryState.FAILED
+        else:
+            sent.append(chat_id)
+            state = DeliveryState.SENT
+
+        network_errors = 0
+        store_delivery_state([chat_id], date_str, entry_type, survey, state)
+
+    return sent, waiting, SEND_RETRY_SECONDS
+
+
+def store_delivery_state(
+    chat_ids: list[int], date_str: str, entry_type: str, survey: Survey, state: DeliveryState
+) -> None:
+    try:
+        db_handler.set_delivery_state(chat_ids, date_str, entry_type, survey.name, state)
+    except sqlite3.Error as err:  # must not stop the messages to the other participants
+        logging.error("Could not store the state '%s' of %s for %s: %s",
+                      state.value, survey.describe(), chat_ids, err)
+
+
+def retry_or_give_up(
+    waiting: list[int],
+    recipient_count: int,
+    retry_seconds: float,
+    deadline: datetime,
+    date_str: str,
+    entry_type: str,
+    survey: Survey,
+    exec_function: Callable,
+    args: list,
+    job_id: str,
+) -> None:
+    """
+    Plans the next attempt for participants who could not be reached, or marks the survey or
+    reminder as missed for them when the next attempt would be after the deadline.
+    """
+    if datetime.now() + timedelta(seconds=retry_seconds) <= deadline:
+        logging.warning(SEND_RETRY.format(len(waiting), recipient_count, round(retry_seconds)))
+        schedule_util.schedule_retry(exec_function, retry_seconds, args, job_id)
+        return
+
+    what = f"reminder of {survey.describe()}" if entry_type == REMINDER_TYPE else survey.describe()
+    logging.error(SEND_MISSED.format(
+        what, date_str, len(waiting), config_handler.config.maxSendDelayMinutes, ", ".join(map(str, waiting))))
+    store_delivery_state(waiting, date_str, entry_type, survey, DeliveryState.MISSED)
 
 
 def remember_link(chat_id: int, message_id: int, survey: Survey) -> None:
@@ -1085,7 +1200,8 @@ def remove_job_from_scheduler(job_id: str) -> None:
 
 async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, survey_name: str) -> None:
     """
-    Sends the reminder question of a survey with Yes/No buttons.
+    Sends the reminder question of a survey with Yes/No buttons. Participants who cannot be
+    reached are tried again later.
     """
     survey = config_handler.config.surveys.get(survey_name)
     if survey is None:
@@ -1101,20 +1217,18 @@ async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, sur
     ]
     markup: InlineKeyboardMarkup = InlineKeyboardMarkup(KeyboardBuilder.build_menu(button_list, n_cols=1))
 
-    for chat_id in chat_id_list:
-        try:
-            logging.info(SEND_REMINDER.format(survey.describe(), chat_id))
-            await send_tracked_message(
-                application.bot,
-                chat_id,
-                survey.reminder.message,
-                survey.reminder_type,
-                markup,
-            )
-        except Forbidden as err:
-            logging.error("Can't send reminder to %d because the bot is blocked or forbidden: %s", chat_id, err)
-        except TelegramError as err:
-            logging.error("Telegram error while sending reminder to %d: %s", chat_id, err)
+    async def send(chat_id: int) -> None:
+        logging.info(SEND_REMINDER.format(survey.describe(), chat_id))
+        await send_tracked_message(
+            application.bot, chat_id, survey.reminder.message, survey.reminder_type, markup)
+
+    deadline = reminder_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), config_handler.config)
+    _, waiting, retry_seconds = await deliver(chat_id_list, send, deadline, date_str, REMINDER_TYPE, survey)
+    if waiting:
+        retry_or_give_up(
+            waiting, len(chat_id_list), retry_seconds, deadline, date_str, REMINDER_TYPE, survey,
+            send_survey_reminder, [waiting, date_str, survey.name], f"{date_str} {survey.name} reminder retry",
+        )
 
 
 async def delete_due_messages_async() -> None:
@@ -1241,10 +1355,7 @@ def main() -> None:
 
     logging.info("Init...")
 
-    executors = {
-        "default": ThreadPoolExecutor(5),
-    }
-    scheduler = BackgroundScheduler(executors=executors)
+    scheduler = init_scheduler()
 
     db_handler = DbHandler()
     schedule_util = ScheduleUtil(scheduler, config_handler.config, db_handler)

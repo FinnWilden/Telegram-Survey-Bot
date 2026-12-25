@@ -58,7 +58,7 @@ class ConfigValidator:
     @staticmethod
     def validate_general_settings(config: Config) -> list[str]:
         """
-        Validates the subscription period and the condition settings.
+        Validates the subscription period, the condition settings and the maximum send delay.
 
         :param config: The config instance
         :return: The list of error messages. Empty when there are no errors
@@ -68,6 +68,12 @@ class ConfigValidator:
             error_list.append("subscription start date is after subscription deadline")
         if config.uniqueConditions and config.participantsEnterCondition:
             error_list.append("You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time.")
+        delay = config.maxSendDelayMinutes
+        if not isinstance(delay, int) or isinstance(delay, bool) or delay < 1:
+            error_list.append(
+                "'maxSendDelayMinutes' must be a whole number of at least 1. It says how many minutes late a "
+                "survey link may still be sent, e.g. after an internet outage."
+            )
         return error_list
 
     @staticmethod
