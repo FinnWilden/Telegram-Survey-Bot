@@ -88,7 +88,7 @@ def _deletion_time(config: Config, links: list[tuple[datetime, Survey]], index: 
     deletion = survey.linkDeletion
     candidates: list[datetime] = []
 
-    if deletion.deleteTimer:
+    if deletion.deleteDelayMinutes:
         candidates.append(sent_at + timedelta(minutes=deletion.deleteDelayMinutes))
     if deletion.deleteAtSubscriptionDeadline:
         candidates.append(max(sent_at, config.subscription_deadline))

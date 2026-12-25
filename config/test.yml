@@ -211,7 +211,6 @@ surveys:
       url: "https://example.com/start?id={participant}"
       message: "Danke, du bist angemeldet! Bitte fülle zuerst die Start-Umfrage aus. In den nächsten Minuten bekommst du weitere Umfrage-Links."
       linkDeletion:
-        deleteTimer: true
         deleteDelayMinutes: 20                # Start-Link 20 Minuten nach Versand löschen
 
   daily:
@@ -223,7 +222,6 @@ surveys:
         surveyDays: [0]                       # Tag 0 = Tag der Anmeldung
         delayMinutesAfterWakeup: 3            # 3 Minuten nach der Eingabe
       linkDeletion:
-        deleteTimer: true
         deleteDelayMinutes: 10                # 10 Minuten nach Versand löschen
 
     # zweimal am Tag derselbe Link
@@ -237,7 +235,6 @@ surveys:
         delayMinutesBetweenSurveys: 2         # ... im Abstand von 2 Minuten
       linkDeletion:
         deleteAtNewLink: true                 # der nächste daytime-Link löscht den vorherigen
-        deleteTimer: true
         deleteDelayMinutes: 10                # spätestens 10 Minuten nach Versand löschen
       surveyCommand: true                     # /survey liefert jederzeit einen daytime-Link
 
@@ -249,7 +246,6 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 10           # End-Link 10 Minuten nach der Eingabe
       linkDeletion:
-        deleteTimer: true
         deleteDelayMinutes: 15                # End-Link 15 Minuten nach Versand löschen
       reminder:
         delayHours: 1                         # Erinnerung 1 Stunde nach dem End-Link

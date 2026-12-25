@@ -81,6 +81,7 @@ SCHEDULE_KEYS = (
 )
 # Settings of a schedule that calculates the times from the wake-up time
 WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
+# 'deleteTimer' is no longer needed, see _SurveyParser._link_deletion
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
 REMINDER_KEYS = ("enabled", "delayHours", "message")
 
@@ -185,12 +186,11 @@ class SurveyLinkDeletion:
     """
     deleteAtNewLink: bool = False               # daily and end surveys: at the next link of this survey
     deleteAtSubscriptionDeadline: bool = False  # start surveys: at the subscription deadline
-    deleteTimer: bool = False
-    deleteDelayMinutes: int = 0
+    deleteDelayMinutes: int = 0                 # this many minutes after sending; 0: not after a fixed time
 
     @property
     def any(self) -> bool:
-        return self.deleteAtNewLink or self.deleteAtSubscriptionDeadline or self.deleteTimer
+        return self.deleteAtNewLink or self.deleteAtSubscriptionDeadline or self.deleteDelayMinutes > 0
 
 
 @dataclass
@@ -595,7 +595,7 @@ class _SurveyParser:
         if value is None:
             return deletion
         if not isinstance(value, dict):
-            self.error("'linkDeletion' must consist of settings such as 'deleteTimer' and 'deleteDelayMinutes'.")
+            self.error("'linkDeletion' must consist of settings such as 'deleteDelayMinutes'.")
             return deletion
 
         where = "linkDeletion."
@@ -611,13 +611,16 @@ class _SurveyParser:
                 self.error("'linkDeletion.deleteAtSubscriptionDeadline' is only available for start surveys.")
             deletion.deleteAtNewLink = bool(self._bool(value, "deleteAtNewLink", where, default=False))
 
-        deletion.deleteTimer = bool(self._bool(value, "deleteTimer", where, default=False))
-        deletion.deleteDelayMinutes = self._int(
+        # The delay alone decides. Older configs also have the switch 'deleteTimer': true needs a
+        # delay, and false still means that the link is not deleted after the delay.
+        switch = self._bool(value, "deleteTimer", where) if "deleteTimer" in value else None
+        delay = self._int(
             value, "deleteDelayMinutes", where,
-            minimum=1 if deletion.deleteTimer else 0,
-            default=None if deletion.deleteTimer else 0,
-            hint=" It says how many minutes after sending the link is deleted." if deletion.deleteTimer else "",
+            minimum=1 if switch else 0,
+            default=None if switch else 0,
+            hint=" It says how many minutes after sending the link is deleted.",
         )
+        deletion.deleteDelayMinutes = 0 if switch is False else delay
         return deletion
 
     def _reminder(self, value: object) -> SurveyReminder:

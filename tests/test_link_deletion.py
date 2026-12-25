@@ -20,8 +20,8 @@ from test_participant_number_flow import Study
 
 LINK_DELETION = {
     "start": {},
-    "daily": {"deleteTimer": True, "deleteDelayMinutes": 60},
-    "end": {"deleteTimer": True, "deleteDelayMinutes": 30},
+    "daily": {"deleteDelayMinutes": 60},
+    "end": {"deleteDelayMinutes": 30},
 }
 
 
@@ -199,7 +199,7 @@ async def test_start_link_is_deleted_by_timer_or_at_the_deadline_whichever_comes
 ):
     study = make_study(
         tmp_path, config_dict, monkeypatch,
-        start={"deleteTimer": True, "deleteDelayMinutes": 240, "deleteAtSubscriptionDeadline": True},
+        start={"deleteDelayMinutes": 240, "deleteAtSubscriptionDeadline": True},
     )
     # the deadline of the study fixture is one day ahead, so the 4-hour timer comes first
     await study.subscribe(101)
@@ -378,9 +378,9 @@ def test_startup_schedules_the_regular_check_and_plans_old_question_deletions(
 
 
 @pytest.mark.parametrize("settings, expected", [
-    ({"daily": {"deleteTimer": True, "deleteDelayMinutes": 2880}}, "daily survey 'daily'"),
-    ({"end": {"deleteTimer": True, "deleteDelayMinutes": 5000}}, "end survey 'end'"),
-    ({"start": {"deleteTimer": True, "deleteDelayMinutes": 3000}}, "start survey 'start'"),
+    ({"daily": {"deleteDelayMinutes": 2880}}, "daily survey 'daily'"),
+    ({"end": {"deleteDelayMinutes": 5000}}, "end survey 'end'"),
+    ({"start": {"deleteDelayMinutes": 3000}}, "start survey 'start'"),
 ])
 def test_startup_warns_about_delays_beyond_telegrams_limit(
     tmp_path, config_dict, monkeypatch, caplog, settings, expected

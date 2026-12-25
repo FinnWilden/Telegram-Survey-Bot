@@ -12,7 +12,8 @@
 #  WHAT YOU WILL SEE
 #    - the subscription question disappears right after subscribing
 #      ("deleteSubscriptionSetupMessages")
-#    - links that disappear a fixed time after they were sent ("deleteTimer")
+#    - links that disappear a fixed time after they were sent
+#      ("deleteDelayMinutes")
 #    - a link that disappears when the next link of the SAME survey comes
 #      ("deleteAtNewLink"); links of other surveys stay
 #    - the warning "Survey links overlap" when the bot starts
@@ -103,7 +104,7 @@
 #    10:12  + "final" link
 #    10:15  - the "start" link (15 minutes after it was sent)
 #    10:17  - the "final" link (5 minutes after it was sent)
-#    10:18  - the 3rd "ema" link (no further "ema" link comes, so its timer
+#    10:18  - the 3rd "ema" link (no further "ema" link comes, so its delay
 #             deletes it 10 minutes after it was sent)
 #
 #  Deleting can take up to 30 seconds longer than the time shown.
@@ -138,7 +139,7 @@
 #       10:05  "diary" link disappears (the 2nd "ema" link comes)
 #       10:08  2nd "ema" link disappears
 #       10:12  3rd "ema" link disappears (the "final" link comes)
-#       10:17  "final" link disappears (its timer)
+#       10:17  "final" link disappears (its delay of 5 minutes)
 #     Set it back to false afterwards.
 #
 #  b) Deleting after a restart: stop the bot with Ctrl + C right after the
@@ -151,7 +152,7 @@
 #     - set subscription_deadline to TODAY, about 15 minutes after the time
 #       you plan to restart the bot, e.g. "2026-12-09 10:20"
 #     - in the survey "start", set deleteAtSubscriptionDeadline to true
-#       and deleteTimer to false
+#       and remove the line "deleteDelayMinutes: 15"
 #     [ ] The "start" link stays until the deadline and then disappears.
 #     [ ] After the deadline, /subscribe -> "Sorry, the survey has already
 #         started."
@@ -195,7 +196,7 @@ linkDeletionSettings:
 # -----------------------------------------------------------------------------
 #  SURVEYS
 #  "linkDeletion" of a survey (left out: its links are never deleted):
-#    deleteTimer: true + deleteDelayMinutes   delete a fixed time after sending
+#    deleteDelayMinutes: 15                   delete 15 minutes after sending
 #    deleteAtNewLink: true                    delete when the next link of THIS
 #                                             survey comes (daily and end surveys)
 #    deleteAtSubscriptionDeadline: true       delete at subscription_deadline
@@ -210,7 +211,6 @@ surveys:
       message: "Thank you for subscribing! This link disappears after 15 minutes."
       linkDeletion:
         deleteAtSubscriptionDeadline: false   # STEP 4c
-        deleteTimer: true
         deleteDelayMinutes: 15
 
   daily:
@@ -225,8 +225,8 @@ surveys:
         delayMinutesBetweenSurveys: 3
       linkDeletion:
         deleteAtNewLink: true           # the next "ema" link deletes the previous one
-        deleteTimer: true               # the last "ema" link has no successor, so
-        deleteDelayMinutes: 10          # the timer deletes it after 10 minutes
+        deleteDelayMinutes: 10          # the last "ema" link has no successor, so it
+                                        # is deleted 10 minutes after sending
       surveyCommand: true               # /survey sends an "ema" link
 
     - name: "diary"
@@ -236,7 +236,6 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 4
       linkDeletion:
-        deleteTimer: true
         deleteDelayMinutes: 2
 
   end:
@@ -247,7 +246,6 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 12
       linkDeletion:
-        deleteTimer: true
         deleteDelayMinutes: 5
 
 # Only the texts that differ from the default texts of the bot.
