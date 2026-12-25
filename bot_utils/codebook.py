@@ -60,6 +60,8 @@ STATUS_VALUES = {
                    "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
     "skipped": text("was already over when the participant subscribed", "war bei der Anmeldung schon vorbei"),
     "cancelled": text("the participant unsubscribed before", "die Person hat sich vorher abgemeldet"),
+    "withheld": text("nothing was sent on purpose, because w = 0 was drawn (mode send_or_skip)",
+                     "absichtlich nichts verschickt, weil w = 0 gezogen wurde (Modus send_or_skip)"),
     "unknown": text("not recorded by an older version of the bot",
                     "von einer älteren Version des Bots nicht festgehalten"),
 }
@@ -113,6 +115,9 @@ PARTICIPANT_COLUMNS = [
     Column("prompts_not_sent", NUMBER, text(
         "Number of prompts whose link could not be sent (status missed or failed)",
         "Anzahl der Prompts, deren Link nicht verschickt werden konnte (Status missed oder failed)")),
+    Column("prompts_withheld", NUMBER, text(
+        "Number of prompts without a link, because w = 0 was drawn (status withheld)",
+        "Anzahl der Prompts ohne Link, weil w = 0 gezogen wurde (Status withheld)")),
     Column("prompts_open", NUMBER, text("Number of prompts still to come", "Anzahl der Prompts, die noch ausstehen")),
 ]
 
@@ -140,7 +145,32 @@ PROMPT_COLUMNS = [
         "subscription. Type request: time of the request.",
         "Geplante Zeit, vor einer zufälligen Verschiebung (randomTimeShiftMinutes). Start-Umfragen: Zeit der "
         "Anmeldung. Typ request: Zeit der Anforderung.")),
+    Column("probability", text("number from 0 to 1", "Zahl von 0 bis 1"), text(
+        "Probability of w = 1 at this decision point; empty for surveys without randomisation, and if the bot "
+        "never got to the draw, e.g. because it was not running",
+        "Wahrscheinlichkeit von w = 1 an diesem Entscheidungspunkt; leer bei Umfragen ohne Randomisierung und wenn "
+        "es nicht zur Ziehung kam, z. B. weil der Bot nicht lief")),
+    Column("within", NUMBER, text(
+        "Result of the randomisation within the person (w). It was drawn right before sending.",
+        "Ergebnis der Randomisierung innerhalb der Person (w). Es wurde direkt vor dem Verschicken gezogen."), {
+        "1": text("the survey itself", "die Umfrage selbst"),
+        "0": text("the alternative survey (mode choose), no link (send_or_skip) or the other version "
+                  "(parameter_only)",
+                  "die alternative Umfrage (Modus choose), kein Link (send_or_skip) oder die andere Version "
+                  "(parameter_only)"),
+    }),
+    Column("within_code", TEXT, text(
+        "Code of w in the survey links instead of {within}; empty without withinCodes in the config",
+        "Code von w in den Umfrage-Links anstelle von {within}; leer ohne withinCodes in der Config")),
+    Column("randomised_at", TIME, text(
+        "When w was drawn. For the status withheld, this is the actual time of the decision point.",
+        "Wann w gezogen wurde. Beim Status withheld ist das die tatsächliche Zeit des Entscheidungspunkts.")),
     Column("status", TEXT, text("What happened to the link", "Was mit dem Link geschehen ist"), STATUS_VALUES),
+    Column("survey_sent", TEXT, text(
+        "Name of the survey whose link was sent; another one than survey if the alternative was drawn. "
+        "Empty if no link was sent.",
+        "Name der Umfrage, deren Link verschickt wurde; eine andere als survey, wenn die alternative gezogen wurde. "
+        "Leer, wenn kein Link verschickt wurde.")),
     Column("sent_at", TIME, text("When the link was sent; empty if it was not sent, or if an older version of the "
                                  "bot did not record it",
                                  "Wann der Link verschickt wurde; leer, wenn er nicht verschickt wurde oder eine "

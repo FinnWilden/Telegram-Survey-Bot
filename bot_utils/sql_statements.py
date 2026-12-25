@@ -36,7 +36,8 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 # error:             the last problem while sending
 # resent_count, last_resent_at:  links sent again after "No" to the reminder
 # reminder_...:      the reminder of this prompt, if its survey has one
-# probability, draw, sent_survey:  room for the randomisation within a participant
+# probability, draw, drawn_at:  randomisation within the person: p, w and when w was drawn
+# sent_survey:       the survey whose link was sent; another one than 'survey' if an alternative was drawn
 CREATE_TABLE_PROMPTS = """
 CREATE TABLE IF NOT EXISTS prompts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -62,9 +63,15 @@ CREATE TABLE IF NOT EXISTS prompts (
     reminder_answered_at TEXT,
     probability REAL,
     draw INTEGER,
+    drawn_at TEXT,
     sent_survey TEXT
 );
 """
+
+# Columns added after the table was first created
+PROMPT_MIGRATION_COLUMNS = {
+    "drawn_at": "ALTER TABLE prompts ADD COLUMN drawn_at TEXT",
+}
 
 CREATE_INDEXES_PROMPTS = [
     "CREATE INDEX IF NOT EXISTS idx_prompts_date ON prompts (date, survey, type);",
@@ -293,7 +300,10 @@ AND type=?
 AND survey=?
 """
 
-PROMPT_COLUMNS = "prompts.prompt, prompts.chat_id, prompts.type, prompts.survey, prompts.condition, prompts.date"
+PROMPT_COLUMNS = (
+    "prompts.prompt, prompts.chat_id, prompts.type, prompts.survey, prompts.condition, prompts.date, "
+    "prompts.draw, prompts.probability, prompts.sent_survey"
+)
 
 SELECT_OPEN_PROMPTS_AT = f"""
 SELECT {PROMPT_COLUMNS}
@@ -645,6 +655,8 @@ SELECT
     (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
         AND prompts.state IN ('missed', 'failed')) AS prompts_not_sent,
     (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
+        AND prompts.state='withheld') AS prompts_withheld,
+    (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
         AND prompts.state='open') AS prompts_open
 FROM participants
 JOIN participant_numbers ON participants.chat_id=participant_numbers.chat_id
@@ -776,4 +788,25 @@ UPSERT_LINK_CODE = """
 INSERT INTO link_codes (kind, value, code, created_at)
 VALUES (?, ?, ?, ?)
 ON CONFLICT(kind, value) DO UPDATE SET code=excluded.code, created_at=excluded.created_at
+"""
+
+# ============================================================
+# Randomisation within the person
+# ============================================================
+
+SELECT_DRAW = """
+SELECT draw, probability
+FROM prompts
+WHERE prompt=?
+"""
+
+COUNT_DRAWS = """
+SELECT COUNT(draw) AS count
+FROM prompts
+"""
+
+SET_DRAW = """
+UPDATE prompts
+SET draw=?, probability=?, drawn_at=?
+WHERE prompt=?
 """

@@ -26,6 +26,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Participant condition assignment and randomization
 * Random, permanent participant numbers that complete survey link stems
 * Several conditions with block or simple randomisation, and codes that hide the condition in the links
+* Randomisation within the person at every survey date, for micro-randomised trials (MRT)
 * One url template for all surveys, with placeholders for survey, participant, condition and prompt
 * A prompt ID for every single link, and a delivery protocol of what happened to it
 * [Files for the data analysis](#files-for-the-data-analysis) without Telegram IDs, including a codebook
@@ -183,6 +184,7 @@ are only in the file when a study uses them:
 | `participantNumberPrefix` | none | Text in front of every participant number, e.g. `"P"` |
 | `urlTemplate` | none | One url for all surveys, see [Placeholders](#placeholders-in-survey-links) |
 | `conditions` | none | Number of conditions and how the bot assigns them, see [Conditions](#conditions) |
+| `withinCodes` | none | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
 | `participantsEnterCondition` | `false` | Participants enter their condition themselves |
@@ -298,6 +300,8 @@ maxSendDelayMinutes: 30   # default without this line: 15
 | `{prompt}` | The [prompt ID](#prompt-ids), different in every single link |
 | `{survey}` | The `name` of the survey |
 | `{condition}` | The code of the participant's [condition](#conditions), or its number |
+| `{within}` | The code of w, the result of the [randomisation within the person](#randomisation-within-the-person), or `1` or `0` |
+| `{probability}` | The probability of w = 1, e.g. `0.6` |
 
 They work in every `url` and in `urlTemplate`, one url for all surveys that do not have their own:
 
@@ -316,6 +320,8 @@ surveys:
 ```
 
 * The inserted values are URL-encoded. The rest of the url is sent exactly as written.
+* `{within}` and `{probability}` are only for surveys with `randomisation`. In a `urlTemplate`, they are
+  empty in the links of the other surveys.
 * A misspelled placeholder such as `{particpant}` is reported at the start.
 
 ---
@@ -349,6 +355,50 @@ Configs without this block can still have conditions through lists of urls. Thes
 every subscription draws a condition at random, and conditions are numbered from 0. Adding
 the block to a running study keeps the conditions of the participants who already subscribed.
 `conditions` cannot be combined with `uniqueConditions` or `participantsEnterCondition`.
+
+---
+
+# Randomisation within the person
+
+For micro-randomised trials (MRT): every date of a daily survey with `randomisation` is a decision
+point. Right before sending, the bot draws **w**: 1 with the given probability, otherwise 0.
+
+```yaml
+surveys:
+  daily:
+    - name: "activity"
+      url: "https://survey.example/activity?id={participant}&prompt={prompt}"
+      message: "Time for a short exercise."
+      schedule: ...
+      randomisation:
+        mode: "choose"
+        probability: {1: 0.3, 2: 0.6}     # per condition; or one number for everybody
+        alternative: "control"
+  alternative:                            # surveys that are only sent instead of another one
+    - name: "control"
+      url: "https://survey.example/control?id={participant}&prompt={prompt}"
+      message: "Time for a short survey."
+```
+
+| `mode` | w = 1 | w = 0 |
+|--------|-------|-------|
+| `"choose"` | This survey | The survey named in `alternative` |
+| `"send_or_skip"` | This survey | Nothing is sent, but the decision point is recorded (status `withheld`) |
+| `"parameter_only"` | This survey | This survey; the survey tool shows the other version because of `{within}` in the url |
+
+* There is no default mode, because the choice depends on the design of the study.
+* `probability` is a number from 0 to 1. With several conditions, give one number for everybody, or
+  one for **every** condition.
+* Every draw is independent of the earlier ones and is made at the actual sending time, after the random
+  time shift. It is stored before anything is sent: another attempt after a network problem, a
+  restart or "No" to the reminder never draws again. If the bot was not running at a date, there
+  was no draw.
+* `prompts.csv` contains the probability, w, the time of the draw and the survey that was sent.
+* `withinCodes: ["v1", "v2"]` (for w = 0 and w = 1) or `withinCodes: "random"` hides w in the links.
+* An alternative survey has only `name`, `url` and `message`; its links are deleted and reminded of
+  like those of the daily survey. `surveyCommand` is not possible for a randomised survey.
+* The log shows every draw. Whoever runs the bot is not blinded.
+* `randomisationSeed: 1` makes the draws repeatable. It is only for tests; the bot warns about it.
 
 ---
 
@@ -428,7 +478,7 @@ participants are identified only by their participant number.
 | File | Content |
 |------|---------|
 | `participants.csv` | One row per participant: status, condition, answers of the subscription, number of prompts |
-| `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, status, error text, complete link, deletion and reminder |
+| `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, [randomisation](#randomisation-within-the-person), status, error text, complete link, deletion and reminder |
 | `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
 
 There are three ways to get them:

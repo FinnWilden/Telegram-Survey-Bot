@@ -23,6 +23,7 @@ import logging
 import random
 import sqlite3
 
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
@@ -33,6 +34,7 @@ from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.db_migration import SubscribersConversion, has_old_table
 from bot_utils.message_types import START
 from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, Prompt
+from bot_utils.randomisation import draw_within
 from bot_utils.sql_statements import *
 
 from bot_utils.logging_strings import *
@@ -120,6 +122,7 @@ class DbHandler:
             self.create_table(connection, CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID)
             self._migrate_participants_table(connection)
             self._add_missing_columns(connection, "messages", MESSAGE_MIGRATION_COLUMNS)
+            self._add_missing_columns(connection, "prompts", PROMPT_MIGRATION_COLUMNS)
             if has_old_table(connection):
                 SubscribersConversion(
                     connection, SURVEY_DATE_FORMAT, lambda: self._new_prompt_id(connection)).run()
@@ -397,6 +400,25 @@ class DbHandler:
         with self.create_connection() as connection:
             rows = connection.execute(SELECT_OPEN_SURVEY_DATES).fetchall()
         return [(datetime.strptime(row["date"], SURVEY_DATE_FORMAT), row["survey"]) for row in rows]
+
+    def draw_within(self, prompt: Prompt, probability: float, seed: int | None = None) -> tuple[Prompt, bool]:
+        """
+        Draw w for a prompt and store it. A prompt that already has a result keeps it, e.g. when the
+        link is tried again after a network problem or a restart.
+
+        :param probability: the probability of w = 1
+        :param seed: see randomisation.draw_within()
+        :return: the prompt with its result, True if it was drawn just now
+        """
+        with self.create_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(SELECT_DRAW, (prompt.id,)).fetchone()
+            if row["draw"] is not None:
+                return replace(prompt, within=row["draw"], probability=row["probability"]), False
+            within = draw_within(probability, seed, connection.execute(COUNT_DRAWS).fetchone()["count"])
+            connection.execute(SET_DRAW, (within, probability, self._timestamp_now(), prompt.id))
+            connection.commit()
+        return replace(prompt, within=within, probability=probability), True
 
     def set_prompt_url(self, prompt_id: int, url: str) -> None:
         """

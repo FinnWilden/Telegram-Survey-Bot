@@ -63,6 +63,7 @@ from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.prompts import Prompt
+from bot_utils.randomisation import format_probability
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
 from bot_utils.startup_errors import (
     ConnectionReporter,
@@ -568,7 +569,7 @@ def warn_about_missing_prompt_ids() -> None:
     Warn when only some of the daily and end surveys have the prompt ID in their link. Start surveys
     are left out: everyone gets them once, so the participant number is enough.
     """
-    surveys = config_handler.config.surveys.scheduled()
+    surveys = [*config_handler.config.surveys.scheduled(), *config_handler.config.surveys.alternative]
     without = [survey for survey in surveys if any(PROMPT_PLACEHOLDER not in url for url in survey.url)]
     if without and any(PROMPT_PLACEHOLDER in url for survey in surveys for url in survey.url):
         logging.warning(PROMPT_ID_MISSING.format(", ".join(f"'{survey.name}'" for survey in without)))
@@ -668,17 +669,22 @@ async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: 
     """
     Sends the link of a prompt to its participant and stores this in the delivery protocol.
 
+    :param survey: the survey whose link is sent. If it is sent instead of the prompt's own survey,
+        the link is still deleted like one of that survey.
     :param text: the message above the link
     :param again: True when the participant already had this link and answered "No" to the reminder
     """
     chat_id = prompt.chat_id
-    url = config_handler.get_url(survey, prompt.condition, get_link_participant_number(chat_id), prompt.id)
+    # an alternative survey has no settings for deleting links; those of the planned survey apply
+    planned_survey = (survey.is_alternative and config_handler.config.surveys.get(prompt.survey)) or survey
+    url = config_handler.get_url(
+        survey, prompt.condition, get_link_participant_number(chat_id), prompt.id, prompt.within, prompt.probability)
     db_handler.set_prompt_url(prompt.id, url)
 
     logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
     # start links are sent together, so older links are deleted once before all of them
     if again or prompt.kind != START:
-        await delete_links_before_new_link([chat_id], survey, bot=bot)
+        await delete_links_before_new_link([chat_id], planned_survey, bot=bot)
     msg = await send_tracked_message(bot, chat_id, text, survey.link_type, KeyboardBuilder.generate_link_markup(url))
 
     # the link has arrived, so a database problem must not lead to a second one
@@ -687,9 +693,34 @@ async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: 
             db_handler.set_prompt_resent(prompt.id, msg.message_id)
         else:
             db_handler.set_prompt_sent(prompt.id, msg.message_id, survey.name)
-        remember_link(chat_id, msg.message_id, survey)
+        remember_link(chat_id, msg.message_id, planned_survey)
     except sqlite3.Error as err:
         logging.error("Could not store that %s was sent to %d: %s", survey.describe(), chat_id, err)
+
+
+async def send_planned_link(prompt: Prompt, survey: Survey, bot: Bot) -> bool:
+    """
+    Sends the link of a planned date. For a survey with 'randomisation', w is drawn and stored
+    first; it decides whether this link, the one of the alternative survey or nothing is sent.
+
+    :return: False when nothing is sent because of the randomisation
+    """
+    config = config_handler.config
+    sent_survey: Survey | None = survey
+    if survey.randomisation is not None:
+        prompt, is_new = db_handler.draw_within(
+            prompt, survey.randomisation.probability_for(prompt.condition), config.randomisationSeed)
+        if is_new:
+            logging.info(WITHIN_DRAWN.format(
+                survey.describe(), prompt.chat_id, prompt.within, format_probability(prompt.probability)))
+        sent_survey = config.surveys.survey_for(survey, prompt.within)
+
+    if sent_survey is None:
+        db_handler.set_prompt_state([prompt.id], DeliveryState.WITHHELD)
+        logging.info(LINK_WITHHELD.format(survey.describe(), prompt.chat_id))
+        return False
+    await send_link(prompt, sent_survey, sent_survey.message, bot)
+    return True
 
 
 def error_text(err: Exception) -> str:
@@ -1096,7 +1127,8 @@ async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT
 
     try:
         prompt = find_reminded_prompt(chat_id, callback_code[1:])
-        survey = config_handler.config.surveys.get(prompt.survey)
+        # the same link again, also if it was the one of an alternative survey
+        survey = config_handler.config.surveys.get(prompt.sent_survey or prompt.survey)
         if survey is None:
             raise LookupError(callback_code)
     except LookupError:
@@ -1146,8 +1178,8 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
     deadline = survey_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), survey, config_handler.config)
     prompts = db_handler.query_open_prompts(date_str, survey.survey_type, survey.name)
 
-    async def send(prompt: Prompt) -> None:
-        await send_link(prompt, survey, survey.message, application.bot)
+    async def send(prompt: Prompt) -> bool:
+        return await send_planned_link(prompt, survey, application.bot)
 
     sent, waiting, retry_seconds = await deliver(prompts, send, deadline, survey.describe(), store_link_state)
 
@@ -1194,7 +1226,7 @@ async def send_start_links_async(prompts: list[Prompt], bot: Bot | None = None) 
 
 async def deliver(
     prompts: list[Prompt],
-    send: Callable[[Prompt], Awaitable[None]],
+    send: Callable[[Prompt], Awaitable[bool | None]],
     deadline: datetime,
     what: str,
     store_state: Callable[[list[Prompt], DeliveryState, str | None], None],
@@ -1208,7 +1240,8 @@ async def deliver(
     round ends early when Telegram asks to wait, when several participants in a row fail
     because of the network, or at the deadline.
 
-    :param send: sends the message of one prompt and stores that it was sent
+    :param send: sends the message of one prompt and stores that it was sent. False as a result means
+        that there was nothing to send to this participant.
     :param deadline: nothing is sent after this time
     :param what: what is sent, for the log
     :param store_state: stores the state and the error text of prompts that were not sent
@@ -1229,7 +1262,8 @@ async def deliver(
         ):
             return sent, waiting + prompts[index:], SEND_RETRY_SECONDS
         try:
-            await send(prompt)
+            if await send(prompt) is False:
+                continue
         except RetryAfter as err:
             logging.warning("Telegram asks the bot to send more slowly: %s", err)
             store_state([prompt], DeliveryState.OPEN, error_text(err))
@@ -1240,6 +1274,10 @@ async def deliver(
         except (sqlite3.Error, RuntimeError) as err:
             logging.error("Can't send %s to %d because of a database problem: %s", what, chat_id, err)
             waiting.append(prompt)
+            continue
+        except LookupError as err:  # e.g. the number of conditions was reduced during the study
+            logging.error("Can't send %s to %d, because it does not fit the config any more: %s", what, chat_id, err)
+            store_state([prompt], DeliveryState.FAILED, error_text(err))
             continue
         except NetworkError as err:
             if not isinstance(err, BadRequest):  # Telegram's library counts it as a network error
@@ -1601,6 +1639,8 @@ def main() -> None:
     db_handler = DbHandler()
     db_handler.assign_missing_participant_numbers(**config_handler.config.number_settings)
     complete_link_codes(config_handler.config, db_handler)
+    if config_handler.config.randomisationSeed is not None:
+        logging.warning(RANDOMISATION_SEED)
     schedule_util = ScheduleUtil(scheduler, config_handler.config, db_handler)
 
     try:

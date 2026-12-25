@@ -32,6 +32,7 @@ from bot_utils.db_handler import DbHandler
 from bot_utils.logging_strings import LINK_CODES
 
 CONDITION = "condition"
+WITHIN = "within"
 
 
 def complete_link_codes(config: Config, db_handler: DbHandler) -> None:
@@ -39,8 +40,13 @@ def complete_link_codes(config: Config, db_handler: DbHandler) -> None:
     Fill in the codes the config does not give, and write all codes to the log.
     """
     conditions = config.conditions
-    if conditions is None or conditions.codes is None:
-        return
-    conditions.codes = db_handler.complete_link_codes(CONDITION, conditions.codes)
-    logging.info(LINK_CODES.format("condition", ", ".join(
-        f"{config.condition_number(condition)} = {code}" for condition, code in sorted(conditions.codes.items()))))
+    if conditions is not None and conditions.codes is not None:
+        conditions.codes = db_handler.complete_link_codes(CONDITION, conditions.codes)
+        _log("condition", {config.condition_number(condition): code for condition, code in conditions.codes.items()})
+    if config.withinCodes is not None:
+        config.withinCodes = db_handler.complete_link_codes(WITHIN, config.withinCodes)
+        _log("randomisation within the person", {f"w={within}": code for within, code in config.withinCodes.items()})
+
+
+def _log(what: str, codes: dict[object, str]) -> None:
+    logging.info(LINK_CODES.format(what, ", ".join(f"{value} = {code}" for value, code in codes.items())))

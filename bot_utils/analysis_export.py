@@ -33,6 +33,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
+from bot_utils.bot_enums import DeliveryState
 from bot_utils.codebook import CONDITION_WORD, PARTICIPANT_COLUMNS, PROMPT_COLUMNS, Column
 from bot_utils.config import Config
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
@@ -153,6 +154,7 @@ class AnalysisExporter:
             "time_offset_minutes": None if row["time_offset"] is None else round(row["time_offset"] / 60),
             "prompts_sent": row["prompts_sent"],
             "prompts_not_sent": row["prompts_not_sent"],
+            "prompts_withheld": row["prompts_withheld"],
             "prompts_open": row["prompts_open"],
         }
 
@@ -165,7 +167,12 @@ class AnalysisExporter:
             "type": PROMPT_TYPE_NAMES.get(row["type"], row["type"]),
             "condition": self.config.condition_number(row["condition"]),
             "planned_at": iso_time(row["date"]),
+            "probability": row["probability"],
+            "within": row["draw"],
+            "within_code": self.config.within_code(row["draw"]),
+            "randomised_at": iso_time(row["drawn_at"]),
             "status": row["state"],
+            "survey_sent": row["sent_survey"] if row["state"] == DeliveryState.SENT.value else None,
             "sent_at": iso_time(row["sent_at"]),
             "error": None if row["error"] is None else _LONG_NUMBER.sub("<number>", row["error"]),
             "url": row["url"],
@@ -188,8 +195,13 @@ class AnalysisExporter:
         return self._encode(CODEBOOK_COLUMNS, rows)
 
     def _possible_values(self, column: Column) -> str:
+        surveys = self.config.surveys
         if column.name == "survey":
-            return ", ".join(survey.name for survey in self.config.surveys.all())
+            return ", ".join(survey.name for survey in surveys.all() if not survey.is_alternative)
+        if column.name == "survey_sent":
+            return ", ".join(survey.name for survey in surveys.all())
+        if column.name == "within_code" and self.config.withinCodes:
+            return " | ".join(f"{code} = w={within}" for within, code in sorted(self.config.withinCodes.items()))
         if column.name == "condition":
             return ", ".join(str(self.config.condition_number(number)) for number in range(self.config.condition_count))
         if column.name == "condition_code" and self.config.conditions and self.config.conditions.codes:

@@ -82,7 +82,7 @@ def mock_config_handler(config_dict):
     handler.config = handler_config(config_dict)
     handler.get_condition.return_value = 1
     handler.get_condition_count.return_value = 3
-    handler.get_url.side_effect = lambda survey, condition, number=None, prompt_id=None: (
+    handler.get_url.side_effect = lambda survey, condition, number=None, prompt_id=None, within=None, probability=None: (
         f"https://example.com/{survey.name}")
     return handler
 
@@ -443,7 +443,7 @@ async def test_subscribe_passes_participant_number_to_start_link(
     await bot.subscribe(update, context)
 
     mock_db_handler.assign_participant_number.assert_called_with(123, digits=5, start=None, prefix="")
-    survey, condition, number, prompt_id = mock_config_handler.get_url.call_args.args
+    survey, condition, number, prompt_id, *_ = mock_config_handler.get_url.call_args.args
     assert (survey.name, condition, number, prompt_id) == ("start", 1, "04711", 10000001)
 
 

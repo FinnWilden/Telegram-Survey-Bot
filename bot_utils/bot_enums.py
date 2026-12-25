@@ -43,4 +43,5 @@ class DeliveryState(Enum):
     FAILED = "failed"    # Telegram refused the message, e.g. because the bot is blocked
     SKIPPED = "skipped"  # was already over when the participant subscribed
     CANCELLED = "cancelled"  # the participant unsubscribed before
+    WITHHELD = "withheld"    # nothing is sent on purpose: result of a randomisation (send_or_skip)
     UNKNOWN = "unknown"  # was over before the bot recorded the state (older versions)
