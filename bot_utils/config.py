@@ -1214,7 +1214,7 @@ def _with_defaults(block: str, values: object, defaults: dict, errors: list[Conf
 
 
 # The settings by the block they stand in; the 'surveys' block is checked by parse_surveys
-_KNOWN_SETTINGS = {
+KNOWN_SETTINGS = {
     "": [*(setting.name for setting in fields(Config)), FORMER_BLOCK],
     "texts.": [setting.name for setting in fields(Texts)],
     "help.": [setting.name for setting in fields(Help)],
@@ -1237,7 +1237,7 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
              e.g. {"texts.welcom": "texts.welcome"}
     """
     result: dict[str, str | None] = {}
-    for where, names in _KNOWN_SETTINGS.items():
+    for where, names in KNOWN_SETTINGS.items():
         values = data if where == "" else data.get(where.rstrip("."))
         if not isinstance(values, dict):
             continue
@@ -1245,7 +1245,7 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
             if key in names:
                 continue
             # the right name in the wrong place, or a similar name in the same place
-            suggestions = [other + key for other, others in _KNOWN_SETTINGS.items() if key in others]
+            suggestions = [other + key for other, others in KNOWN_SETTINGS.items() if key in others]
             if key not in _SETTINGS_OF_A_SURVEY:  # only the indentation is wrong, not the name
                 suggestions += [where + name for name in get_close_matches(str(key), names, n=1)]
             result[f"{where}{key}"] = suggestions[0] if suggestions else None
@@ -1258,7 +1258,7 @@ def without_unknown_settings(data: dict, unknown: dict[str, str | None]) -> dict
     instead of misspelled ones, and without other unknown settings.
     """
     data = {key: dict(value) if isinstance(value, dict) else value for key, value in data.items()}
-    blocks = {where: data if where == "" else data.get(where.rstrip(".")) for where in _KNOWN_SETTINGS}
+    blocks = {where: data if where == "" else data.get(where.rstrip(".")) for where in KNOWN_SETTINGS}
     for where, block in blocks.items():
         if not isinstance(block, dict):
             continue

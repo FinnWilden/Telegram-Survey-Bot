@@ -29,6 +29,7 @@ def test_packages_yaml_config_template(tmp_path, monkeypatch):
     config_dir.mkdir()
     config_template = 'api_token: "YOUR_TELEGRAM_BOT_TOKEN"\n'
     (config_dir / "config.yml").write_text(config_template, encoding="utf-8")
+    (config_dir / "config-wizard.html").write_text("Wizard", encoding="utf-8")
 
     (root / "packaging").mkdir()
     (root / "packaging" / "PRECOMPILED-README.txt").write_text(
@@ -56,4 +57,5 @@ def test_packages_yaml_config_template(tmp_path, monkeypatch):
     with ZipFile(archive_path) as archive:
         packaged_config = archive.read("Telegram-Survey-Bot/config/config.yml").decode()
         assert packaged_config.splitlines() == config_template.splitlines()
+        assert archive.read("Telegram-Survey-Bot/config/config-wizard.html") == b"Wizard"
         assert "Telegram-Survey-Bot/config/config.json" not in archive.namelist()

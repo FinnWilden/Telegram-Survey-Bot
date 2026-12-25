@@ -56,13 +56,24 @@ Only one bot can run with the same token at a time. Run the field tests one afte
 
 - **Enter the current time as the wake-up time.** All surveys are sent a few minutes after the wake-up time the tester enters. Whoever enters a time that is already over misses the links whose times have passed. In that case: `/unsubscribe`, `/subscribe`, and enter the current time.
 - **Times are on the clock of the computer running the bot.** Testers should be in the same time zone, except in field test 5, which simulates another time zone.
-- **The bot does not start when the config has an error.** The error messages name the survey and the setting, e.g. `Survey 'evening' in 'surveys.daily': unknown setting 'mesage'.` Field test 1 shows a few on purpose.
+- **The bot does not start when the config has an error.** The error messages name the survey and the setting, with a code and the line, e.g. `E201 (line 45): Survey 'evening' in 'surveys.daily': unknown setting 'mesage' (did you mean 'message'?).` Field test 1 shows a few on purpose.
 - **More details:** add `--debug` to the start command. The log then also shows every planned survey date.
 - **Telegram menu:** the bot shows its commands in the menu of the chat (versions newer than v3.0.0). If the menu is not there yet, close the chat and open it again. A menu you made with `/setcommands` at @BotFather is not changed.
 
+## Testing the Config Wizard
+
+The page `config/config-wizard.html` (versions newer than v3.0.0) needs no bot for the first five steps:
+
+1. Switch off the internet connection and open the file with a double-click. Try the browsers your study team uses.
+2. Switch between English and German.
+3. *Open config.yml*: choose one of the field tests. Compare the surveys, days and times with the file.
+4. Enter something wrong, e.g. the time `25:00`. The field shows an error with a code, and *Check and save* lists it.
+5. *Check and save*: compare the example schedule with the dates you expect. Change the date of the subscription.
+6. Enter the token of your test bot, save the file, move it into the folder `config` and start the bot with it. The bot must start without errors; `/subscribe` must lead to the dates of the example.
+
 ## From Field Test to Study
 
-Copy `config/config.yml` (or the field test closest to your study) to `config/local-<study>.yml` and adapt it:
+Open `config/config.yml` (or the field test closest to your study) in the config wizard, or copy it to `config/local-<study>.yml`, and adapt it:
 
 - the subscription period;
 - your survey links;

@@ -38,6 +38,7 @@ def main() -> None:
 
         (package_root / "config").mkdir()
         shutil.copy2(config_template, package_root / "config" / "config.yml")
+        shutil.copy2(ROOT / "config" / "config-wizard.html", package_root / "config" / "config-wizard.html")
         (package_root / "db").mkdir()
         (package_root / "log").mkdir()
         shutil.copy2(ROOT / "LICENSE", package_root / "LICENSE")
