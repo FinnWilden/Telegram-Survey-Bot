@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import MISSING, InitVar, dataclass, field, fields, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
@@ -129,7 +129,7 @@ WORK_START_KEY = "delayMinutesAfterWorkStart"
 WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
 # 'deleteTimer' is no longer needed, see _SurveyParser._link_deletion
 LINK_DELETION_KEYS = ("deleteAtNewLink", "deleteAtSubscriptionDeadline", "deleteTimer", "deleteDelayMinutes")
-REMINDER_KEYS = ("enabled", "delayHours", "message")
+REMINDER_KEYS = ("enabled", "delayHours", "delayMinutes", "message")
 # Older configs have these two settings in a block of their own, see Config._read_former_block
 FORMER_BLOCK = "linkDeletionSettings"
 FORMER_BLOCK_KEYS = ("deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages")
@@ -291,14 +291,19 @@ class SurveyLinkDeletion:
 class SurveyReminder:
     """
     The question "Have you already filled out the survey?" with Yes/No buttons, sent
-    'delayHours' after the link. "No" sends the link again.
+    'delayHours' or 'delayMinutes' after the link. "No" sends the link again.
 
     A survey without a 'reminder' block has no reminder. With the block, the reminder is on
     unless it says 'enabled: false'.
     """
     enabled: bool = False
     delayHours: int = 0
+    delayMinutes: int = 0   # instead of delayHours
     message: str = ""
+
+    @property
+    def delay(self) -> timedelta:
+        return timedelta(hours=self.delayHours, minutes=self.delayMinutes)
 
 
 @dataclass
@@ -893,8 +898,11 @@ class _SurveyParser:
         where = "reminder."
         value = self._known_keys(value, REMINDER_KEYS, where)
         reminder.enabled = self._bool(value, "enabled", where, default=True)
-        reminder.delayHours = self._number(value, "delayHours", where, minimum=1 if reminder.enabled else 0,
-                                           default=None if reminder.enabled else 0)
+        key = "delayMinutes" if "delayMinutes" in value else "delayHours"
+        if key == "delayMinutes" and "delayHours" in value:
+            self.error("E383", "reminder.delayMinutes")
+        setattr(reminder, key, self._number(value, key, where, minimum=1 if reminder.enabled else 0,
+                                            default=None if reminder.enabled else 0))
         if "message" in value:
             reminder.message = self._text(value, "message", where, required=reminder.enabled)
         elif reminder.enabled:

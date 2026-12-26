@@ -340,7 +340,7 @@ def test_reminder_block_switches_the_reminder_on(load):
 def test_reminder_needs_its_delay(load):
     assert errors_of(load, surveys=surveys_with(reminder={"message": "Done?"})) == [
         "Survey 'daily' in 'surveys.daily': 'reminder.delayHours' must be a whole number greater than 0. "
-        "It says how many hours after the link the reminder is sent."
+        "It says how many hours after the link the reminder is sent. For minutes, write 'delayMinutes' instead."
     ]
 
 

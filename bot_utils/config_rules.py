@@ -129,5 +129,6 @@ RULES: dict[str, Rule] = {
     "schedule.randomTimeShiftMinutes": Rule("E359", minimum=0),
     "linkDeletion.deleteDelayMinutes": Rule("E373", minimum=0),
     "reminder.delayHours": Rule("E381", minimum=1),
+    "reminder.delayMinutes": Rule("E382", minimum=1),
     "reminder.message": Rule("E315", TEXT),
 }
