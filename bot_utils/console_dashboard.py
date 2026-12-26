@@ -192,17 +192,20 @@ class ConsoleDashboard:
         participant_number_digits: int | None = None,
         new_survey: Callable[[], str] | None = None,
         language: str = DEFAULT_LANGUAGE,
+        first_condition: int = 0,
     ) -> None:
         """
-        :param participant_number_digits: configured length of the participant numbers,
-            or None when links are not completed with participant numbers
+        :param participant_number_digits: configured length of the participant numbers (0: consecutive
+            numbers without leading zeros), or None when links are not completed with participant numbers
         :param new_survey: closes the running survey and starts a new one (key u, after a
             confirmation); returns a short note where the old survey was saved
         :param language: language of all labels, see OPERATOR_TEXTS
+        :param first_condition: number shown for the first condition, see Config.first_condition
         """
         self.db_handler = db_handler
         self.console = console
         self.participant_number_digits = participant_number_digits
+        self.first_condition = first_condition
         self.new_survey = new_survey
         self.texts = OPERATOR_TEXTS[language]
         self.view = "dashboard"
@@ -372,7 +375,7 @@ class ConsoleDashboard:
         if self.participant_number_digits is not None:
             table.add_row(
                 texts.numbers_assigned, str(self.db_handler.count_participant_numbers()),
-                texts.number_length, texts.digits.format(self.participant_number_digits),
+                texts.number_length, texts.number_format(self.participant_number_digits),
             )
         return Panel(table, title=texts.dashboard_title, border_style="cyan")
 
@@ -392,7 +395,8 @@ class ConsoleDashboard:
             ("last_registration", texts.column_last_registration, "left",
              lambda p: self._format_short_timestamp(p["last_registered_at"])),
             ("status", texts.column_status, "left", lambda p: self._format_status(p["status"])),
-            ("condition", texts.column_condition, "right", lambda p: self._format_optional(p["condition"])),
+            ("condition", texts.column_condition, "right", lambda p: self._format_optional(
+                None if p["condition"] is None else p["condition"] + self.first_condition)),
             ("wakeup_time", texts.column_wakeup_time, "left", lambda p: self._format_optional(p["wakeup_time"])),
             ("offset", texts.column_offset, "right", lambda p: self._format_offset(p["time_offset"])),
             ("messages", texts.column_messages, "right", lambda p: str(p["message_count"])),

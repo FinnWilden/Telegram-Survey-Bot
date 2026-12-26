@@ -258,7 +258,7 @@ class ScheduleUtil:
         if self.db_handler.has_used_condition(chat_id):  # the bot was stopped during the subscription
             return True
         used_conditions = set(self.db_handler.get_used_conditions())
-        all_conditions = range(self.config.surveys.condition_count)
+        all_conditions = range(self.config.condition_count)
         free_conditions = [condition for condition in all_conditions if condition not in used_conditions]
 
         if not free_conditions:

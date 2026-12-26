@@ -184,6 +184,28 @@ CREATE TABLE IF NOT EXISTS participant_numbers (
 );
 """
 
+# Conditions drawn with the block 'conditions' of the config. Rows are never removed when someone
+# unsubscribes, so nobody else gets their place in the block, and they keep their condition.
+CREATE_TABLE_CONDITION_ASSIGNMENTS = """
+CREATE TABLE IF NOT EXISTS condition_assignments (
+    chat_id INTEGER PRIMARY KEY,
+    condition INTEGER NOT NULL,  -- numbered from 0, like everywhere in the database
+    block INTEGER,               -- numbered from 1; NULL: not drawn from a block
+    assigned_at TEXT NOT NULL
+);
+"""
+
+# Codes that stand for a value in the links, see link_codes.py
+CREATE_TABLE_LINK_CODES = """
+CREATE TABLE IF NOT EXISTS link_codes (
+    kind TEXT NOT NULL,          -- what the value is, e.g. 'condition'
+    value INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, value)
+);
+"""
+
 CREATE_INDEX_OUTBOUND_MESSAGES_CHAT_ID = """
 CREATE INDEX IF NOT EXISTS idx_outbound_messages_chat_id
 ON outbound_messages (chat_id);
@@ -615,6 +637,8 @@ SELECT
     {HAS_OPEN_SURVEY_DATES} AS has_open_survey_dates,
     offsets.offset AS time_offset,
     participant_numbers.code AS participant_number,
+    condition_assignments.block AS condition_block,
+    condition_assignments.assigned_at AS condition_assigned_at,
     (SELECT COUNT(*) FROM subscriptions WHERE subscriptions.chat_id=participants.chat_id) AS subscriptions,
     (SELECT COUNT(*) FROM prompts WHERE prompts.chat_id=participants.chat_id
         AND prompts.state='sent') AS prompts_sent,
@@ -625,6 +649,7 @@ SELECT
 FROM participants
 JOIN participant_numbers ON participants.chat_id=participant_numbers.chat_id
 LEFT JOIN offsets ON participants.chat_id=offsets.chat_id
+LEFT JOIN condition_assignments ON participants.chat_id=condition_assignments.chat_id
 ORDER BY participant_numbers.number
 """
 
@@ -685,4 +710,70 @@ WHERE number BETWEEN ? AND ?
 INSERT_PARTICIPANT_NUMBER = """
 INSERT INTO participant_numbers (chat_id, number, code, assigned_at)
 VALUES (?, ?, ?, ?)
+"""
+
+SELECT_PARTICIPANT_NUMBER_CODE = """
+SELECT 1
+FROM participant_numbers
+WHERE code=?
+"""
+
+# The first number from a start value on that nobody has
+SELECT_NEXT_PARTICIPANT_NUMBER = """
+SELECT MIN(candidate) AS number
+FROM (
+    SELECT :start AS candidate
+    UNION
+    SELECT number + 1 FROM participant_numbers WHERE number >= :start
+)
+WHERE candidate NOT IN (SELECT number FROM participant_numbers)
+"""
+
+COUNT_OTHER_PARTICIPANTS = """
+SELECT COUNT(*) AS count
+FROM participants
+WHERE chat_id!=?
+"""
+
+SELECT_IS_PARTICIPANT = """
+SELECT 1
+FROM participants
+WHERE chat_id=?
+"""
+
+# ============================================================
+# Conditions of the block 'conditions', codes in the links
+# ============================================================
+
+SELECT_CONDITION_ASSIGNMENT = """
+SELECT condition, block
+FROM condition_assignments
+WHERE chat_id=?
+"""
+
+# The newest block and how many participants of each condition it has
+SELECT_LAST_BLOCK = """
+SELECT block, condition, COUNT(*) AS participants
+FROM condition_assignments
+WHERE block=(SELECT MAX(block) FROM condition_assignments)
+GROUP BY condition
+"""
+
+UPSERT_CONDITION_ASSIGNMENT = """
+INSERT INTO condition_assignments (chat_id, condition, block, assigned_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(chat_id) DO UPDATE SET
+    condition=excluded.condition, block=excluded.block, assigned_at=excluded.assigned_at
+"""
+
+SELECT_LINK_CODES = """
+SELECT value, code
+FROM link_codes
+WHERE kind=?
+"""
+
+UPSERT_LINK_CODE = """
+INSERT INTO link_codes (kind, value, code, created_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(kind, value) DO UPDATE SET code=excluded.code, created_at=excluded.created_at
 """

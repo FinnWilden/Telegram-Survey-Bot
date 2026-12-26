@@ -25,6 +25,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Randomized survey time shifts
 * Participant condition assignment and randomization
 * Random, permanent participant numbers that complete survey link stems
+* Several conditions with block or simple randomisation, and codes that hide the condition in the links
+* One url template for all surveys, with placeholders for survey, participant, condition and prompt
 * A prompt ID for every single link, and a delivery protocol of what happened to it
 * [Files for the data analysis](#files-for-the-data-analysis) without Telegram IDs, including a codebook
 * Optional timezone support
@@ -177,6 +179,11 @@ are only in the file when a study uses them:
 | `texts` | default texts | Replaces single texts, e.g. `welcome`, or `unknown_message`, the answer to messages the bot does not understand (`""`: no answer) |
 | `help` | on, with a default text | `/help`; `helpEnabled: false` switches it off |
 | `participantNumberDigits` | `5` | Length of the numbers that replace `{participant}` in the links, see [below](#participant-numbers-in-survey-links) |
+| `participantNumberStart` | random numbers | Consecutive numbers from this one on, in the order of subscription |
+| `participantNumberPrefix` | none | Text in front of every participant number, e.g. `"P"` |
+| `urlTemplate` | none | One url for all surveys, see [Placeholders](#placeholders-in-survey-links) |
+| `conditions` | none | Number of conditions and how the bot assigns them, see [Conditions](#conditions) |
+| `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
 | `participantsEnterCondition` | `false` | Participants enter their condition themselves |
 | `uniqueConditions` | `false` | Every condition is given to one participant only |
@@ -240,7 +247,8 @@ surveys:
 
 * Every survey has a unique `name` (letters, digits, `-` and `_`), which appears in
   the log, the operator console and the export files.
-* `url` is one url for all conditions, or a list with one url per condition.
+* `url` is one url for all conditions, or a list with one url per condition. Without a `url`, the
+  survey uses the [`urlTemplate`](#placeholders-in-survey-links).
 * Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
   or `dates`, and `times` or `delayMinutesAfterWakeup`.
   * `surveyDays` is a list (`[1, 3, 5]`), a range (`"1-7"`) or several ranges (`"1-5, 8-12"`).
@@ -282,6 +290,68 @@ maxSendDelayMinutes: 30   # default without this line: 15
 
 ---
 
+# Placeholders in survey links
+
+| Placeholder | Is replaced by |
+|-------------|----------------|
+| `{participant}` | The [participant's number](#participant-numbers-in-survey-links), the same in all of their links |
+| `{prompt}` | The [prompt ID](#prompt-ids), different in every single link |
+| `{survey}` | The `name` of the survey |
+| `{condition}` | The code of the participant's [condition](#conditions), or its number |
+
+They work in every `url` and in `urlTemplate`, one url for all surveys that do not have their own:
+
+```yaml
+urlTemplate: "https://www.soscisurvey.de/study/?q={survey}&r={participant}&prompt={prompt}"
+
+surveys:
+  start:
+    - name: "start"                    # https://www.soscisurvey.de/study/?q=start&r=04711&prompt=83920174
+      message: "Welcome!"
+  daily:
+    - name: "daily"
+      url: "https://other.example/daily?id={participant}"   # its own url
+      message: "Time for the daily survey."
+      schedule: ...
+```
+
+* The inserted values are URL-encoded. The rest of the url is sent exactly as written.
+* A misspelled placeholder such as `{particpant}` is reported at the start.
+
+---
+
+# Conditions
+
+A study without conditions needs no setting. With several conditions (groups), the bot assigns
+every participant at the first subscription:
+
+```yaml
+conditions:
+  count: 2
+  blockSize: 4            # optional: block randomisation
+  codes: "random"         # optional: codes for {condition} in the links
+```
+
+* **Block randomisation** (`blockSize`, a multiple of `count`): every block of this many participants
+  contains each condition equally often, in a random order. Without `blockSize`, everyone is assigned
+  independently of the others (simple randomisation), so the group sizes can differ.
+* Participants **keep their condition** when they unsubscribe and subscribe again. Unsubscribing
+  does not free a place in the block. Only completed subscriptions use up a place.
+* **Codes** replace the condition in the links, so participants do not recognise their group. Write
+  them yourself (`codes: ["X4", "K9"]`, or only some of them: `codes: {1: "X4"}`), or let the bot
+  invent them (`"random"`). Invented codes are stored in the database and stay the same; the log
+  shows all codes at every start. Without `codes`, `{condition}` is the number of the condition.
+* Conditions are **numbered from 1**. The analysis files contain the condition, its code, the
+  block and the time of the assignment.
+* To send different links, use `{condition}`, or give a survey a list of urls, one per condition.
+
+Configs without this block can still have conditions through lists of urls. These work as before:
+every subscription draws a condition at random, and conditions are numbered from 0. Adding
+the block to a running study keeps the conditions of the participants who already subscribed.
+`conditions` cannot be combined with `uniqueConditions` or `participantsEnterCondition`.
+
+---
+
 # Participant numbers in survey links
 
 Survey tools often identify participants by a number in the link. Instead of
@@ -316,12 +386,22 @@ surveys:
   must contain `{participant}`**, anywhere in the url. The bot refuses to start otherwise
   and names the url, also when the placeholder is misspelled, e.g. `{particpant}`. Keep the
   quotes around urls in YAML.
-* One url per survey is enough. A list of urls (the same count in every survey
-  that has a list) defines several conditions.
 * Participants who subscribed before the placeholder was added get their number
   with their next link.
 * Without the placeholder, the urls are sent exactly as written. Participants get a number
   nevertheless, because the files for the data analysis need it.
+
+**Consecutive numbers** in the order of subscription, instead of random ones:
+
+```yaml
+participantNumberStart: 1       # the first number
+participantNumberDigits: 3      # optional leading zeros: 001, 002, ...
+participantNumberPrefix: "P"    # optional: P001, P002, ... (also possible with random numbers)
+```
+
+Random numbers are the default, because consecutive ones show when somebody subscribed, and are easy to guess:
+whoever changes the number in their link opens the survey as someone else. Both kinds are never
+given to a second person of the same study.
 
 ## Prompt IDs
 

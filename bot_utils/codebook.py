@@ -47,6 +47,7 @@ PARTICIPANT_FORMAT = text(
     "text; read it as text, or leading zeros get lost (04711 becomes 4711)",
     "Text; als Text einlesen, sonst gehen führende Nullen verloren (aus 04711 wird 4711)",
 )
+CONDITION_WORD = text("condition", "Bedingung")
 CONDITION = text("Condition the participant was assigned to", "Bedingung, der die Person zugeteilt ist")
 
 STATUS_VALUES = {
@@ -90,6 +91,15 @@ PARTICIPANT_COLUMNS = [
         "Time of /unsubscribe; empty while the participant is subscribed",
         "Zeitpunkt von /unsubscribe; leer, solange die Person angemeldet ist")),
     Column("condition", NUMBER, CONDITION),
+    Column("condition_code", TEXT, text(
+        "Code of the condition in the survey links instead of {condition}; empty without conditions.codes in the config",
+        "Code der Bedingung in den Umfrage-Links anstelle von {condition}; leer ohne conditions.codes in der Config")),
+    Column("condition_block", NUMBER, text(
+        "Block of the block randomisation the condition was drawn from, numbered from 1; empty without blocks",
+        "Block der Blockrandomisierung, aus dem die Bedingung gezogen wurde, ab 1 nummeriert; leer ohne Blöcke")),
+    Column("condition_assigned_at", TIME, text(
+        "When the condition was assigned; empty without the block conditions in the config",
+        "Wann die Bedingung zugeteilt wurde; leer ohne den Block conditions in der Config")),
     Column("wakeup_time", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
         "Usual wake-up time the participant entered; empty if the study does not ask for it",
         "Übliche Aufwachzeit laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),

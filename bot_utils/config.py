@@ -25,6 +25,7 @@ from datetime import date, datetime, time
 from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
+from bot_utils.conditions import Conditions, is_whole_number, parse_conditions
 from bot_utils.default_texts import (
     DEFAULT_HELP_TEXTS,
     DEFAULT_LANGUAGE,
@@ -40,7 +41,11 @@ PARTICIPANT_PLACEHOLDER = "{participant}"
 # Replaced by the prompt ID, which is different for every link a participant gets (see
 # bot_utils/prompts.py). It is optional in every url.
 PROMPT_PLACEHOLDER = "{prompt}"
-PLACEHOLDERS = (PARTICIPANT_PLACEHOLDER, PROMPT_PLACEHOLDER)
+# Replaced by the name of the survey, e.g. for one common 'urlTemplate' of all surveys
+SURVEY_PLACEHOLDER = "{survey}"
+# Replaced by the condition's code, or its number without 'conditions.codes'
+CONDITION_PLACEHOLDER = "{condition}"
+PLACEHOLDERS = (PARTICIPANT_PLACEHOLDER, PROMPT_PLACEHOLDER, SURVEY_PLACEHOLDER, CONDITION_PLACEHOLDER)
 # Text in curly brackets, also with one bracket missing: "{name}", "{name" or "name}"
 _PLACEHOLDER_LIKE = re.compile(r"\{[^{}/?&=#]*\}?|[^{}/?&=#]*\}")
 
@@ -56,6 +61,8 @@ EXPORT_SEPARATORS = (";", ",", "\t")
 
 # SQLite integers hold at most 19 digits; 18 keeps every number of that length storable.
 MAX_PARTICIPANT_NUMBER_DIGITS = 18
+MAX_PARTICIPANT_NUMBER_START = 10 ** 12
+PARTICIPANT_NUMBER_PREFIX = re.compile(r"^[A-Za-z0-9_-]{1,10}$")
 
 # Survey names are part of the reminder buttons' callback data, which Telegram limits to
 # 64 bytes, and appear in log messages, job ids and the export files.
@@ -349,12 +356,13 @@ class Surveys:
         return [survey.link_type for survey in self.all()]
 
 
-def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE) -> Surveys:
+def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE, url_template: str | None = None) -> Surveys:
     """
     Read the 'surveys' section of the config.
 
     :param data: the value of 'surveys' in the config
     :param language: the language of the default texts
+    :param url_template: the url of all surveys without one of their own
     :raises ConfigValidationException: with every problem found, each naming the survey
     """
     if not isinstance(data, dict):
@@ -377,7 +385,7 @@ def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE) -> Surveys:
             errors.append(f"'surveys.{section}' must be a list of surveys, each starting with '- name: ...'.")
             entries = []
         parsed = [
-            _SurveyParser(entry, section, survey_type, position, errors, language).parse()
+            _SurveyParser(entry, section, survey_type, position, errors, language, url_template).parse()
             for position, entry in enumerate(entries, start=1)
         ]
         sections[section] = [survey for survey in parsed if survey is not None]
@@ -393,12 +401,13 @@ class _SurveyParser:
     """
 
     def __init__(self, entry: object, section: str, survey_type: SurveyType, position: int, errors: list[str],
-                 language: str = DEFAULT_LANGUAGE) -> None:
+                 language: str = DEFAULT_LANGUAGE, url_template: str | None = None) -> None:
         self.entry = entry
         self.section = section
         self.survey_type = survey_type
         self.errors = errors
         self.language = language
+        self.url_template = url_template
         self.failed = False
         self.label = f"Survey {position} in 'surveys.{section}'"
         if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"]:
@@ -487,9 +496,10 @@ class _SurveyParser:
         return name
 
     def _url(self, entry: dict) -> list[str]:
-        url = entry.get("url")
+        url = entry.get("url", self.url_template)
         if url is None:
-            self.error("'url' is missing. It is the link to the survey, e.g. url: \"https://...\".")
+            self.error("'url' is missing. It is the link to the survey, e.g. url: \"https://...\". Instead, you can "
+                       "write one 'urlTemplate' for all surveys.")
             return []
         urls = [url] if isinstance(url, str) else url
         if not isinstance(urls, list) or not urls or not all(isinstance(item, str) and item.strip() for item in urls):
@@ -845,8 +855,14 @@ class Config:
     deleteSubscriptionSetupMessages: bool | None = None   # None: false
     # Without the switch, the placeholder '{participant}' in the urls decides. Older configs have it.
     useParticipantNumbers: bool | None = None
-    participantNumberDigits: int = DEFAULT_PARTICIPANT_NUMBER_DIGITS
+    # None: 5 for random numbers, no leading zeros (0) for consecutive ones
+    participantNumberDigits: int | None = None
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
+    urlTemplate: str | None = None                        # url of all surveys without their own 'url'
+    conditions: Conditions | dict | None = None
+    participantNumberStart: int | None = None             # consecutive numbers from this one; None: random numbers
+    participantNumberPrefix: str = ""                     # in front of every participant number, e.g. "P"
+    maxParticipants: int | None = None                    # None: no limit
     analysisExport: AnalysisExport | dict | None = None
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
@@ -881,14 +897,27 @@ class Config:
         if not isinstance(self.analysisExport, AnalysisExport):
             self.analysisExport = parse_analysis_export(self.analysisExport, errors)
 
+        if not isinstance(self.conditions, Conditions):
+            self.conditions = parse_conditions(self.conditions, errors)
+
+        url_template = self.urlTemplate
+        if url_template is not None and (not isinstance(url_template, str) or not url_template.strip()):
+            errors.append("'urlTemplate' must be a link in quotes. It is used for every survey without its own 'url', "
+                          "e.g. urlTemplate: \"https://www.surveysite.com/?q={survey}&r={participant}\".")
+            url_template = "-"  # reported here, not again for every survey
+
         if not isinstance(self.surveys, Surveys):
             try:
-                self.surveys = parse_surveys(self.surveys, language)
+                self.surveys = parse_surveys(self.surveys, language, url_template)
             except ConfigValidationException as err:
                 errors.extend(err.message_list)
 
         if errors:
             raise ConfigValidationException(errors)
+
+        if self.participantNumberDigits is None:
+            self.participantNumberDigits = (
+                DEFAULT_PARTICIPANT_NUMBER_DIGITS if self.participantNumberStart is None else 0)
 
         if self.useParticipantNumbers is None:
             self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
@@ -907,14 +936,42 @@ class Config:
                               "the block is no longer needed.")
 
     @property
-    def number_digits(self) -> int:
+    def number_settings(self) -> dict[str, object]:
         """
-        Length of new participant numbers. Everyone gets a number, also when the links do not
-        contain it; the setting is only checked when they do, so a wrong value is ignored here.
+        How new participant numbers are made, see DbHandler.assign_participant_number(). Everyone
+        gets a number, also when the links do not contain it; 'participantNumberDigits' is only
+        checked when they do, so a wrong value is ignored here.
         """
         digits = self.participantNumberDigits
-        valid = isinstance(digits, int) and not isinstance(digits, bool) and 1 <= digits <= MAX_PARTICIPANT_NUMBER_DIGITS
-        return digits if valid else DEFAULT_PARTICIPANT_NUMBER_DIGITS
+        consecutive = self.participantNumberStart is not None
+        if not is_whole_number(digits, 0 if consecutive else 1, MAX_PARTICIPANT_NUMBER_DIGITS):
+            digits = DEFAULT_PARTICIPANT_NUMBER_DIGITS
+        return {"digits": digits, "start": self.participantNumberStart, "prefix": self.participantNumberPrefix}
+
+    @property
+    def condition_count(self) -> int:
+        return self.surveys.condition_count if self.conditions is None else self.conditions.count
+
+    @property
+    def first_condition(self) -> int:
+        """
+        The number people see for the first condition: 1 with the block 'conditions', 0 without it.
+        """
+        return 0 if self.conditions is None else 1
+
+    def condition_number(self, condition: int | None) -> int | None:
+        """
+        The number people see for a condition of the database, which always counts from 0.
+        """
+        return None if condition is None else condition + self.first_condition
+
+    def condition_code(self, condition: int | None) -> str | None:
+        """
+        The code of a condition in the links, or None if the study has no codes.
+        """
+        if condition is None or self.conditions is None or self.conditions.codes is None:
+            return None
+        return self.conditions.codes.get(condition)
 
     @property
     def asks_wakeup_time(self) -> bool:
@@ -948,6 +1005,7 @@ _KNOWN_SETTINGS = {
     "texts.": [setting.name for setting in fields(Texts)],
     "help.": [setting.name for setting in fields(Help)],
     "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
+    "conditions.": [setting.name for setting in fields(Conditions)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }
 _SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}

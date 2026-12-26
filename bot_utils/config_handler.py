@@ -5,12 +5,15 @@ import logging
 from pathlib import Path
 from random import randrange
 from typing import Any
+from urllib.parse import quote
 
 import yaml
 
 from bot_utils.config import (
+    CONDITION_PLACEHOLDER,
     PARTICIPANT_PLACEHOLDER,
     PROMPT_PLACEHOLDER,
+    SURVEY_PLACEHOLDER,
     Config,
     Survey,
     find_old_format_settings,
@@ -106,7 +109,7 @@ class ConfigHandler:
         return data
 
     def get_condition_count(self) -> int:
-        return self.config.surveys.condition_count
+        return self.config.condition_count
 
     def get_condition(self) -> int:
         return randrange(self.get_condition_count())
@@ -119,22 +122,26 @@ class ConfigHandler:
         prompt_id: int | None = None,
     ) -> str:
         """
-        Return the link of a survey for a condition, with the values of the placeholders.
+        Return the link of a survey for a condition, with the values of the placeholders. Characters
+        with a special meaning in links are encoded in the values.
 
+        :param condition: the condition as stored in the database, i.e. numbered from 0
         :param participant_number: replaces {participant}, if the study uses participant numbers
         :param prompt_id: replaces {prompt}
         """
         url = survey.url_for(condition)
-
-        if PROMPT_PLACEHOLDER in url:
-            if prompt_id is None:
-                raise ValueError("A prompt ID is required because the url contains '{prompt}'")
-            url = url.replace(PROMPT_PLACEHOLDER, str(prompt_id))
-
-        if not self.config.useParticipantNumbers:
-            return url
-
-        if participant_number is None:
+        if PROMPT_PLACEHOLDER in url and prompt_id is None:
+            raise ValueError("A prompt ID is required because the url contains '{prompt}'")
+        if self.config.useParticipantNumbers and participant_number is None:
             raise ValueError("A participant number is required because the urls contain '{participant}'")
 
-        return url.replace(PARTICIPANT_PLACEHOLDER, participant_number)
+        values = {
+            SURVEY_PLACEHOLDER: survey.name,
+            CONDITION_PLACEHOLDER: self.config.condition_code(condition) or self.config.condition_number(condition),
+            PROMPT_PLACEHOLDER: prompt_id,
+        }
+        if self.config.useParticipantNumbers:
+            values[PARTICIPANT_PLACEHOLDER] = participant_number
+        for placeholder, value in values.items():
+            url = url.replace(placeholder, quote(str(value), safe=""))
+        return url
