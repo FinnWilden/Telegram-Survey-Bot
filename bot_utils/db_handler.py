@@ -54,7 +54,8 @@ FREE_NUMBER_ENUMERATION_LIMIT = 100_000
 SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"
 
 # Tables that keep their rows when a new survey is started: the messages the bot still has
-# to delete, so links of the closed survey disappear as planned, and the generated codes, because
+# to delete, so links of the closed survey disappear as planned (they are forgotten after 48 hours,
+# see forget_former_participants), and the generated codes, because
 # the links in the survey tool stay the same.
 SURVEY_RESET_KEPT_TABLES = {"messages", "link_codes"}
 
@@ -569,7 +570,8 @@ class DbHandler:
         Close the running survey: save a complete copy of the database as archive_file and empty
         it for a new survey with the same config.
 
-        The remembered messages are kept, so links of the old survey are still deleted as planned.
+        The remembered messages are kept, so links of the old survey are still deleted as planned;
+        forget_former_participants removes them later.
         The copy is made with SQLite's backup function and compared with the original before
         anything is removed; if that fails, the database stays unchanged.
 
@@ -1121,6 +1123,20 @@ class DbHandler:
         with self.create_connection() as connection:
             connection.execute(DELETE_TRACKED_MESSAGE, (chat_id, message_id))
             connection.commit()
+
+    def forget_former_participants(self, sent_until: datetime) -> int:
+        """
+        Forget the old messages of people who took part only in a closed survey, so their
+        Telegram IDs do not stay in the database.
+
+        :param sent_until: messages sent until then can no longer be deleted
+        :return: number of removed messages
+        """
+        with self.create_connection() as connection:
+            cursor = connection.execute(
+                DELETE_OLD_MESSAGES_OF_FORMER_PARTICIPANTS, (self._message_time(sent_until),))
+            connection.commit()
+            return cursor.rowcount
 
     def schedule_deletion_for_type(self, message_type: SurveyType | str, delete_at: datetime) -> int:
         """

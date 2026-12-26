@@ -479,6 +479,14 @@ WHERE chat_id=?
 AND message_id=?
 """
 
+# People who are no longer in the database, because a new survey was started. Entries without
+# both times are from an old version; how old they are is unknown, but nothing is planned for them.
+DELETE_OLD_MESSAGES_OF_FORMER_PARTICIPANTS = """
+DELETE FROM messages
+WHERE (sent_at<=? OR (sent_at IS NULL AND delete_at IS NULL))
+AND chat_id NOT IN (SELECT chat_id FROM participants)
+"""
+
 SET_DELETE_AT_FOR_UNSCHEDULED_TYPE = """
 UPDATE messages
 SET delete_at=?

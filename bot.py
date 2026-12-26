@@ -1575,10 +1575,12 @@ async def send_survey_reminder_async(prompt_ids: list[int], date_str: str, surve
 
 async def delete_due_messages_async() -> None:
     """
-    Deletes all messages whose planned deletion time has come.
+    Deletes all messages whose planned deletion time has come, and forgets messages of a closed
+    survey that can no longer be deleted.
     """
     async with deletion_lock:  # a slow run must not overlap with the next check
         await delete_tracked_messages(db_handler.get_due_message_deletions(datetime.now()))
+        db_handler.forget_former_participants(sent_until=datetime.now() - TELEGRAM_DELETE_LIMIT)
 
 
 async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | None = None) -> None:

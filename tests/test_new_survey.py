@@ -5,7 +5,7 @@ empty database, so everyone can subscribe again.
 """
 import logging
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import StringIO
 from unittest.mock import Mock
 
@@ -71,6 +71,26 @@ def test_archive_keeps_everything_and_the_running_database_starts_empty(filled_d
     # links the bot still has to delete stay planned
     due = filled_db.get_due_message_deletions(datetime(2099, 1, 1, 11, 0))
     assert [(chat_id, message_id) for chat_id, message_id, _ in due] == [(101, 7)]
+
+
+def test_only_old_messages_of_former_participants_are_forgotten(filled_db):
+    now = datetime.now()
+    old, recent = now - timedelta(hours=49), now - timedelta(hours=47)
+    filled_db.insert_message_id(101, 20, "DAILY", sent_at=old)                                       # still takes part
+    filled_db.insert_message_id(202, 21, "DAILY", sent_at=old)
+    filled_db.insert_message_id(202, 22, "SUBSCRIBE", sent_at=old, delete_at=now + timedelta(days=9))
+    filled_db.insert_message_id(202, 23, "DAILY", sent_at=recent)
+    filled_db.insert_message_id(303, 24, "END", sent_at=old)
+    filled_db.insert_message_id(303, 25, "SUBSCRIBE", sent_at=old, delete_at=now + timedelta(days=9))
+    with filled_db.create_connection() as connection:   # as written by old versions of the bot
+        connection.execute("UPDATE messages SET sent_at=NULL WHERE chat_id=303")
+        connection.commit()
+
+    assert filled_db.forget_former_participants(sent_until=now - timedelta(hours=48)) == 3
+
+    with filled_db.create_connection() as connection:
+        kept = {row["message_id"] for row in connection.execute("SELECT message_id FROM messages")}
+    assert kept == {7, 20, 23, 25}
 
 
 def test_new_survey_database_works_like_a_new_one(filled_db):
@@ -236,6 +256,26 @@ async def test_links_of_the_closed_survey_are_still_deleted_as_planned(running_s
     await bot.delete_due_messages_async()
 
     assert deleted(study) == [(101, daily_link)]
+
+
+@pytest.mark.asyncio
+async def test_no_telegram_id_of_the_closed_survey_stays_in_the_database(tmp_path, config_dict, monkeypatch):
+    clock = Clock(monkeypatch)
+    study = make_running_study(tmp_path, config_dict, monkeypatch, daily={"deleteAtNewLink": True})
+    await study.subscribe(101)
+    await study.send_daily()
+    remembered = row_count(db_module.DB_FILE, "messages")
+    assert remembered > 0
+
+    bot.start_new_survey()
+    await bot.delete_due_messages_async()
+    assert row_count(db_module.DB_FILE, "messages") == remembered   # Telegram could still delete them
+
+    clock.advance(hours=48, minutes=1)
+    await bot.delete_due_messages_async()
+
+    assert row_count(db_module.DB_FILE, "messages") == 0
+    assert deleted(study) == []
 
 
 # ----------------------------------------------------------------------------
