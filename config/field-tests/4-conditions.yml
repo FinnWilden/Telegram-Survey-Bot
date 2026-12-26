@@ -19,7 +19,7 @@
 #    - whoever unsubscribes and comes back keeps their condition
 #
 #  TIME NEEDED:  about 10 minutes
-#  TESTERS:      3 people; with 2, leave out the steps of tester 3 (the person
+#  TESTERS:      at least 3 people; with 2, leave out the steps of tester 3 (the person
 #                running the bot can take part with their own Telegram account)
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the

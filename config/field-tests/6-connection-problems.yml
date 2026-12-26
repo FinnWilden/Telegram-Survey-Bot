@@ -19,7 +19,7 @@
 #    - D: a participant who unsubscribes gets no reminder
 #
 #  TIME NEEDED:  about 30 minutes, plus a short check 1 hour later (part D)
-#  TESTERS:      1 to 5 people with Telegram on their phone. With 2 or more, part D
+#  TESTERS:      at least 1 person with Telegram on their phone. With 2 or more, part D
 #                also shows that the others still get their reminder.
 #                One person sits at the computer running the bot and does the steps
 #                marked with COMPUTER. That can be one of the testers.

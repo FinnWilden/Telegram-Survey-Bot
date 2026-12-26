@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from telegram import CallbackQuery, Chat, Message, MessageEntity, PhotoSize, Update, User
+from telegram import BotCommand, CallbackQuery, Chat, Message, MessageEntity, PhotoSize, Update, User
 from telegram.error import BadRequest, ChatMigrated, Forbidden, NetworkError, TimedOut
 from telegram.ext import Application, ApplicationHandlerStop
 
@@ -681,6 +681,7 @@ async def test_the_group_is_checked_at_the_start(make_study, caplog, error):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("settings, commands", [
     ({}, ["subscribe", "survey", "help", "unsubscribe"]),
+    ({"problemReports": True}, ["subscribe", "survey", "problem", "help", "unsubscribe"]),
     ({"help": {"helpEnabled": False}}, ["subscribe", "survey", "unsubscribe"]),
 ])
 async def test_the_commands_of_the_study_are_registered(tmp_path, config_dict, monkeypatch, settings, commands):
@@ -694,13 +695,56 @@ async def test_the_commands_of_the_study_are_registered(tmp_path, config_dict, m
 
 
 @pytest.mark.asyncio
-async def test_a_menu_made_by_hand_stays(tmp_path, config_dict, monkeypatch):
-    Study(tmp_path, config_dict, monkeypatch)
-    telegram = Mock(get_my_commands=AsyncMock(return_value=(Mock(),)), set_my_commands=AsyncMock(),
-                    delete_my_commands=AsyncMock())
+@pytest.mark.parametrize("own_menu, expected", [
+    # the menu from the instructions for v3.0.0
+    (["subscribe", "unsubscribe", "help", "survey"], ["subscribe", "unsubscribe", "help", "survey", "problem"]),
+    (["start", "weather", "help"], ["start", "help", "subscribe", "survey", "problem", "unsubscribe"]),
+])
+async def test_a_menu_made_by_hand_is_completed(tmp_path, config_dict, monkeypatch, own_menu, expected):
+    Study(tmp_path, config_dict, monkeypatch, problemReports=True)
+    telegram = Mock(get_my_commands=AsyncMock(return_value=tuple(BotCommand(name, f"my {name}") for name in own_menu)),
+                    set_my_commands=AsyncMock())
     await bot.register_commands(telegram)
-    telegram.set_my_commands.assert_not_awaited()
-    assert telegram.delete_my_commands.call_args.kwargs["scope"].type == "all_private_chats"
+    registered = telegram.set_my_commands.call_args.args[0]
+    assert [command.command for command in registered] == expected
+    for command in registered:
+        own = f"my {command.command}"
+        assert command.description == (
+            own if command.command in own_menu else COMMAND_DESCRIPTIONS["en"][command.command])
+
+
+@pytest.mark.asyncio
+async def test_a_menu_made_by_hand_does_not_show_commands_that_are_switched_off(tmp_path, config_dict, monkeypatch):
+    Study(tmp_path, config_dict, monkeypatch, help={"helpEnabled": False})
+    commands = bot.menu_commands([BotCommand("help", "my help"), BotCommand("problem", "my problem")])
+    assert [command.command for command in commands] == ["subscribe", "survey", "unsubscribe"]
+
+
+@pytest.mark.asyncio
+async def test_a_report_can_start_with_the_command(make_study):
+    study = make_study()
+    await study.write("/problem")
+    assert study.telegram.sent[-1].text == TEXTS["problem_ask"]
+    first = study.reports.waiting[PERSON].message_id
+    await study.write("/problem")
+    assert study.questions_without_button() == [first]
+    await study.write(SECRET)
+    assert study.texts_for(PERSON)[-1] == TEXTS["problem_thanks"]
+    [report] = study.texts_for(GROUP)
+    assert SECRET in report
+
+    [answer] = await study.write_in_group("/problem")
+    assert answer == GROUP_COMMAND_ANSWERS["en"].format("survey_bot")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("admins, export_shown", [([PERSON], True), ([PERSON + 1], False), ([], False)])
+async def test_help_shows_every_command_the_person_can_use(make_study, admins, export_shown):
+    study = make_study(analysisExport={"adminIds": admins} if admins else {})
+    await study.write("/help")
+    text = study.telegram.sent[-1].text
+    assert text.count("\n/problem - Report a technical problem") == 1
+    assert ("/export" in text) is export_shown
 
 
 @pytest.mark.asyncio

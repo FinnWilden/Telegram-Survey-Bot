@@ -42,7 +42,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
-* The commands appear in the Telegram menu
+* All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
 ---
@@ -552,8 +552,8 @@ problemReports:
   allowScreenshots: false     # optional, default: false
 ```
 
-* `/help` and the answer to unknown messages get the button "Report a technical problem". The bot asks
-  for a description and confirms it. Everybody can send up to 5 reports per day.
+* `/help` and the answer to unknown messages get the button "Report a technical problem". The command `/problem`
+  does the same. The bot asks for a description and confirms it. Everybody can send up to 5 reports per day.
 * The group gets the report with participant number, condition, time and the last survey links,
   **without name and Telegram ID**. A **reply** to the report in the group goes to the person; their
   answer has to be a new report.

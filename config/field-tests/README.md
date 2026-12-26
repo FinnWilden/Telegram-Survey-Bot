@@ -7,21 +7,21 @@ Eleven example configurations for trying out the bot with real people before a s
 - has a checklist of what the testers do and what should happen;
 - ends with ideas to change the file yourself.
 
-| File | What it tests | Time | Testers |
-|------|---------------|------|---------|
-| [1-first-steps.yml](1-first-steps.yml) | Subscribing with a wake-up time, two start surveys, a daily survey three times, an end survey with a reminder, participant numbers, all commands, the operator console and export files, error messages of a broken config, restart | 15 min + 1 h | 1–5 |
-| [2-several-surveys-a-day.yml](2-several-surveys-a-day.yml) | Several surveys a day: the same link several times (variant A) and different links (variant B), two surveys at the same time, random send times, reminders for a start and a daily survey, two end surveys | 20 min + 1 h | 1–5 |
-| [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1–5 |
+| File | What it tests | Time | Minimum number of testers |
+|------|---------------|------|---------------------------|
+| [1-first-steps.yml](1-first-steps.yml) | Subscribing with a wake-up time, two start surveys, a daily survey three times, an end survey with a reminder, participant numbers, all commands, the operator console and export files, error messages of a broken config, restart | 15 min + 1 h | 1 |
+| [2-several-surveys-a-day.yml](2-several-surveys-a-day.yml) | Several surveys a day: the same link several times (variant A) and different links (variant B), two surveys at the same time, random send times, reminders for a start and a daily survey, two end surveys | 20 min + 1 h | 1 |
+| [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1 |
 | [4-conditions.yml](4-conditions.yml) | One link per condition, conditions assigned by the bot, limited places, unsubscribing and coming back | 10 min | 3 |
-| [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
-| [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1–5 |
-| [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 15 min | 2 or more |
-| [8-groups-and-codes.yml](8-groups-and-codes.yml) | Conditions assigned in blocks of equal size, codes instead of the condition in the links, one url for all surveys, consecutive participant numbers, participant limit | 10 min | 2 or more, best 4 or 5 |
+| [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 |
+| [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1 |
+| [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 15 min | 2 (alone: do it twice) |
+| [8-groups-and-codes.yml](8-groups-and-codes.yml) | Conditions assigned in blocks of equal size, codes instead of the condition in the links, one url for all surveys, consecutive participant numbers, participant limit | 10 min | 2 (best 4 or 5) |
 | [9-randomisation-within.yml](9-randomisation-within.yml) | Micro-randomised trials: at every date, the bot draws which survey is sent, whether a link is sent, or which version the link opens | 15 min | 1 |
-| [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 10 min | 2 |
-| [11-problem-reports.yml](11-problem-reports.yml) | Participants report technical problems with a button; the reports go to a Telegram group, and answers in the group go back to them | 15 min | 1 to 3 |
+| [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 10 min | 1 |
+| [11-problem-reports.yml](11-problem-reports.yml) | Participants report technical problems with a button; the reports go to a Telegram group, and answers in the group go back to them | 15 min | 1 |
 
-Start with field test 1. The others can be run in any order.
+Start with field test 1. The others can be run in any order. More testers than the minimum are always fine; field tests 4 and 8 have limited places and refuse some of them on purpose.
 
 ## What You Need
 
@@ -59,7 +59,7 @@ Only one bot can run with the same token at a time. Run the field tests one afte
 - **Times are on the clock of the computer running the bot.** Testers should be in the same time zone, except in field test 5, which simulates another time zone.
 - **The bot does not start when the config has an error.** The error messages name the survey and the setting, with a code and the line, e.g. `E201 (line 45): Survey 'evening' in 'surveys.daily': unknown setting 'mesage' (did you mean 'message'?).` Field test 1 shows a few on purpose.
 - **More details:** add `--debug` to the start command. The log then also shows every planned survey date.
-- **Telegram menu:** the bot shows its commands in the menu of the chat (versions newer than v3.0.0). If the menu is not there yet, close the chat and open it again. A menu you made with `/setcommands` at @BotFather is not changed.
+- **Telegram menu:** the bot shows its commands in the menu of the chat (versions newer than v3.0.0). If the menu is not there yet, close the chat and open it again. If you made a menu with `/setcommands` at @BotFather, the bot keeps its order and descriptions and adds missing commands.
 
 ## Testing the Config Wizard
 

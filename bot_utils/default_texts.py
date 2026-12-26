@@ -123,17 +123,25 @@ GROUP_COMMAND_ANSWERS: dict[str, str] = {
     "de": "Das geht nur im privaten Chat mit mir: https://t.me/{}",
 }
 
-# The commands in the menu of Telegram. A menu made by hand with @BotFather is not changed.
+# The line about /export in the answer to /help, only for the people who can use it
+EXPORT_COMMAND_HELP: dict[str, str] = {
+    "en": "\n/export - sends you the files for the data analysis",
+    "de": "\n/export - Dateien für die Datenanalyse anfordern",
+}
+
+# The commands in the menu of Telegram, unless @BotFather has other descriptions for them.
 COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "en": {
         "subscribe": "Take part in the study",
         "survey": "Get a survey link",
+        "problem": "Report a technical problem",
         "help": "Show all commands",
         "unsubscribe": "Leave the study",
     },
     "de": {
         "subscribe": "Zur Studie anmelden",
         "survey": "Umfrage-Link anfordern",
+        "problem": "Technisches Problem melden",
         "help": "Alle Befehle anzeigen",
         "unsubscribe": "Von der Studie abmelden",
     },
