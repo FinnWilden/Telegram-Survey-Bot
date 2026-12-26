@@ -1116,13 +1116,17 @@ class DbHandler:
             rows = connection.execute(SELECT_DUE_MESSAGE_DELETIONS, (self._message_time(now),)).fetchall()
         return [(row["chat_id"], row["message_id"], self.parse_message_time(row["sent_at"])) for row in rows]
 
-    def remove_tracked_message(self, chat_id: int, message_id: int) -> None:
+    def remove_tracked_message(self, chat_id: int, message_id: int) -> str | None:
         """
         Forget a message after it was deleted or can no longer be deleted.
+
+        :return: the type of the message, e.g. "DAILY:morning"; None if it was not remembered
         """
         with self.create_connection() as connection:
+            row = connection.execute(SELECT_TRACKED_MESSAGE_TYPE, (chat_id, message_id)).fetchone()
             connection.execute(DELETE_TRACKED_MESSAGE, (chat_id, message_id))
             connection.commit()
+        return None if row is None else row["type"]
 
     def forget_former_participants(self, sent_until: datetime) -> int:
         """

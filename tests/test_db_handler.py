@@ -645,7 +645,8 @@ def test_planned_deletion_survives_a_restart(db_handler):
 def test_remove_tracked_message(db_handler):
     db_handler.insert_message_id(1, 10, SurveyType.DAILY, delete_at=datetime(2020, 1, 1))
 
-    db_handler.remove_tracked_message(1, 10)
+    assert db_handler.remove_tracked_message(1, 10) == "DAILY"
+    assert db_handler.remove_tracked_message(1, 10) is None
 
     assert db_handler.get_due_message_deletions(datetime(2030, 1, 1)) == []
     assert db_handler.get_tracked_messages([1], SurveyType.DAILY) == []

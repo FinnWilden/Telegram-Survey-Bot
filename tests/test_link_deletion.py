@@ -119,6 +119,47 @@ async def test_links_that_became_due_while_the_bot_was_down_are_deleted_at_start
     assert sorted(deleted(study)) == sorted([(101, daily_link), (101, end_link)])
 
 
+def deletions_in_log(caplog):
+    return [record.getMessage() for record in caplog.records if "from the chat" in record.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_log_shows_deleted_links_but_no_people(tmp_path, config_dict, monkeypatch, clock, caplog):
+    study = make_study(tmp_path, config_dict, monkeypatch, daily={"deleteAtNewLink": True})
+    for chat_id in (101, 102):
+        await study.subscribe(chat_id)
+    await study.send_daily()
+    await study.send_end()
+    caplog.set_level(logging.INFO)
+
+    await bot.delete_due_messages_async()
+    assert deletions_in_log(caplog) == []  # nothing was due
+
+    await bot.send_survey(study.update(101, "/survey"), study.context())  # replaces the daily link
+    assert deletions_in_log(caplog) == ["Deleted 1 survey link(s) from the chat: 'daily' (1)"]
+
+    clock.advance(minutes=31)
+    await bot.delete_due_messages_async()
+    assert deletions_in_log(caplog)[1:] == ["Deleted 2 survey link(s) from the chat: 'end' (2)"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TimedOut(), BadRequest("Message to delete not found"), Forbidden("blocked")])
+async def test_log_does_not_show_links_that_were_not_deleted(
+    tmp_path, config_dict, monkeypatch, clock, caplog, error
+):
+    study = make_study(tmp_path, config_dict, monkeypatch)
+    await study.subscribe(101)
+    await study.send_daily()
+    study.telegram.delete_message.side_effect = error
+    clock.advance(minutes=61)
+    caplog.set_level(logging.INFO)
+
+    await bot.delete_due_messages_async()
+
+    assert deletions_in_log(caplog) == []
+
+
 @pytest.mark.asyncio
 async def test_links_older_than_48_hours_are_not_deleted_but_reported(
     tmp_path, config_dict, monkeypatch, clock, caplog
@@ -243,8 +284,9 @@ WAKEUP_SCHEDULE = {"useDayCalculation": True, "surveyDays": [1], "useTimeCalcula
 
 @pytest.mark.asyncio
 async def test_setup_questions_and_all_answers_are_deleted_right_after_subscribing(
-    tmp_path, config_dict, monkeypatch, clock
+    tmp_path, config_dict, monkeypatch, clock, caplog
 ):
+    caplog.set_level(logging.INFO)
     study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
                        survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE}})
     context = study.context()
@@ -257,6 +299,7 @@ async def test_setup_questions_and_all_answers_are_deleted_right_after_subscribi
 
     assert sorted(deleted(study)) == [*questions, (101, 900), (101, 901)]
     assert len(sent_link_ids(study, 101)) == 1  # the start link stays
+    assert deletions_in_log(caplog) == []  # questions are no links
 
 
 @pytest.mark.asyncio

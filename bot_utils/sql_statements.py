@@ -473,6 +473,13 @@ AND delete_at<=?
 ORDER BY delete_at
 """
 
+SELECT_TRACKED_MESSAGE_TYPE = """
+SELECT type
+FROM messages
+WHERE chat_id=?
+AND message_id=?
+"""
+
 DELETE_TRACKED_MESSAGE = """
 DELETE FROM messages
 WHERE chat_id=?

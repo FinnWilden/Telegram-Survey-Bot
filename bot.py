@@ -23,6 +23,7 @@ import asyncio, logging, os, shutil, sqlite3, sys, warnings
 from asyncio import AbstractEventLoop
 from datetime import datetime, time, timedelta
 from pathlib import Path
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 
 from apscheduler.executors.pool import ThreadPoolExecutor
@@ -68,7 +69,7 @@ from bot_utils.default_texts import COMMAND_DESCRIPTIONS, EXPORT_COMMAND_HELP, G
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
-from bot_utils.message_types import START
+from bot_utils.message_types import START, SURVEY_LINK_KINDS, counts_by_survey
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.problem_reports import PROBLEM_COMMAND, ProblemReports
@@ -1658,13 +1659,15 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
 
     Messages older than 48 hours are not sent to Telegram, which would refuse them; they are
     reported together in one warning. Messages that failed because of a network problem are
-    kept and tried again at the next check.
+    kept and tried again at the next check. The log shows how many survey links were deleted.
     """
     bot = bot or application.bot
     now = datetime.now()
     too_old = 0
+    deleted_types: Counter[str] = Counter()
 
     for chat_id, message_id, sent_at in messages:
+        deleted = False
         if sent_at is not None and now - sent_at >= TELEGRAM_DELETE_LIMIT:
             too_old += 1
             db_handler.remove_tracked_message(chat_id, message_id)
@@ -1673,6 +1676,7 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
         try:
             await bot.delete_message(chat_id=chat_id, message_id=message_id)
             db_handler.set_link_deleted(chat_id, message_id)
+            deleted = True
         except BadRequest as err:
             if "can't be deleted" in str(err).lower():
                 too_old += 1  # entries from older versions have no send time to check beforehand
@@ -1687,8 +1691,14 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
         except TelegramError as err:
             logging.error("Telegram error while deleting message %d in chat %d: %s", message_id, chat_id, err)
 
-        db_handler.remove_tracked_message(chat_id, message_id)
+        message_type = db_handler.remove_tracked_message(chat_id, message_id)
+        if deleted and message_type:
+            deleted_types[message_type] += 1
 
+    links = {name: count for kind in SURVEY_LINK_KINDS for name, count in counts_by_survey(deleted_types, kind).items()}
+    if links:
+        logging.info(LINKS_DELETED.format(
+            sum(links.values()), ", ".join(f"'{name}' ({count})" for name, count in links.items())))
     if too_old:
         logging.warning(LINKS_TOO_OLD_TO_DELETE.format(too_old))
 

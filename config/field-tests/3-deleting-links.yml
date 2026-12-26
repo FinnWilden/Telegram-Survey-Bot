@@ -119,7 +119,8 @@
 #  past misses the links whose times are already over. In that case:
 #  /unsubscribe, /subscribe, enter the current time.
 #
-#  On the computer running the bot: the log shows every deletion.
+#  On the computer running the bot: the log shows every deletion (in versions
+#  newer than v3.0.0), e.g. "Deleted 1 survey link(s) from the chat: 'diary' (1)".
 #
 #  Telegram only lets bots delete messages within 48 hours after sending.
 #  In a real study, a deleteDelayMinutes of 2880 (48 hours) or more therefore
