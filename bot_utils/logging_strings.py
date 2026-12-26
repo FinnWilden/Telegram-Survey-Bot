@@ -138,3 +138,23 @@ LINK_DELETE_DEADLINE_FAR = (
     "Start links sent more than 48 hours before the subscription deadline ({}) cannot be deleted at the "
     "deadline, because Telegram only allows bots to delete messages within 48 hours."
 )
+
+PROBLEM_REPORT_ARRIVED = "Problem report no. {} arrived from {}"
+PROBLEM_REPORT_STORED_ONLY = (
+    "To read it, write the files for the data analysis, also while the bot is running: "
+    "python bot.py --export <folder>. It is in problem_reports.csv."
+)
+PROBLEM_REPORT_FORWARDED = "Sent problem report no. {} to the group of the study team"
+PROBLEM_SCREENSHOT_LOST = "The screenshot of problem report no. {} could not be sent to the group: {}"
+PROBLEM_GROUP_NOT_REACHED = (
+    "The bot cannot write to the group {} of 'problemReports.groupId': {}. Add the bot to the group and check the "
+    "ID. New reports are stored and sent to the group as soon as this works."
+)
+PROBLEM_GROUP_MIGRATED = (
+    "The group {} of 'problemReports.groupId' has the new ID {}. Please write it into the config."
+)
+PROBLEM_BOT_IN_GROUP = "The bot is in the group '{}' now. Its ID for 'problemReports.groupId' is {}"
+PROBLEM_ANSWER_PASSED_ON = "Passed on an answer to problem report no. {}"
+PROBLEM_HANDLER_FAILED = "A problem report or an answer to it could not be processed: {}"
+
+COMMANDS_NOT_REGISTERED = "Could not register the commands in the Telegram menu: {}"

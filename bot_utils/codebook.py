@@ -207,3 +207,30 @@ PROMPT_COLUMNS = [
     Column("reminder_answered_at", TIME, text("When the reminder was answered",
                                               "Wann die Erinnerung beantwortet wurde")),
 ]
+
+PROBLEM_REPORT_COLUMNS = [
+    Column("report", NUMBER, text("Number of the report, also shown in the group of the study team",
+                                  "Nummer der Meldung, steht auch in der Gruppe des Studienteams")),
+    Column("participant", PARTICIPANT_FORMAT, text(
+        "Participant number of the person; empty if they had not subscribed",
+        "Teilnehmernummer der Person; leer, wenn sie nicht angemeldet war")),
+    Column("reported_at", TIME, text("When the report arrived", "Wann die Meldung ankam")),
+    Column("condition", NUMBER, CONDITION),
+    Column("description", TEXT, text(
+        "What the person wrote. It can contain personal data. An apostrophe in front of =, +, - or @ was added by "
+        "the bot, so that Excel does not take the text for a formula.",
+        "Was die Person geschrieben hat. Der Text kann persönliche Daten enthalten. Ein Apostroph vor =, +, - oder @ "
+        "stammt vom Bot, damit Excel den Text nicht für eine Formel hält.")),
+    Column("screenshot", TEXT, text(
+        "Whether the person sent a screenshot. It is only in the group of the study team, not in the database.",
+        "Ob die Person einen Screenshot geschickt hat. Er ist nur in der Gruppe des Studienteams, nicht in der "
+        "Datenbank."),
+        {"yes": text("yes", "ja"), "no": text("no", "nein")}),
+    Column("forwarded_at", TIME, text(
+        "When the report was sent to the group of the study team; empty without a group",
+        "Wann die Meldung an die Gruppe des Studienteams ging; leer ohne Gruppe")),
+    Column("answered_at", TIME, text("When the first answer of the study team was passed on; empty without an answer",
+                                     "Wann die erste Antwort des Studienteams weitergeleitet wurde; leer ohne Antwort")),
+    Column("answers", TEXT, text("All answers of the study team, one below the other",
+                                 "Alle Antworten des Studienteams untereinander")),
+]

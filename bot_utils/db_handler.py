@@ -24,7 +24,7 @@ import random
 import sqlite3
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TypedDict
 
@@ -110,6 +110,9 @@ class DbHandler:
         with self.create_connection() as connection:
             connection.execute("BEGIN IMMEDIATE")  # a conversion happens completely or not at all
             self.create_table(connection, CREATE_TABLE_PROMPTS)
+            self.create_table(connection, CREATE_TABLE_PROBLEM_REPORTS)
+            self.create_table(connection, CREATE_TABLE_PROBLEM_REPORT_MESSAGES)
+            self.create_table(connection, CREATE_TABLE_PROBLEM_REPORT_ANSWERS)
             self.create_table(connection, CREATE_TABLE_SUBSCRIPTIONS)
             for statement in CREATE_INDEXES_PROMPTS:
                 self.create_table(connection, statement)
@@ -344,10 +347,10 @@ class DbHandler:
         self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY)
 
         entries = []
-        for date in date_list:
-            date_str = date.strftime(SURVEY_DATE_FORMAT)
+        for moment in date_list:
+            date_str = moment.strftime(SURVEY_DATE_FORMAT)
             self.logger.debug(DB_INSERT_SUBSCRIBER_ENTRY_DATA.format(chat_id, date_str, survey_name, condition))
-            skipped = skip_until is not None and date <= skip_until
+            skipped = skip_until is not None and moment <= skip_until
             entries.append((survey_name, date_str, DeliveryState.SKIPPED if skipped else DeliveryState.OPEN))
         self._insert_prompts(chat_id, survey_type.name, entries, condition)
 
@@ -984,21 +987,85 @@ class DbHandler:
             for row in rows
         ]
 
-    def get_analysis_data(self) -> tuple[list[dict], list[dict]]:
+    def get_analysis_data(self) -> tuple[list[dict], list[dict], list[dict]]:
         """
-        Return all participants and all prompts for the files for the data analysis, as they are
-        at the same moment. Participants need a number, see assign_missing_participant_numbers().
+        Return all participants, all prompts and all problem reports for the files for the data
+        analysis, as they are at the same moment. Participants need a number, see assign_missing_participant_numbers().
         """
         with self.create_connection() as connection:
             connection.execute("BEGIN")  # both queries see the same state of the database
             participants = connection.execute(
                 SELECT_ANALYSIS_PARTICIPANTS, {"now": self._survey_date_now()}).fetchall()
             prompts = connection.execute(SELECT_ANALYSIS_PROMPTS).fetchall()
+            reports = connection.execute(SELECT_PROBLEM_REPORTS + ORDER_OF_PROBLEM_REPORTS).fetchall()
+            answers = connection.execute(SELECT_PROBLEM_REPORT_ANSWERS).fetchall()
             connection.commit()
         return [
             {**row, "status": self._participant_status(bool(row["is_active"]), bool(row["has_open_survey_dates"]))}
             for row in map(dict, participants)
-        ], [dict(row) for row in prompts]
+        ], [dict(row) for row in prompts], [
+            {**dict(row), "answers": [answer["answer"] for answer in answers if answer["report"] == row["number"]]}
+            for row in reports
+        ]
+
+    def add_problem_report(self, chat_id: int, description: str, photo: str | None = None) -> int:
+        """
+        Stores the report of a technical problem.
+
+        :param photo: Telegram's ID of the screenshot
+        :return: the number of the report
+        """
+        with self.create_connection() as connection:
+            return connection.execute(
+                INSERT_PROBLEM_REPORT, (chat_id, self._timestamp_now(), chat_id, description, photo)).lastrowid
+
+    def count_problem_reports(self, chat_id: int, day: date) -> int:
+        """
+        How many problems a person reported on a day of the computer's calendar.
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_PROBLEM_REPORT_TIMES, (chat_id,)).fetchall()
+        return sum(datetime.fromisoformat(row["reported_at"]).astimezone().date() == day for row in rows)
+
+    def get_open_problem_reports(self) -> list[dict]:
+        """
+        The reports that were not sent to the group of the study team yet, oldest first.
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(
+                SELECT_PROBLEM_REPORTS + IS_OPEN_PROBLEM_REPORT + ORDER_OF_PROBLEM_REPORTS).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_recent_links(self, chat_id: int, until: str, limit: int) -> list[dict]:
+        """
+        The last survey links a person got before a time, newest first, with 'survey' and 'sent_at'.
+        """
+        with self.create_connection() as connection:
+            return [dict(row) for row in connection.execute(SELECT_RECENT_LINKS, (chat_id, until, limit))]
+
+    def set_problem_report_forwarded(self, number: int, group_id: int, message_ids: list[int]) -> None:
+        """
+        Stores that a report was sent to the group, and which messages belong to it.
+        """
+        with self.create_connection() as connection:
+            connection.execute(SET_PROBLEM_REPORT_FORWARDED, (self._timestamp_now(), number))
+            connection.executemany(
+                INSERT_PROBLEM_REPORT_MESSAGE, [(group_id, message_id, number) for message_id in message_ids])
+
+    def find_problem_report(self, group_id: int, message_id: int) -> dict | None:
+        """
+        The report a message in the group belongs to, with 'number' and 'chat_id'.
+        """
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_PROBLEM_REPORT_BY_MESSAGE, (group_id, message_id)).fetchone()
+        return None if row is None else dict(row)
+
+    def add_problem_report_answer(self, number: int, answer: str) -> None:
+        """
+        Stores an answer that reached the person who sent the report.
+        """
+        with self.create_connection() as connection:
+            connection.execute(INSERT_PROBLEM_REPORT_ANSWER, (number, self._timestamp_now(), answer))
 
     def get_outbound_messages(self) -> list[dict]:
         """

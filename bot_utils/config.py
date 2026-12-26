@@ -33,6 +33,7 @@ from bot_utils.default_texts import (
     DEFAULT_TEXTS,
     LANGUAGES,
 )
+from bot_utils.problem_reports import ProblemReportSettings, parse_problem_reports
 from bot_utils.randomisation import (
     CHOOSE,
     MODES,
@@ -969,6 +970,14 @@ class Texts:
     unknown_message: str
     reminderYes: str
     reminderNo: str
+    problem_button: str
+    problem_ask: str
+    problem_ask_screenshot: str
+    problem_cancel: str
+    problem_text_only: str
+    problem_thanks: str
+    problem_limit: str
+    problem_answer: str
 
 
 @dataclass
@@ -1063,6 +1072,7 @@ class Config:
     withinCodes: dict | list | str | None = None
     randomisationSeed: int | None = None                  # for tests: always the same random draws
     analysisExport: AnalysisExport | dict | None = None
+    problemReports: ProblemReportSettings | dict | bool | None = None   # None: participants cannot report problems
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
     def __post_init__(self, linkDeletionSettings: dict | None) -> None:
@@ -1095,6 +1105,9 @@ class Config:
 
         if not isinstance(self.analysisExport, AnalysisExport):
             self.analysisExport = parse_analysis_export(self.analysisExport, errors)
+
+        if not isinstance(self.problemReports, ProblemReportSettings):
+            self.problemReports = parse_problem_reports(self.problemReports, errors)
 
         if not isinstance(self.conditions, Conditions):
             self.conditions = parse_conditions(self.conditions, errors)
@@ -1223,6 +1236,7 @@ _KNOWN_SETTINGS = {
     "texts.": [setting.name for setting in fields(Texts)],
     "help.": [setting.name for setting in fields(Help)],
     "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
+    "problemReports.": [setting.name for setting in fields(ProblemReportSettings)],
     "conditions.": [setting.name for setting in fields(Conditions)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }

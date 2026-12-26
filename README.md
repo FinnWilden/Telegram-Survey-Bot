@@ -39,6 +39,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Logging and emergency restart handling
 * Fully configurable through a single PyYaml configuration file; additional features are off until you use them
 * Default texts in English and German (`language`)
+* Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
+* The commands appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
 ---
@@ -187,6 +189,7 @@ are only in the file when a study uses them:
 | `conditions` | none | Number of conditions and how the bot assigns them, see [Conditions](#conditions) |
 | `withinCodes` | none | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
+| `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
 | `participantsEnterCondition` | `false` | Participants enter their condition themselves |
 | `uniqueConditions` | `false` | Every condition is given to one participant only |
@@ -502,15 +505,43 @@ every url.
 
 ---
 
+# Problem reports
+
+With `problemReports`, participants can report technical problems to the study team:
+
+```yaml
+problemReports:
+  groupId: -1001234567890     # a Telegram group of the study team
+  allowScreenshots: false     # optional, default: false
+```
+
+* `/help` and the answer to unknown messages get the button "Report a technical problem". The bot asks
+  for a description and confirms it. Everybody can send up to 5 reports per day.
+* The group gets the report with participant number, condition, time and the last survey links,
+  **without name and Telegram ID**. A **reply** to the report in the group goes to the person; their
+  answer has to be a new report.
+* **Set up the group:** write `problemReports: true`, start the bot and add it to the group. The log shows the ID
+  of the group; write it into the config as `groupId` and restart the bot.
+* If the group cannot be reached, reports are stored and sent later. With `problemReports: true`, they are only
+  stored, and the log says that one arrived.
+* `--export` writes all reports and answers to `problem_reports.csv`. The log never contains what people wrote.
+* `allowScreenshots` also passes on pictures. They can show personal data and are off by default. The bot
+  does not store them.
+* Descriptions can contain personal data, too, if participants write any. Treat the group, the database and the
+  file accordingly. The group sees the condition of the person.
+
+---
+
 # Files for the data analysis
 
-The bot can write three CSV files for the analysis. They contain **no Telegram IDs or names**;
+The bot can write CSV files for the analysis. They contain **no Telegram IDs or names**;
 participants are identified only by their participant number.
 
 | File | Content |
 |------|---------|
 | `participants.csv` | One row per participant: status, condition, answers of the subscription, number of prompts |
 | `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, [randomisation](#randomisation-within-the-person), status, error text, complete link, deletion and reminder |
+| `problem_reports.csv` | One row per [problem report](#problem-reports), only if the study has them |
 | `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
 
 There are three ways to get them:

@@ -112,6 +112,9 @@ class ConfigValidator:
         if config.maxParticipants is not None and not is_whole_number(config.maxParticipants, 1):
             error_list.append("'maxParticipants' must be a whole number of at least 1. After this many participants, "
                               "nobody else can subscribe. Remove the line if there is no limit.")
+        if config.problemReports is not None and not config.help.helpEnabled:
+            error_list.append("'problemReports' needs the command /help, which shows the button for reporting a "
+                              "problem. Remove 'help.helpEnabled: false' or 'problemReports'.")
         delay = config.maxSendDelayMinutes
         if not isinstance(delay, int) or isinstance(delay, bool) or delay < 1:
             error_list.append(

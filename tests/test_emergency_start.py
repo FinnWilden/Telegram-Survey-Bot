@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -297,6 +297,7 @@ async def test_bot_start_passes_the_functions_and_the_language(monkeypatch):
     monkeypatch.setattr(bot, "schedule_util", Mock(), raising=False)
     monkeypatch.setattr(bot, "scheduler", Mock(), raising=False)
     monkeypatch.setattr(bot, "schedule_notifications", Mock())
+    monkeypatch.setattr(bot, "register_commands", AsyncMock())
     dashboard = Mock(return_value=Mock(is_available=Mock(return_value=False)))
     monkeypatch.setattr(bot, "ConsoleDashboard", dashboard)
     emergency_start = Mock()
