@@ -343,6 +343,8 @@ maxSendDelayMinutes: 30   # default without this line: 15
 
 * After a temporary problem, the bot tries again every 30 seconds, only for the participants who
   have not received the message yet. This includes the links of the start surveys.
+* During an interruption, the log says once that there is no connection and which surveys are waiting,
+  and then that the connection is back. With `--debug`, it shows every attempt.
 * With `randomTimeShiftMinutes`, the limit counts from the latest possible send time.
 * After the limit, the link is not sent any more; the log names the survey and the participants.
 * If there is no connection when the bot starts, e.g. because the computer restarted and its Wi-Fi is

@@ -98,12 +98,14 @@
 #  [ ]  3. COMPUTER, right after the "onTime" link: switch off the internet
 #          connection of the computer running the bot (not of the phones).
 #    10:05  The "outage" link is due, but nothing arrives.
-#  [ ]  4. COMPUTER: the log shows a warning like "1 of 1 participant(s) could not
-#          be reached yet. Trying again in 30 seconds." It comes again with every
-#          attempt. Lines such as "Update None caused error httpx.ConnectError" in
-#          between are normal: the bot also cannot ask Telegram for new messages.
+#  [ ]  4. COMPUTER: the log says "No connection to Telegram since ..." and, at 10:05,
+#          that the link of 'outage' "could not be sent to 1 of 1 participant(s) yet".
+#          The bot tries again every 30 seconds without writing this every time.
+#          (v3.0.0 writes several lines for every attempt, also lines such as
+#          "Update None caused error httpx.ConnectError". They mean the same.)
 #  [ ]  5. COMPUTER, at 10:07: switch the internet connection on again.
-#          -> The "outage" link arrives within about one minute, exactly once.
+#          -> "The connection to Telegram is back after ...", and the "outage" link
+#             arrives within about one minute, exactly once.
 #
 #  B) THE BOT IS RESTARTED
 #  [ ]  6. COMPUTER, when the "outage" link has arrived: stop the bot with

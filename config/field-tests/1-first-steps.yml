@@ -129,7 +129,7 @@
 #      Press v: every sent message, e.g. "Daily link (checkIn)" = daily link of
 #      the survey "checkIn". Press d to return to the dashboard.
 #  [ ] The log names every survey that is sent, e.g.
-#      "Send daily survey 'checkIn' to 123456789".
+#      "Sent daily survey 'checkIn' to 123456789" ("Send ..." in v3.0.0).
 #  [ ] The folder "export" next to the config folder contains overview.txt,
 #      participants.csv and deliveries.csv, updated every minute. Open
 #      deliveries.csv in Excel: the column "survey" names the survey of each link.

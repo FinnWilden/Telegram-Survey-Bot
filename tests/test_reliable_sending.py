@@ -3,6 +3,7 @@ Survey links and reminders still arrive after a short problem: the computer was 
 internet connection was interrupted, Telegram asked to slow down or the bot was restarted.
 """
 import asyncio
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -183,6 +184,32 @@ async def test_a_round_stops_early_while_the_connection_is_down(study, outage):
     assert outage.attempts == PARTICIPANTS[:bot.NETWORK_ERRORS_BEFORE_PAUSE]
     assert set(states(study).values()) == {"open"}
     assert len(planned_retries(study)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_delay_is_reported_once_and_a_link_only_after_it_was_sent(study, outage, monkeypatch, caplog):
+    monkeypatch.setattr(bot, "delayed_dates", set())
+    caplog.set_level(logging.INFO)
+    date = minutes_ago(1)
+    add_due_survey(study, date)
+    outage.errors = {"all": NetworkError("offline")}
+
+    await study.send("daily", date)
+    [(_, _, args)] = planned_retries(study)
+    await bot.send_notification_broadcast_async(*args)
+    await bot.send_notification_broadcast_async(*args)
+
+    assert "Sent daily survey" not in caplog.text
+    [delayed] = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert delayed.getMessage().startswith(
+        f"The daily survey 'daily' planned for {date} could not be sent to 5 of 5 participant(s) yet "
+        "(NetworkError: offline). The bot keeps trying until ")
+
+    caplog.clear()
+    outage.errors = {}
+    await bot.send_notification_broadcast_async(*args)
+    assert [record.getMessage() for record in caplog.records if record.getMessage().startswith("Sent")] == [
+        f"Sent daily survey 'daily' to {chat_id}" for chat_id in PARTICIPANTS]
 
 
 @pytest.mark.asyncio

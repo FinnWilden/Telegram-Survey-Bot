@@ -47,13 +47,25 @@ SUBSCRIPTION_FINISHED = "Send subscribe survey to {}"
 UNSUBSCRIBE = "Got unsubscribe command from {}"
 UNKNOWN_MESSAGE = "Got a message from {} that the bot does not understand"
 UNKNOWN_MESSAGE_NOT_ANSWERED = "Could not answer {}: {}"
-SEND_SURVEY = "Send {} to {}"
+SEND_SURVEY = "Sent {} to {}"
 WITHIN_DRAWN = "Randomisation of {} for {}: w={} (p={})"
 LINK_WITHHELD = "No link of {} for {}, because w=0"
-SEND_REMINDER = "Send reminder of {} to {}"
+SEND_REMINDER = "Sent reminder of {} to {}"
 REMINDER_NOT_NEEDED = "No reminder of {} for {} participant(s): unsubscribed after the link was sent"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
-SEND_RETRY = "{} of {} participant(s) could not be reached yet. Trying again in {} seconds."
+SEND_DELAYED = (
+    "The {} planned for {} could not be sent to {} of {} participant(s) yet ({}). "
+    "The bot keeps trying until {}."
+)
+SEND_RETRY = "The {} planned for {} is still waiting for {} of {} participant(s) ({}). Trying again in {} seconds."
+CONNECTION_LOST = (
+    "No connection to Telegram since {}. The bot keeps trying and then sends the links and reminders that became due "
+    "in the meantime, if they are not more than {} minutes late. Check the internet connection of this computer if "
+    "this takes long. (Technical detail: {})"
+)
+CONNECTION_STILL_LOST = "Still no connection to Telegram (since {}). The bot keeps trying."
+CONNECTION_BACK = "The connection to Telegram is back after {}."
+ANSWER_NOT_SENT = "An answer to {} could not be sent, because there was no connection to Telegram: {}"
 SEND_MISSED = (
     "The {} planned for {} was not sent to {} participant(s), because it could not be sent within "
     "'maxSendDelayMinutes' ({} minutes): {}"
