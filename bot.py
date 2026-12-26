@@ -60,6 +60,7 @@ from bot_utils.analysis_export import AnalysisExporter, ExportError, daily_folde
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
 from bot_utils.config import Survey
+from bot_utils.connection import ConnectionWatch, WatchedRequest
 from bot_utils.config_handler import ConfigFileException, ConfigHandler
 from bot_utils.config_warnings import find_warnings
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
@@ -169,6 +170,7 @@ deletion_lock = asyncio.Lock()
 # problem are tried again until 'maxSendDelayMinutes' is over.
 SEND_RETRY_SECONDS = 30
 NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the round is stopped
+delayed_dates: set[tuple[str, str]] = set()   # (job ID, date) already reported as delayed, to do this only once
 
 TIMEZONE_STATE = 0
 TIME_STATE = 1
@@ -205,13 +207,14 @@ class SurveyApplication(Application):
     Wi-Fi is not ready yet. PTB itself mentions the failed attempts only in the debug mode.
     """
 
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, connection_watch: ConnectionWatch, **kwargs) -> None:
         with warnings.catch_warnings():
             # PTB recognizes its ApplicationBuilder by the path of the source file, which does not
             # exist in the precompiled version. The warning would look like a problem there.
             warnings.filterwarnings("ignore", message="`Application` instances should be built")
             super().__init__(**kwargs)
         self._connection_reporter = ConnectionReporter()
+        self._connection_watch = connection_watch
 
     async def initialize(self) -> None:
         try:
@@ -220,6 +223,7 @@ class SurveyApplication(Application):
             self._connection_reporter.failed(err)
             raise  # PTB waits up to 30 seconds and calls this method again
         self._connection_reporter.connected()
+        self._connection_watch.start()
 
 
 def init_application() -> Application:
@@ -230,11 +234,13 @@ def init_application() -> Application:
     architecture. The bot instance, request handling and polling lifecycle are
     managed by the Application.
     """
+    watch = ConnectionWatch(config_handler.config.maxSendDelayMinutes)
     return (
         ApplicationBuilder()
-        .application_class(SurveyApplication)
+        .application_class(SurveyApplication, {"connection_watch": watch})
         .token(config_handler.config.api_token)
-        .connection_pool_size(200)
+        .request(WatchedRequest(watch, connection_pool_size=200))
+        .get_updates_request(WatchedRequest(watch, connection_pool_size=1))
         .post_init(post_init)
         .post_shutdown(post_shutdown)
         .build()
@@ -725,11 +731,11 @@ async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: 
         survey, prompt.condition, get_link_participant_number(chat_id), prompt.id, prompt.within, prompt.probability)
     db_handler.set_prompt_url(prompt.id, url)
 
-    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
     # start links are sent together, so older links are deleted once before all of them
     if again or prompt.kind != START:
         await delete_links_before_new_link([chat_id], planned_survey, bot=bot)
     msg = await send_tracked_message(bot, chat_id, text, survey.link_type, KeyboardBuilder.generate_link_markup(url))
+    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
 
     # the link has arrived, so a database problem must not lead to a second one
     try:
@@ -988,6 +994,12 @@ async def error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Logs errors caused by updates.
     """
+    if isinstance(context.error, NetworkError) and not isinstance(context.error, BadRequest):
+        if not isinstance(update, Update) or update.effective_chat is None:
+            logging.debug("Could not ask Telegram for new messages: %s", context.error)   # see ConnectionWatch
+        else:
+            logging.warning(ANSWER_NOT_SENT.format(update.effective_chat.id, context.error))
+        return
     logging.error("Update %s caused error %s", update, context.error)
 
 
@@ -1308,7 +1320,7 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
     async def send(prompt: Prompt) -> bool:
         return await send_planned_link(prompt, survey, application.bot)
 
-    sent, waiting, retry_seconds = await deliver(prompts, send, deadline, survey.describe(), store_link_state)
+    sent, waiting, retry_seconds, problem = await deliver(prompts, send, deadline, survey.describe(), store_link_state)
 
     if sent and survey.reminder.enabled:
         schedule_util.schedule_reminder(send_survey_reminder, survey, [prompt.id for prompt in sent])
@@ -1317,7 +1329,7 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
         # the next attempt reads the prompts that are still open from the database
         retry_id = f"{date_str} {survey.name} retry"
         retry_or_give_up(
-            waiting, len(prompts), retry_seconds, deadline, survey.describe(), date_str, store_link_state,
+            waiting, len(prompts), retry_seconds, problem, deadline, survey.describe(), date_str, store_link_state,
             send_notification_broadcast, [survey.name, retry_id, date_str], retry_id,
         )
 
@@ -1342,11 +1354,11 @@ async def send_start_links_async(prompts: list[Prompt], bot: Bot | None = None) 
 
     chat_id = prompts[0].chat_id
     deadline = reminder_deadline(datetime.strptime(prompts[0].date, SURVEY_DATE_FORMAT), config_handler.config)
-    _, waiting, retry_seconds = await deliver(
+    _, waiting, retry_seconds, problem = await deliver(
         prompts, send, deadline, "the start links", store_link_state, in_order=True)
     if waiting:
         retry_or_give_up(
-            waiting, len(prompts), retry_seconds, deadline, "start links", prompts[0].date, store_link_state,
+            waiting, 1, retry_seconds, problem, deadline, "start links", prompts[0].date, store_link_state,
             send_start_links, [chat_id], start_links_job_id(chat_id),
         )
 
@@ -1358,7 +1370,7 @@ async def deliver(
     what: str,
     store_state: Callable[[list[Prompt], DeliveryState, str | None], None],
     in_order: bool = False,
-) -> tuple[list[Prompt], list[Prompt], float]:
+) -> tuple[list[Prompt], list[Prompt], float, str]:
     """
     Sends the links or reminders of several prompts and stores for each if it was not sent.
 
@@ -1374,11 +1386,13 @@ async def deliver(
     :param store_state: stores the state and the error text of prompts that were not sent
     :param in_order: the prompts are the start links of one participant: none is sent before the
         ones in front of it
-    :return: prompts that were sent, prompts still waiting, seconds until the next attempt
+    :return: prompts that were sent, prompts still waiting, seconds until the next attempt, and why the
+        last one of them is waiting
     """
     sent: list[Prompt] = []
     waiting: list[Prompt] = []
     network_errors = 0
+    problem = "not enough time"
 
     for index, prompt in enumerate(prompts):
         chat_id = prompt.chat_id
@@ -1387,7 +1401,7 @@ async def deliver(
             or datetime.now() > deadline
             or (in_order and waiting)
         ):
-            return sent, waiting + prompts[index:], SEND_RETRY_SECONDS
+            return sent, waiting + prompts[index:], SEND_RETRY_SECONDS, problem
         try:
             if await send(prompt) is False:
                 continue
@@ -1397,10 +1411,11 @@ async def deliver(
             seconds = err.retry_after
             if isinstance(seconds, timedelta):
                 seconds = seconds.total_seconds()
-            return sent, waiting + prompts[index:], max(seconds + 1, SEND_RETRY_SECONDS)
+            return sent, waiting + prompts[index:], max(seconds + 1, SEND_RETRY_SECONDS), error_text(err)
         except (sqlite3.Error, RuntimeError) as err:
             logging.error("Can't send %s to %d because of a database problem: %s", what, chat_id, err)
             waiting.append(prompt)
+            problem = "database problem"
             continue
         except LookupError as err:  # e.g. the number of conditions was reduced during the study
             logging.error("Can't send %s to %d, because it does not fit the config any more: %s", what, chat_id, err)
@@ -1408,7 +1423,8 @@ async def deliver(
             continue
         except NetworkError as err:
             if not isinstance(err, BadRequest):  # Telegram's library counts it as a network error
-                logging.warning("Network error while sending %s to %d: %s", what, chat_id, err)
+                logging.debug("Network error while sending %s to %d: %s", what, chat_id, err)
+                problem = error_text(err)
                 store_state([prompt], DeliveryState.OPEN, error_text(err))
                 waiting.append(prompt)
                 network_errors += 1
@@ -1426,7 +1442,7 @@ async def deliver(
 
         network_errors = 0
 
-    return sent, waiting, SEND_RETRY_SECONDS
+    return sent, waiting, SEND_RETRY_SECONDS, problem
 
 
 def store_link_state(prompts: list[Prompt], state: DeliveryState, error: str | None = None) -> None:
@@ -1449,6 +1465,7 @@ def retry_or_give_up(
     waiting: list[Prompt],
     recipient_count: int,
     retry_seconds: float,
+    problem: str,
     deadline: datetime,
     what: str,
     date_str: str,
@@ -1461,14 +1478,24 @@ def retry_or_give_up(
     Plans the next attempt for prompts that could not be sent, or marks them as missed when the
     next attempt would be after the deadline.
 
+    A delay is reported once, not at every attempt.
+
+    :param recipient_count: the participants to whom it is sent, for the log
+    :param problem: why they are waiting, for the log
     :param what: what is sent and date_str: when it was planned, for the log
     """
+    chat_ids = dict.fromkeys(prompt.chat_id for prompt in waiting)
     if datetime.now() + timedelta(seconds=retry_seconds) <= deadline:
-        logging.warning(SEND_RETRY.format(len(waiting), recipient_count, round(retry_seconds)))
+        if (job_id, date_str) in delayed_dates:
+            logging.debug(SEND_RETRY.format(
+                what, date_str, len(chat_ids), recipient_count, problem, round(retry_seconds)))
+        else:
+            delayed_dates.add((job_id, date_str))
+            logging.warning(SEND_DELAYED.format(
+                what, date_str, len(chat_ids), recipient_count, problem, deadline.strftime("%H:%M")))
         schedule_util.schedule_retry(exec_function, retry_seconds, args, job_id)
         return
 
-    chat_ids = dict.fromkeys(prompt.chat_id for prompt in waiting)
     logging.error(SEND_MISSED.format(
         what, date_str, len(chat_ids), config_handler.config.maxSendDelayMinutes,
         ", ".join(map(str, chat_ids))))
@@ -1551,7 +1578,6 @@ async def send_survey_reminder_async(prompt_ids: list[int], date_str: str, surve
         logging.info(REMINDER_NOT_NEEDED.format(survey.describe(), len(prompt_ids) - len(prompts)))
 
     async def send(prompt: Prompt) -> None:
-        logging.info(SEND_REMINDER.format(survey.describe(), prompt.chat_id))
         texts = config_handler.config.texts
         buttons = [
             InlineKeyboardButton(text=texts.reminderYes, callback_data=f"{ER_YES}+{prompt.id}"),
@@ -1560,14 +1586,15 @@ async def send_survey_reminder_async(prompt_ids: list[int], date_str: str, surve
         markup = InlineKeyboardMarkup(KeyboardBuilder.build_menu(buttons, n_cols=1))
         await send_tracked_message(
             application.bot, prompt.chat_id, survey.reminder.message, survey.reminder_type, markup)
+        logging.info(SEND_REMINDER.format(survey.describe(), prompt.chat_id))
         store_reminder_state([prompt], DeliveryState.SENT)
 
     what = f"reminder of {survey.describe()}"
     deadline = reminder_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), config_handler.config)
-    _, waiting, retry_seconds = await deliver(prompts, send, deadline, what, store_reminder_state)
+    _, waiting, retry_seconds, problem = await deliver(prompts, send, deadline, what, store_reminder_state)
     if waiting:
         retry_or_give_up(
-            waiting, len(prompts), retry_seconds, deadline, what, date_str, store_reminder_state,
+            waiting, len(prompts), retry_seconds, problem, deadline, what, date_str, store_reminder_state,
             send_survey_reminder, [[prompt.id for prompt in waiting], date_str, survey.name],
             f"{date_str} {survey.name} reminder retry",
         )
@@ -1612,8 +1639,8 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
         except Forbidden as err:
             logging.info("Can't delete message %d in chat %d, the bot was blocked: %s", message_id, chat_id, err)
         except NetworkError as err:
-            logging.warning("Network error while deleting message %d in chat %d, trying again later: %s",
-                            message_id, chat_id, err)
+            logging.debug("Network error while deleting message %d in chat %d, trying again later: %s",
+                          message_id, chat_id, err)
             continue
         except TelegramError as err:
             logging.error("Telegram error while deleting message %d in chat %d: %s", message_id, chat_id, err)
