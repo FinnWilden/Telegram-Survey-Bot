@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from telegram.error import BadRequest
 from telegram.ext import ConversationHandler
 
 import bot
@@ -343,6 +344,16 @@ async def test_callback_yes_only_deletes_reminder(update, context):
         message_id=777,
     )
     context.bot.send_message.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_an_answer_counts_when_the_connection_was_interrupted_after_the_tap(update, context):
+    query = reminder_answer(update, "ER_YES+10000001")
+    query.answer.side_effect = BadRequest("Query is too old and response timeout expired")
+
+    await bot.handle_reminder_callback(update, context)
+
+    context.bot.delete_message.assert_called_once()
 
 
 @pytest.mark.parametrize("data", [

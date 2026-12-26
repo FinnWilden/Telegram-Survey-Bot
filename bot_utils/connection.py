@@ -29,10 +29,29 @@ import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from telegram.error import NetworkError
+from telegram import CallbackQuery
+from telegram.error import BadRequest, NetworkError, TelegramError
 from telegram.request import HTTPXRequest
 
-from bot_utils.logging_strings import CONNECTION_BACK, CONNECTION_LOST, CONNECTION_STILL_LOST
+from bot_utils.logging_strings import CONNECTION_BACK, CONNECTION_LOST, CONNECTION_LOST_AGAIN, CONNECTION_STILL_LOST
+
+
+def is_connection_error(error: BaseException | None) -> bool:
+    """
+    Whether Telegram could not be reached, so that the same request can work later.
+    """
+    return isinstance(error, NetworkError) and not isinstance(error, BadRequest)   # a subclass in PTB
+
+
+async def confirm_tap(query: CallbackQuery, *args, **kwargs) -> None:
+    """
+    Tells Telegram that the tap on a button has arrived. Telegram refuses this after some seconds, e.g.
+    because the connection was interrupted. The tap counts anyway.
+    """
+    try:
+        await query.answer(*args, **kwargs)
+    except TelegramError as err:
+        logging.debug("Could not confirm the tap on a button: %s", err)
 
 
 class ConnectionWatch:
@@ -41,6 +60,7 @@ class ConnectionWatch:
     """
     REPORT_AFTER = timedelta(seconds=10)   # shorter interruptions happen often and have no effect
     REPEAT_AFTER = timedelta(minutes=10)
+    EXPLAIN_AGAIN_AFTER = timedelta(hours=1)   # with an unstable connection, one explanation is enough
 
     def __init__(self, max_delay_minutes: int, now: Callable[[], datetime] = datetime.now) -> None:
         """
@@ -51,6 +71,7 @@ class ConnectionWatch:
         self._is_running = False
         self._lost_at: datetime | None = None
         self._reported_at: datetime | None = None
+        self._explained_at: datetime | None = None
 
     def start(self) -> None:
         """
@@ -66,7 +87,11 @@ class ConnectionWatch:
             return
         since = self._lost_at.strftime("%H:%M")
         if self._reported_at is None:
-            logging.warning(CONNECTION_LOST.format(since, self._max_delay_minutes, error))
+            if self._explained_at is None or now - self._explained_at >= self.EXPLAIN_AGAIN_AFTER:
+                logging.warning(CONNECTION_LOST.format(since, self._max_delay_minutes, error))
+                self._explained_at = now
+            else:
+                logging.warning(CONNECTION_LOST_AGAIN.format(since, error))
         elif now - self._reported_at >= self.REPEAT_AFTER:
             logging.warning(CONNECTION_STILL_LOST.format(since))
         else:
