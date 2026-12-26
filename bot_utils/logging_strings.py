@@ -25,6 +25,10 @@ SUBSCRIPTION_LIMIT_REACHED = "The study already has 'maxParticipants' participan
 CONDITION_ASSIGNED = "Assigned condition {} to {} (block {})"
 CONDITION_KEPT = "{} subscribed before and keeps condition {}"
 LINK_CODES = "Codes for the {} in the survey links: {}"
+LINK_CODES_GENERATED = (
+    "The bot invented these codes. Copy them into the config, so they stay the same with a new database or on "
+    "another computer: {}"
+)
 LINK_CODES_CREATED = "Generated codes for the {} in the survey links and stored them in the database"
 PARTICIPANT_NUMBER_ASSIGNED = "Assigned participant number to {}: {}"
 PARTICIPANT_NUMBERS_LENGTH_FULL = "All {}-digit participant numbers are taken, using {} digits"

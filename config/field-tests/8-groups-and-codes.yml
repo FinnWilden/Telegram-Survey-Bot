@@ -82,6 +82,8 @@
 #  On the computer running the bot:
 #  [ ]  5. Press p. The column "Cond." shows the condition of every tester: 1 or 2.
 #  [ ]  6. The log says "Codes for the condition in the survey links: 1 = ..., 2 = ...".
+#          The next line begins with "The bot invented these codes" and ends with the
+#          line for the config, e.g. codes: {1: "X4", 2: "K9"}.
 #  [ ]  7. One tester sends /unsubscribe and then /subscribe again.
 #          -> Same number, same code. The log says "... keeps condition ...".
 #
@@ -95,7 +97,8 @@
 #  a) Restart: stop the bot and start it again (answer y).
 #     [ ] The log shows the same codes as before.
 #
-#  b) Own codes: write codes: ["red", "blue"] below and restart.
+#  b) Own codes: add the line   codes: ["red", "blue"]   below blockSize, with the same
+#     indentation, and restart.
 #     [ ] The next links contain "red" or "blue".
 #
 #  c) Mistakes: change ONE thing, start the bot and read the error message.
@@ -131,7 +134,9 @@ urlTemplate: "https://example.com/?q={survey}&r={participant}&g={condition}"
 conditions:
   count: 2                        # two groups
   blockSize: 4                    # every 4 participants: 2 in each group
-  codes: "random"                 # the bot invents a code for each group
+  # The links contain a code instead of the group. The bot invents the codes, or you
+  # write your own: see STEP 4b. In a real study, always write them into the config, so
+  # they stay the same with a new database.
 
 # Without these lines, participants get random numbers with 5 digits.
 participantNumberStart: 1         # consecutive numbers from 1 on

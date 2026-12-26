@@ -211,8 +211,8 @@ async def test_choose_sends_one_of_two_surveys(make_study, probability, survey, 
     await study.send_daily()
 
     assert study.telegram.sent[-1].text == message
-    assert daily_url(study, 101) == \
-        f"https://survey.example/{survey}?r={study.number(101)}&w={probability}&p={probability}"
+    code = study.config_handler.config.withinCodes[probability]
+    assert daily_url(study, 101) == f"https://survey.example/{survey}?r={study.number(101)}&w={code}&p={probability}"
     row = daily_prompt(study, 101)
     assert (row["survey"], row["sent_survey"], row["state"]) == ("daily", survey, "sent")
     assert (row["draw"], row["probability"]) == (probability, probability)
@@ -256,6 +256,13 @@ async def test_parameter_only_always_sends_and_says_w_in_the_link(make_study, pr
 
     assert f"/daily?r={study.number(101)}&w={code}&" in daily_url(study, 101)
     assert daily_prompt(study, 101)["draw"] == probability
+
+
+def test_the_result_is_always_a_code_in_the_links(make_study, caplog):
+    caplog.set_level("INFO")
+    codes = make_study("parameter_only").config_handler.config.withinCodes
+    assert len(set(codes.values()) - {"0", "1"}) == 2
+    assert f'withinCodes: {{0: "{codes[0]}", 1: "{codes[1]}"}}' in caplog.text
 
 
 @pytest.mark.asyncio
@@ -308,7 +315,7 @@ async def test_another_attempt_or_a_restart_never_draws_again(make_study, monkey
     row = daily_prompt(study, 101)
     assert (row["draw"], row["probability"], row["drawn_at"]) == (probability, probability, before["drawn_at"])
     assert row["sent_survey"] == ("daily" if probability else "control")
-    assert f"&w={probability}&p={probability}" in daily_url(study, 101)
+    assert f"&w={study.config_handler.config.withinCodes[probability]}&p={probability}" in daily_url(study, 101)
 
 
 def reschedule(study, chat_id):

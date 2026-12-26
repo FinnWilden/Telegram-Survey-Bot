@@ -29,7 +29,7 @@ import logging
 
 from bot_utils.config import Config
 from bot_utils.db_handler import DbHandler
-from bot_utils.logging_strings import LINK_CODES
+from bot_utils.logging_strings import LINK_CODES, LINK_CODES_GENERATED
 
 CONDITION = "condition"
 WITHIN = "within"
@@ -37,16 +37,30 @@ WITHIN = "within"
 
 def complete_link_codes(config: Config, db_handler: DbHandler) -> None:
     """
-    Fill in the codes the config does not give, and write all codes to the log.
+    Fill in the codes the config does not give, and write all codes to the log. For generated ones,
+    the log also shows the line for the config: with an empty database, e.g. on another computer, the
+    bot would generate others, and the survey tool would not know them.
     """
     conditions = config.conditions
     if conditions is not None and conditions.codes is not None:
+        generated = None in conditions.codes.values()
         conditions.codes = db_handler.complete_link_codes(CONDITION, conditions.codes)
-        _log("condition", {config.condition_number(condition): code for condition, code in conditions.codes.items()})
+        codes = {config.condition_number(condition): code for condition, code in conditions.codes.items()}
+        _log("condition", codes)
+        if generated:
+            _log_line_for_config("codes", codes)
     if config.withinCodes is not None:
+        generated = None in config.withinCodes.values()
         config.withinCodes = db_handler.complete_link_codes(WITHIN, config.withinCodes)
         _log("randomisation within the person", {f"w={within}": code for within, code in config.withinCodes.items()})
+        if generated:
+            _log_line_for_config("withinCodes", config.withinCodes)
 
 
 def _log(what: str, codes: dict[object, str]) -> None:
     logging.info(LINK_CODES.format(what, ", ".join(f"{value} = {code}" for value, code in codes.items())))
+
+
+def _log_line_for_config(setting: str, codes: dict[int, str]) -> None:
+    line = ", ".join(f'{value}: "{code}"' for value, code in codes.items())
+    logging.info(LINK_CODES_GENERATED.format(f"{setting}: {{{line}}}"))

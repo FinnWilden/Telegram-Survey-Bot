@@ -61,9 +61,10 @@ PARTICIPANT_PLACEHOLDER = "{participant}"
 PROMPT_PLACEHOLDER = "{prompt}"
 # Replaced by the name of the survey, e.g. for one common 'urlTemplate' of all surveys
 SURVEY_PLACEHOLDER = "{survey}"
-# Replaced by the condition's code, or its number without 'conditions.codes'
+# Replaced by the condition's code, see Config._use_codes_in_links(). Without the block
+# 'conditions', it is the number of the condition.
 CONDITION_PLACEHOLDER = "{condition}"
-# Replaced by the result (w) and the probability of the randomisation within the person, see
+# Replaced by the code of the result (w) and by the probability of the randomisation within the person, see
 # bot_utils/randomisation.py. Empty in the links of other surveys that use 'urlTemplate'.
 WITHIN_PLACEHOLDER = "{within}"
 PROBABILITY_PLACEHOLDER = "{probability}"
@@ -1020,7 +1021,7 @@ class Config:
     participantNumberPrefix: str = ""                     # in front of every participant number, e.g. "P"
     maxParticipants: int | None = None                    # None: no limit
     # Codes for w ({within}) in the links: value (0 or 1) -> code; a missing one is generated like
-    # those of the conditions. None: no codes.
+    # those of the conditions. None once the config is read: no link contains {within}.
     withinCodes: dict | list | str | None = None
     randomisationSeed: int | None = None                  # for tests: always the same random draws
     analysisExport: AnalysisExport | dict | None = None
@@ -1092,6 +1093,20 @@ class Config:
         if self.useParticipantNumbers is None:
             self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
 
+        self._use_codes_in_links()
+
+    def _use_codes_in_links(self) -> None:
+        """
+        Participants can read their links, so the links contain a code instead of the condition and
+        of w. Codes that are not in the config are generated at the start, see link_codes.py.
+        """
+        urls = self.surveys.urls
+        if (self.conditions is not None and self.conditions.codes is None
+                and any(CONDITION_PLACEHOLDER in url for url in urls)):
+            self.conditions.codes = dict.fromkeys(range(self.conditions.count))
+        if self.withinCodes is None and any(WITHIN_PLACEHOLDER in url for url in urls):
+            self.withinCodes = dict.fromkeys(WITHIN_VALUES.values())
+
     def _read_probabilities(self, errors: list[ConfigProblem]) -> None:
         numbers = [self.condition_number(condition) for condition in range(self.condition_count)]
         for survey in self.surveys.randomised():
@@ -1144,7 +1159,7 @@ class Config:
 
     def condition_code(self, condition: int | None) -> str | None:
         """
-        The code of a condition in the links, or None if the study has no codes.
+        The code of a condition in the links, or None if no link needs one.
         """
         if condition is None or self.conditions is None or self.conditions.codes is None:
             return None
@@ -1152,7 +1167,7 @@ class Config:
 
     def within_code(self, within: int | None) -> str | None:
         """
-        The code of w in the links, or None if the study has no codes.
+        The code of w in the links, or None if no link needs one.
         """
         return None if within is None or self.withinCodes is None else self.withinCodes.get(within)
 

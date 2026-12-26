@@ -429,14 +429,17 @@ const ConfigWizard = {
       return (config.participantNumberPrefix ?? "") + String(number).padStart(digits, "0");
     }
 
-    /** Like ConfigHandler.get_url. values: {participant, prompt, within, probability}; condition from 0 */
+    /**
+     * Like ConfigHandler.get_url. values: {participant, prompt, within, probability}; condition from 0.
+     * CODE1 stands for a code that the bot will generate.
+     */
     function link(config, survey, condition, values) {
       const urls = urlsOf(config, survey);
       const replacements = {
         "{survey}": survey.name,
-        "{condition}": config.conditions?.codes?.[condition] || condition + firstCondition(config),
+        "{condition}": config.conditions ? config.conditions.codes?.[condition] || `CODE${condition + 1}` : condition,
         "{prompt}": values.prompt,
-        "{within}": values.within === undefined ? "" : config.withinCodes?.[values.within] || values.within,
+        "{within}": values.within === undefined ? "" : config.withinCodes?.[values.within] || `CODE${values.within}`,
         "{probability}": values.probability ?? "",
         "{participant}": values.participant,
       };
