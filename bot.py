@@ -23,7 +23,7 @@ import asyncio, logging, os, shutil, sqlite3, sys, warnings
 from asyncio import AbstractEventLoop
 from datetime import datetime, time, timedelta
 from pathlib import Path
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.jobstores.base import JobLookupError
@@ -64,14 +64,14 @@ from bot_utils.config_handler import ConfigFileException, ConfigHandler
 from bot_utils.config_warnings import find_warnings
 from bot_utils.connection import ConnectionWatch, WatchedRequest, confirm_tap, is_connection_error
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
-from bot_utils.default_texts import COMMAND_DESCRIPTIONS, GROUP_COMMAND_ANSWERS
+from bot_utils.default_texts import COMMAND_DESCRIPTIONS, EXPORT_COMMAND_HELP, GROUP_COMMAND_ANSWERS
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
 from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
-from bot_utils.problem_reports import ProblemReports
+from bot_utils.problem_reports import PROBLEM_COMMAND, ProblemReports
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
@@ -274,13 +274,11 @@ def init_handlers(app: Application) -> None:
         problem_reports.register(app)
 
     # Only the first responsible handler gets a command, so the others are for private chats.
-    commands = ["start", "subscribe", "unsubscribe"]
-    if config_handler.config.help.helpEnabled:
-        commands.append("help")
-    if config_handler.config.surveys.survey_command is not None:
-        commands.append("survey")
     app.add_handler(CommandHandler(
-        commands, answer_command_in_group, filters=filters.UpdateType.MESSAGES & ~filters.ChatType.PRIVATE))
+        ["start", *available_commands()],
+        answer_command_in_group,
+        filters=filters.UpdateType.MESSAGES & ~filters.ChatType.PRIVATE,
+    ))
 
     subscribe_handler = CommandHandler("subscribe", subscribe)
 
@@ -387,26 +385,42 @@ async def post_init(app: Application) -> None:
     logging.info(BOT_RUNNING)
 
 
-async def register_commands(bot: Bot) -> None:
+def available_commands() -> list[str]:
     """
-    Shows the commands of this study in the menu of the chat with the bot. If there is already a
-    menu that was made by hand with @BotFather, it stays.
+    The commands participants can use in this study, in the order of the menu.
     """
     config = config_handler.config
-    available = {
+    conditions = {
         "survey": config.surveys.survey_command is not None,
+        "problem": config.problemReports is not None,
         "help": config.help.helpEnabled,
     }
-    commands = [
-        BotCommand(name, description)
-        for name, description in COMMAND_DESCRIPTIONS[config.language].items() if available.get(name, True)
-    ]
-    scope = BotCommandScopeAllPrivateChats()   # @BotFather uses another one, which this one would hide
+    return [name for name in COMMAND_DESCRIPTIONS[config.language] if conditions.get(name, True)]
+
+
+def menu_commands(own_menu: Sequence[BotCommand]) -> list[BotCommand]:
+    """
+    All commands of this study for the menu of the chat with the bot.
+
+    :param own_menu: a menu that was made by hand with @BotFather, e.g. for an older version. Its order
+        and descriptions are kept, missing commands are added, and those that do not work are left out.
+    """
+    available = available_commands()
+    descriptions = {
+        command.command: command.description for command in own_menu if command.command in ["start", *available]}
+    for name in available:
+        descriptions.setdefault(name, COMMAND_DESCRIPTIONS[config_handler.config.language][name])
+    return [BotCommand(name, description) for name, description in descriptions.items()]
+
+
+async def register_commands(bot: Bot) -> None:
+    """
+    Shows the commands of this study in the menu of the chat with the bot.
+    """
     try:
-        if await bot.get_my_commands():
-            await bot.delete_my_commands(scope=scope)
-        else:
-            await bot.set_my_commands(commands, scope=scope)
+        # @BotFather writes the menu for all chats, the bot the one for private chats, which comes first
+        own_menu = await bot.get_my_commands()
+        await bot.set_my_commands(menu_commands(own_menu), scope=BotCommandScopeAllPrivateChats())
     except TelegramError as err:   # the bot also works without the menu
         logging.warning(COMMANDS_NOT_REGISTERED.format(err))
 
@@ -1221,10 +1235,15 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     Handles /help.
     """
     chat_id = update.effective_chat.id
-    help_text = config_handler.config.help.help_text
+    config = config_handler.config
+    help_text = config.help.help_text
 
-    if config_handler.config.surveys.survey_command is not None:
-        help_text += config_handler.config.help.surveyCommandHelp
+    if config.surveys.survey_command is not None:
+        help_text += config.help.surveyCommandHelp
+    if problem_reports is not None:
+        help_text += f"\n/{PROBLEM_COMMAND} - {config.texts.problem_button}"
+    if chat_id in config.analysisExport.adminIds:   # in a private chat, this is also the ID of the person
+        help_text += EXPORT_COMMAND_HELP[config.language]
 
     await send_tracked_message(context.bot, chat_id, help_text, reply_markup=problem_button(update))
 

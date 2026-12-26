@@ -18,8 +18,8 @@ You should have received a copy of the GNU General Public License
 along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 Participants report technical problems: the setting 'problemReports'.
 
-The button "Report a technical problem" (below /help and below the answer to unknown messages)
-starts a report: the bot asks for a description, stores it and confirms it. With 'groupId', it also
+The button "Report a technical problem" (below /help and below the answer to unknown messages) or the
+command /problem starts a report: the bot asks for a description, stores it and confirms it. With 'groupId', it also
 sends the report to this Telegram group of the study team, without the name or Telegram ID of the
 person. A reply to the report in the group goes to the person.
 
@@ -43,6 +43,7 @@ from telegram.ext import (
     Application,
     CallbackQueryHandler,
     ChatMemberHandler,
+    CommandHandler,
     ContextTypes,
     MessageHandler,
     filters,
@@ -74,6 +75,8 @@ MAX_REPORTS_PER_DAY = 5       # per person, on a day of the computer's calendar
 RECENT_LINKS = 3              # survey links listed in a report
 WAITING_TIME = timedelta(hours=1)   # for the description; afterwards, a message is not a report any more
 MAX_MESSAGE_LENGTH = 4096     # of Telegram, counted in UTF-16 units
+
+PROBLEM_COMMAND = "problem"
 
 # Data of the buttons
 REPORT_BUTTON = "PROBLEM"
@@ -205,6 +208,7 @@ class ProblemReports:
         # every command ends the report, so the next message is not mistaken for the description
         app.add_handler(MessageHandler(filters.COMMAND, self.stop_waiting), group=-1)
 
+        app.add_handler(CommandHandler(PROBLEM_COMMAND, self.ask, filters=filters.ChatType.PRIVATE))
         app.add_handler(CallbackQueryHandler(self.ask, pattern=f"^{REPORT_BUTTON}$"))
         app.add_handler(CallbackQueryHandler(self.cancel, pattern=f"^{CANCEL_BUTTON}$"))
         private = filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE & ~filters.StatusUpdate.ALL
@@ -267,9 +271,10 @@ class ProblemReports:
     @_keep_private
     async def ask(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """
-        Handles the button "Report a technical problem".
+        Handles the button "Report a technical problem" and the command /problem.
         """
-        await confirm_tap(update.callback_query)
+        if update.callback_query is not None:
+            await confirm_tap(update.callback_query)
         chat_id = update.effective_chat.id
         self.close_question(chat_id)
         await self.remove_old_buttons(context.bot)

@@ -12,7 +12,7 @@
 #    - the commands of the bot in the Telegram menu
 #
 #  TIME NEEDED:  about 15 minutes
-#  TESTERS:      1 to 3 people with Telegram on their phone; one of them is the study team
+#  TESTERS:      at least 1 person with Telegram on their phone; alone, you are also the study team
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
 #  settings, so you can see how to use them in your own study. Settings that are
@@ -78,7 +78,9 @@
 #          -> The log does NOT say "The bot cannot write to the group".
 #
 #  A participant, in the private chat with the bot:
-#  [ ]  3. Opens the menu next to the text field. -> It lists the commands of the bot.
+#  [ ]  3. Opens the menu next to the text field. -> It lists the commands of the bot:
+#          /subscribe, /survey, /problem, /help and /unsubscribe. (If you made a menu with
+#          @BotFather, its order and descriptions stay, and missing commands are added.)
 #          (Close the chat and open it again if the menu is missing.)
 #  [ ]  4. Sends /subscribe. -> The "start" link comes.
 #  [ ]  5. Sends /help. -> Below the answer, there is the button "Report a technical problem".
@@ -104,8 +106,8 @@
 #  [ ] 12. Taps this button "Report a technical problem". The bot asks for a description, as in
 #          step 5. Now sends a screenshot and writes a text below it before sending (a caption).
 #          -> "Thank you. ..." The group gets the picture and the text.
-#  [ ] 13. Taps "Report a technical problem" once more, and then the button "Cancel" below the
-#          question of the bot.
+#  [ ] 13. Chooses /problem in the menu next to the text field. -> The same question as after
+#          the button. Taps the button "Cancel" below it.
 #          -> The question disappears. The group gets nothing.
 #
 #  On the computer running the bot:

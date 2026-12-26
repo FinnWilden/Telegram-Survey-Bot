@@ -23,7 +23,7 @@
 #      ("deleteAtSubscriptionDeadline")
 #
 #  TIME NEEDED:  about 20 minutes (STEP 4: about 20 minutes per part)
-#  TESTERS:      1 to 5 people with Telegram on their phone
+#  TESTERS:      at least 1 person with Telegram on their phone
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
 #  settings, so you can see how to use them in your own study. Settings that are

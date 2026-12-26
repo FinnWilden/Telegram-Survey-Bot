@@ -12,7 +12,8 @@
 #    - unsubscribing deletes nothing any more
 #
 #  TIME NEEDED:  about 15 minutes
-#  TESTERS:      2 or more people with Telegram on their phone
+#  TESTERS:      at least 2 people with Telegram on their phone; alone, do the test
+#                twice: once with "No" and once with /unsubscribe in step 4
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
 #  settings, so you can see how to use them in your own study. Settings that are
