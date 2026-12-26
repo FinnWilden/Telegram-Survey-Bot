@@ -6,6 +6,7 @@ from collections import Counter
 from io import StringIO
 
 import pytest
+import yaml
 from rich.console import Console
 
 import bot
@@ -243,12 +244,48 @@ async def test_links_contain_the_code_of_the_condition(make_study):
 
 
 @pytest.mark.asyncio
-async def test_links_contain_the_number_from_1_without_codes(make_study):
+async def test_links_never_show_the_condition_without_codes_in_the_config(make_study):
     study = make_study(conditions={"count": 2, "blockSize": 2})
     for chat_id in (101, 102):
         await study.subscribe(chat_id)
 
+    codes = study.config_handler.config.conditions.codes
+    for chat_id in (101, 102):
+        assert study.telegram.urls_for(chat_id)[0].endswith(f"&c={codes[study.condition(chat_id)]}")
+    assert not {"0", "1", "2"} & set(codes.values()) and len(set(codes.values())) == 2
+
+
+@pytest.mark.asyncio
+async def test_numbers_in_the_links_must_be_written_as_codes(make_study):
+    study = make_study(conditions={"count": 2, "blockSize": 2, "codes": ["1", "2"]})
+    for chat_id in (101, 102):
+        await study.subscribe(chat_id)
+
     assert sorted(study.telegram.urls_for(chat_id)[0].split("c=")[1] for chat_id in (101, 102)) == ["1", "2"]
+
+
+def test_no_codes_are_generated_if_no_link_needs_them(config_dict, db_handler, caplog):
+    caplog.set_level("INFO")
+    config = Config(**config_dict(conditions={"count": 2}))
+    complete_link_codes(config, db_handler)
+    assert (config.conditions.codes, config.withinCodes) == (None, None)
+    assert "odes" not in caplog.text
+
+
+def test_the_log_shows_the_line_for_the_config_only_for_generated_codes(make_study, caplog):
+    caplog.set_level("INFO")
+    study = make_study(conditions={"count": 2})
+    codes = study.config_handler.config.conditions.codes
+    line = f'codes: {{1: "{codes[0]}", 2: "{codes[1]}"}}'
+    assert caplog.text.count(line) == 1
+
+    # with this line, a new database leads to the same links
+    block = yaml.safe_load(line)
+    caplog.clear()
+    with study.db_handler.create_connection() as connection:
+        connection.execute("DELETE FROM link_codes")
+    assert make_study(conditions={"count": 2, **block}).config_handler.config.conditions.codes == codes
+    assert "invented" not in caplog.text
 
 
 @pytest.mark.asyncio

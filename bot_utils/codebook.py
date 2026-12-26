@@ -94,8 +94,8 @@ PARTICIPANT_COLUMNS = [
         "Zeitpunkt von /unsubscribe; leer, solange die Person angemeldet ist")),
     Column("condition", NUMBER, CONDITION),
     Column("condition_code", TEXT, text(
-        "Code of the condition in the survey links instead of {condition}; empty without conditions.codes in the config",
-        "Code der Bedingung in den Umfrage-Links anstelle von {condition}; leer ohne conditions.codes in der Config")),
+        "Code of the condition in the survey links instead of {condition}; empty if no link contains it",
+        "Code der Bedingung in den Umfrage-Links anstelle von {condition}; leer, wenn kein Link ihn enthält")),
     Column("condition_block", NUMBER, text(
         "Block of the block randomisation the condition was drawn from, numbered from 1; empty without blocks",
         "Block der Blockrandomisierung, aus dem die Bedingung gezogen wurde, ab 1 nummeriert; leer ohne Blöcke")),
@@ -167,8 +167,8 @@ PROMPT_COLUMNS = [
                   "(parameter_only)"),
     }),
     Column("within_code", TEXT, text(
-        "Code of w in the survey links instead of {within}; empty without withinCodes in the config",
-        "Code von w in den Umfrage-Links anstelle von {within}; leer ohne withinCodes in der Config")),
+        "Code of w in the survey links instead of {within}; empty if no link contains it",
+        "Code von w in den Umfrage-Links anstelle von {within}; leer, wenn kein Link ihn enthält")),
     Column("randomised_at", TIME, text(
         "When w was drawn. For the status withheld, this is the actual time of the decision point.",
         "Wann w gezogen wurde. Beim Status withheld ist das die tatsächliche Zeit des Entscheidungspunkts.")),

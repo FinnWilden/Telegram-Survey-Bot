@@ -44,7 +44,8 @@ class Conditions:
     count: int
     blockSize: int | None = None    # block randomisation; None: simple randomisation
     # Condition (from 0) -> code for the links. None as a code: the bot generates one, stores it
-    # and fills it in at the start (see link_codes.py). None instead of the dict: no codes.
+    # and fills it in at the start (see link_codes.py). None instead of the dict: the config has no
+    # codes; if a link contains {condition}, all of them are generated (Config._use_codes_in_links).
     codes: dict[int, str | None] | None = None
 
 

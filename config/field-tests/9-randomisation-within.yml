@@ -135,7 +135,7 @@ subscription_deadline: "2027-12-31 23:59"
 # {within} is the result of the draw (w), here written as a code.
 urlTemplate: "https://example.com/?q={survey}&r={participant}&w={within}"
 
-# Codes for w in the links. Without this setting, the links contain 0 or 1.
+# Codes for w in the links. Without this setting, the bot invents them.
 withinCodes: {0: "v1", 1: "v2"}
 
 surveys:

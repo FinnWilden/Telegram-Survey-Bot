@@ -185,6 +185,8 @@ CONFIGS = [
         "{user}", "{token}", "{part}", "{number}", "{serve}", "{province}")),
     with_urls(day="https://e.com/?p={prompt}"), with_urls(day="https://e.com/?c={condition}"),
     with_urls(day="https://e.com/?c={condition}&s={survey}", conditions={"count": 2, "codes": ["A", "B"]}),
+    with_urls(day="https://e.com/?c={condition}", conditions={"count": 3}),
+    with_urls(day="https://e.com/?c={condition}", conditions={"count": 3, "codes": {2: "X4"}}),
     with_urls(day="https://e.com/?w={within}"), with_urls(day="https://e.com/?w={probability}"),
     # randomisation within the person
     draws(mode="send_or_skip", probability=0.5), draws(mode="send_or_skip"), draws(mode="x", probability=0.5),
@@ -326,9 +328,10 @@ def test_example_dates_and_links_are_those_of_the_bot(results, tmp_path, index):
 
     handler = ConfigHandler.__new__(ConfigHandler)
     handler.config = config
-    for codes in (config.conditions and config.conditions.codes, config.withinCodes):
+    # not generated yet; the wizard shows CODE1 instead
+    for codes, first in ((config.conditions and config.conditions.codes, 1), (config.withinCodes, 0)):
         for value in [value for value, code in (codes or {}).items() if code is None]:
-            codes[value] = None   # not generated yet; the wizard then shows the number
+            codes[value] = f"CODE{value + first}"
     assert result["links"] == [
         [handler.get_url(survey, condition, "P7", 12345678, *((1, 0.5) if survey.randomisation else ()))
          for condition in range(config.condition_count)]

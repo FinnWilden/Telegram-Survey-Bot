@@ -190,7 +190,7 @@ are only in the file when a study uses them:
 | `participantNumberPrefix` | none | Text in front of every participant number, e.g. `"P"` |
 | `urlTemplate` | none | One url for all surveys, see [Placeholders](#placeholders-in-survey-links) |
 | `conditions` | none | Number of conditions and how the bot assigns them, see [Conditions](#conditions) |
-| `withinCodes` | none | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
+| `withinCodes` | invented by the bot | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
@@ -360,9 +360,9 @@ maxSendDelayMinutes: 30   # default without this line: 15
 | `{participant}` | The [participant's number](#participant-numbers-in-survey-links), the same in all of their links |
 | `{prompt}` | The [prompt ID](#prompt-ids), different in every single link |
 | `{survey}` | The `name` of the survey |
-| `{condition}` | The code of the participant's [condition](#conditions), or its number |
-| `{within}` | The code of w, the result of the [randomisation within the person](#randomisation-within-the-person), or `1` or `0` |
-| `{probability}` | The probability of w = 1, e.g. `0.6` |
+| `{condition}` | The code of the participant's [condition](#conditions), e.g. `X4` |
+| `{within}` | The code of w, the result of the [randomisation within the person](#randomisation-within-the-person), e.g. `K7` |
+| `{probability}` | The probability of w = 1, e.g. `0.6`. It is not hidden behind a code |
 
 They work in every `url` and in `urlTemplate`, one url for all surveys that do not have their own:
 
@@ -382,7 +382,8 @@ surveys:
 
 * The inserted values are URL-encoded. The rest of the url is sent exactly as written.
 * `{within}` and `{probability}` are only for surveys with `randomisation`. In a `urlTemplate`, they are
-  empty in the links of the other surveys.
+  empty in the links of the other surveys. If the conditions differ in their probability, `{probability}`
+  tells participants their condition. Usually, links do not need it: `prompts.csv` contains it.
 * A misspelled placeholder such as `{particpant}` is reported at the start.
 
 ---
@@ -396,7 +397,7 @@ every participant at the first subscription:
 conditions:
   count: 2
   blockSize: 4            # optional: block randomisation
-  codes: "random"         # optional: codes for {condition} in the links
+  codes: ["X4", "K9"]     # optional: your own codes for {condition} in the links
 ```
 
 * **Block randomisation** (`blockSize`, a multiple of `count`): every block of this many participants
@@ -405,9 +406,11 @@ conditions:
 * Participants **keep their condition** when they unsubscribe and subscribe again. Unsubscribing
   does not free a place in the block. Only completed subscriptions use up a place.
 * **Codes** replace the condition in the links, so participants do not recognise their group. Write
-  them yourself (`codes: ["X4", "K9"]`, or only some of them: `codes: {1: "X4"}`), or let the bot
-  invent them (`"random"`). Invented codes are stored in the database and stay the same; the log
-  shows all codes at every start. Without `codes`, `{condition}` is the number of the condition.
+  them yourself (`codes: ["X4", "K9"]`, or only some of them: `codes: {1: "X4"}`). The bot invents
+  those that are missing, stores them in the database and shows all codes in the log at every start.
+* **Before the study, copy invented codes from the log into the config.** With an empty database, e.g.
+  after a test or on another computer, the bot invents new ones, which your survey tool does not know.
+* If you want to see the number of the condition in the links, write it as a code: `codes: ["1", "2"]`.
 * Conditions are **numbered from 1**. The analysis files contain the condition, its code, the
   block and the time of the assignment.
 * To send different links, use `{condition}`, or give a survey a list of urls, one per condition.
@@ -458,7 +461,9 @@ surveys:
   restart or "No" to the reminder never draws again. If the bot was not running at a date, there
   was no draw.
 * `prompts.csv` contains the probability, w, the time of the draw and the survey that was sent.
-* `withinCodes: ["v1", "v2"]` (for w = 0 and w = 1) or `withinCodes: "random"` hides w in the links.
+* In the links, `{within}` is a code, so participants do not recognise the result. Choose the codes with
+  `withinCodes: ["v1", "v2"]` (for w = 0 and w = 1), or copy those that the bot invents from the log into
+  the config, like the [codes of the conditions](#conditions).
 * An alternative survey has only `name`, `url` and `message`; its links are deleted and reminded of
   like those of the daily survey. `surveyCommand` is not possible for a randomised survey.
 * The log shows every draw. Whoever runs the bot is not blinded.
