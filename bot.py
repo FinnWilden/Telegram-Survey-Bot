@@ -60,11 +60,11 @@ from bot_utils.analysis_export import AnalysisExporter, ExportError, daily_folde
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
 from bot_utils.config import Survey
-from bot_utils.connection import ConnectionWatch, WatchedRequest
 from bot_utils.config_handler import ConfigFileException, ConfigHandler
 from bot_utils.config_warnings import find_warnings
+from bot_utils.connection import ConnectionWatch, WatchedRequest, confirm_tap, is_connection_error
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
-from bot_utils.default_texts import COMMAND_DESCRIPTIONS
+from bot_utils.default_texts import COMMAND_DESCRIPTIONS, GROUP_COMMAND_ANSWERS
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
@@ -157,7 +157,7 @@ EXPORT_JOB_ID = "overview-export"
 DELETION_JOB_ID = "link-deletion"
 ANALYSIS_JOB_ID = "analysis-export"
 PROBLEM_JOB_ID = "problem-reports"
-PROBLEM_RETRY_SECONDS = 60       # reports that did not reach the group of the study team
+PROBLEM_CHECK_SECONDS = 60       # reports that did not reach the group of the study team, old buttons
 BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID}  # kept when a new survey is started
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
@@ -272,6 +272,15 @@ def init_handlers(app: Application) -> None:
         settings, config_handler.config, db_handler, send_tracked_message, repeat_question)
     if problem_reports is not None:
         problem_reports.register(app)
+
+    # Only the first responsible handler gets a command, so the others are for private chats.
+    commands = ["start", "subscribe", "unsubscribe"]
+    if config_handler.config.help.helpEnabled:
+        commands.append("help")
+    if config_handler.config.surveys.survey_command is not None:
+        commands.append("survey")
+    app.add_handler(CommandHandler(
+        commands, answer_command_in_group, filters=filters.UpdateType.MESSAGES & ~filters.ChatType.PRIVATE))
 
     subscribe_handler = CommandHandler("subscribe", subscribe)
 
@@ -499,11 +508,11 @@ def schedule_notifications() -> None:
         coalesce=True,
     )
 
-    if problem_reports is not None and problem_reports.group_id is not None:
+    if problem_reports is not None:
         scheduler.add_job(
-            forward_problem_reports,
+            check_problem_reports,
             "interval",
-            seconds=PROBLEM_RETRY_SECONDS,
+            seconds=PROBLEM_CHECK_SECONDS,
             id=PROBLEM_JOB_ID,
             next_run_time=datetime.now(),
             replace_existing=True,
@@ -514,11 +523,12 @@ def schedule_notifications() -> None:
     schedule_analysis_export()
 
 
-def forward_problem_reports() -> None:
+def check_problem_reports() -> None:
     """
-    Sends problem reports that did not reach the group of the study team yet. Called by APScheduler.
+    Sends problem reports that did not reach the group of the study team yet, and removes buttons that
+    are not needed any more. Called by APScheduler.
     """
-    submit_async(problem_reports.forward_open_reports(application.bot))
+    submit_async(problem_reports.catch_up(application.bot))
 
 
 def schedule_analysis_export() -> None:
@@ -994,13 +1004,26 @@ async def error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Logs errors caused by updates.
     """
-    if isinstance(context.error, NetworkError) and not isinstance(context.error, BadRequest):
+    if is_connection_error(context.error):
         if not isinstance(update, Update) or update.effective_chat is None:
             logging.debug("Could not ask Telegram for new messages: %s", context.error)   # see ConnectionWatch
         else:
             logging.warning(ANSWER_NOT_SENT.format(update.effective_chat.id, context.error))
         return
     logging.error("Update %s caused error %s", update, context.error)
+
+
+async def answer_command_in_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Handles commands in a group. There, everybody could see the survey links, and all members together
+    would be one participant. A group that subscribed in v3.0.0 can still unsubscribe.
+    """
+    command = update.effective_message.text.lower()
+    if command.startswith("/unsubscribe") and db_handler.is_already_subscribed(update.effective_chat.id):
+        await unsubscribe(update, context)
+        return
+    await update.effective_message.reply_text(
+        GROUP_COMMAND_ANSWERS[config_handler.config.language].format(context.bot.username))
 
 
 async def subscribe_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -1054,15 +1077,15 @@ async def subscribe_working_days(update: Update, context: ContextTypes.DEFAULT_T
 
     if button.isdigit():
         chosen ^= {int(button)}
-        await query.answer()
+        await confirm_tap(query)
         await edit_question(query, reply_markup=working_days_markup(context))
         return WORKING_DAYS_STATE
 
     if not chosen:
-        await query.answer(texts.working_days_missing, show_alert=True)
+        await confirm_tap(query, texts.working_days_missing, show_alert=True)
         return WORKING_DAYS_STATE
 
-    await query.answer()
+    await confirm_tap(query)
     names = format_weekdays(chosen, split_weekday_names(texts.weekday_names), ", ")
     await edit_question(query, text=f"{texts.subscribe_working_days}\n✅ {names}")
     logging.info(SUBSCRIPTION_GOT_WORKING_DAYS.format(chat_id, format_weekdays(chosen)))
@@ -1091,7 +1114,7 @@ async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYP
     Handles a button of a subscription that is not running any more, e.g. because the bot was
     restarted: the subscription begins again.
     """
-    await update.callback_query.answer()
+    await confirm_tap(update.callback_query)
     await edit_question(update.callback_query, reply_markup=None)
     return await subscribe(update, context)
 
@@ -1251,7 +1274,7 @@ async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT
     Handles the Yes/No buttons of a reminder. "No" sends the survey link again.
     """
     query = update.callback_query
-    await query.answer()
+    await confirm_tap(query)
 
     chat_id = update.effective_chat.id
     callback_code = query.data.split("+")

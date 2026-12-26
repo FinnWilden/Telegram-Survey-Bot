@@ -559,6 +559,7 @@ problemReports:
   answer has to be a new report.
 * **Set up the group:** write `problemReports: true`, start the bot and add it to the group. The log shows the ID
   of the group; write it into the config as `groupId` and restart the bot.
+* The commands of the bot do not work in groups: the bot answers that people should write to it in a private chat.
 * If the group cannot be reached, reports are stored and sent later. With `problemReports: true`, they are only
   stored, and the log says that one arrived.
 * `--export` writes all reports and answers to `problem_reports.csv`. The log never contains what people wrote.

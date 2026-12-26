@@ -81,10 +81,12 @@
 #  [ ]  3. Opens the menu next to the text field. -> It lists the commands of the bot.
 #          (Close the chat and open it again if the menu is missing.)
 #  [ ]  4. Sends /subscribe. -> The "start" link comes.
-#  [ ]  5. Sends /help and taps "Report a technical problem".
-#          -> The bot asks for a description.
+#  [ ]  5. Sends /help. -> Below the answer, there is the button "Report a technical problem".
+#          Taps this button.
+#          -> The bot asks for a description. Below the question, there is the button "Cancel".
 #  [ ]  6. Writes: The link does not work.
-#          -> "Thank you. Your report has been saved for the study team."
+#          -> "Thank you. Your report has been saved for the study team." The button "Cancel"
+#             disappears.
 #
 #  The study team, in the group:
 #  [ ]  7. The report arrived, with number, participant number, time and the link
@@ -92,19 +94,25 @@
 #  [ ]  8. Replies to this message (press and hold it, then "Reply"): Please try again.
 #          -> The bot confirms it, and the participant gets the answer.
 #  [ ]  9. Writes something in the group without "Reply". -> Nothing happens.
+#  [ ] 10. Sends /subscribe in the group.
+#          -> The bot answers that this only works in a private chat with it. No link comes.
 #
-#  The participant again:
-#  [ ] 10. Writes "Thanks" without the button.
-#          -> The usual answer to unknown messages, with the button below it.
-#  [ ] 11. Taps the button and sends a screenshot with a caption.
-#          -> The group gets the picture and the caption.
-#  [ ] 12. Taps the button and then "Cancel". -> The question disappears.
+#  The participant again, in the private chat with the bot:
+#  [ ] 11. Writes "Thanks" as a normal message, without tapping a button first.
+#          -> The bot answers that it does not understand the message. Below the answer, there is
+#             the button "Report a technical problem" again. The group does NOT get "Thanks".
+#  [ ] 12. Taps this button "Report a technical problem". The bot asks for a description, as in
+#          step 5. Now sends a screenshot and writes a text below it before sending (a caption).
+#          -> "Thank you. ..." The group gets the picture and the text.
+#  [ ] 13. Taps "Report a technical problem" once more, and then the button "Cancel" below the
+#          question of the bot.
+#          -> The question disappears. The group gets nothing.
 #
 #  On the computer running the bot:
-#  [ ] 13. python bot.py config/local-11-problem-reports.yml --export analysis
+#  [ ] 14. python bot.py config/local-11-problem-reports.yml --export analysis
 #          (precompiled: ./Survey-Bot config/local-11-problem-reports.yml --export analysis)
 #          -> analysis/problem_reports.csv contains both reports and the answer.
-#  [ ] 14. The file of this run in the "log" folder does not contain any text that somebody
+#  [ ] 15. The file of this run in the "log" folder does not contain any text that somebody
 #          wrote.
 #
 #  If something does not happen as described, note the step and keep the file of

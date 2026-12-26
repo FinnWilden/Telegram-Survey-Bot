@@ -64,6 +64,19 @@ def test_a_long_interruption_is_repeated_every_ten_minutes(watch, clock, caplog)
         "No connection to Telegram since 17:18", *["Still no connection to Telegram (since 17:18)"] * 2]
 
 
+def test_an_unstable_connection_is_explained_once_per_hour(watch, clock, caplog):
+    for _ in range(3):
+        for seconds in (0, 15, 30):
+            clock.now += timedelta(seconds=seconds)
+            watch.failed(TimedOut())
+        watch.connected()
+        clock.now += timedelta(minutes=40)
+
+    lost = [text for level, text in messages(caplog) if level == "WARNING"]
+    assert ["Check the internet connection" in text for text in lost] == [True, False, True]
+    assert lost[1] == "No connection to Telegram since 17:59 again. The bot keeps trying. (Timed out)"
+
+
 def test_before_the_login_only_the_reporter_of_the_start_writes(clock, caplog):
     watch = ConnectionWatch(max_delay_minutes=15, now=lambda: clock.now)
     watch.failed(NetworkError("offline"))

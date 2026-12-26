@@ -117,6 +117,12 @@ DEFAULT_REMINDER_MESSAGES: dict[str, str] = {
 
 LANGUAGES = tuple(DEFAULT_TEXTS)
 
+# The answer to commands in a group. {} stands for the user name of the bot.
+GROUP_COMMAND_ANSWERS: dict[str, str] = {
+    "en": "This only works in a private chat with me: https://t.me/{}",
+    "de": "Das geht nur im privaten Chat mit mir: https://t.me/{}",
+}
+
 # The commands in the menu of Telegram. A menu made by hand with @BotFather is not changed.
 COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "en": {

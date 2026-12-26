@@ -50,16 +50,19 @@ from telegram.ext import (
 
 from bot_utils.config_messages import ConfigProblem
 from bot_utils.config_rules import RULES
+from bot_utils.connection import confirm_tap, is_connection_error
 from bot_utils.logging_strings import (
     PROBLEM_ANSWER_PASSED_ON,
     PROBLEM_BOT_IN_GROUP,
     PROBLEM_GROUP_MIGRATED,
     PROBLEM_GROUP_NOT_REACHED,
     PROBLEM_HANDLER_FAILED,
+    PROBLEM_NO_CONNECTION,
     PROBLEM_REPORT_ARRIVED,
     PROBLEM_REPORT_FORWARDED,
     PROBLEM_REPORT_STORED_ONLY,
     PROBLEM_SCREENSHOT_LOST,
+    PROBLEM_THANKS_DELAYED,
 )
 from bot_utils.operator_texts import PROBLEM_GROUP_TEXTS
 
@@ -146,8 +149,20 @@ def _keep_private(handler: Callable[..., Awaitable[None]]) -> Callable[..., Awai
             reason = type(err).__name__
             if isinstance(err, (TelegramError, sqlite3.Error)):  # their texts do not quote any content
                 reason += f": {err}"
-            logging.error(PROBLEM_HANDLER_FAILED.format(reason))
+            if is_connection_error(err):
+                logging.warning(PROBLEM_NO_CONNECTION.format(reason))
+            else:
+                logging.error(PROBLEM_HANDLER_FAILED.format(reason))
     return wrapper
+
+
+@dataclass(frozen=True)
+class Question:
+    """
+    The question for the description of a problem, with the button "Cancel".
+    """
+    message_id: int
+    asked_at: datetime
 
 
 # -----------------------------------------------------------------------------
@@ -175,7 +190,10 @@ class ProblemReports:
         self.continue_subscription = continue_subscription
         self.group_id = settings.groupId
         self.group_texts = PROBLEM_GROUP_TEXTS[config.language]
-        self.waiting: dict[int, datetime] = {}   # chat ID -> since when a description is expected
+        self.waiting: dict[int, Question] = {}   # chat ID -> the question that is still to be answered
+        self._old_questions: set[tuple[int, int]] = set()   # (chat ID, message ID): "Cancel" is to be removed
+        self._to_thank: dict[int, int] = {}      # number of a report -> chat ID of the person to be thanked
+        self._group_is_checked = False
         self._forward_lock = asyncio.Lock()
         self._last_problem: str | None = None    # why the group could not be reached, to log it only once
 
@@ -214,12 +232,34 @@ class ProblemReports:
     # -- the person -------------------------------------------------------
 
     def is_waiting(self, chat_id: int) -> bool:
-        since = self.waiting.get(chat_id)
-        return since is not None and datetime.now() - since < WAITING_TIME
+        question = self.waiting.get(chat_id)
+        return question is not None and datetime.now() - question.asked_at < WAITING_TIME
 
-    async def stop_waiting(self, update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
-        if update.effective_chat is not None:
-            self.waiting.pop(update.effective_chat.id, None)
+    def close_question(self, chat_id: int) -> None:
+        question = self.waiting.pop(chat_id, None)
+        if question is not None:
+            self._old_questions.add((chat_id, question.message_id))
+
+    async def remove_old_buttons(self, bot: Bot) -> None:
+        """
+        Remove "Cancel" below questions that are answered, given up or too old.
+        """
+        for chat_id in [chat_id for chat_id in self.waiting if not self.is_waiting(chat_id)]:
+            self.close_question(chat_id)
+        for chat_id, message_id in list(self._old_questions):
+            try:
+                await bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id, reply_markup=None)
+            except TelegramError as err:
+                logging.debug("Could not remove a button: %s", err)
+                if is_connection_error(err):
+                    return   # tried again later
+            self._old_questions.discard((chat_id, message_id))
+
+    @_keep_private
+    async def stop_waiting(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if update.effective_chat is not None and update.effective_chat.id in self.waiting:
+            self.close_question(update.effective_chat.id)
+            await self.remove_old_buttons(context.bot)
 
     def reached_limit(self, chat_id: int) -> bool:
         return self.db_handler.count_problem_reports(chat_id, datetime.now().date()) >= MAX_REPORTS_PER_DAY
@@ -229,8 +269,10 @@ class ProblemReports:
         """
         Handles the button "Report a technical problem".
         """
-        await update.callback_query.answer()
+        await confirm_tap(update.callback_query)
         chat_id = update.effective_chat.id
+        self.close_question(chat_id)
+        await self.remove_old_buttons(context.bot)
         texts = self.config.texts
         if self.reached_limit(chat_id):
             await self.send(context.bot, chat_id, texts.problem_limit)
@@ -238,21 +280,23 @@ class ProblemReports:
         question = texts.problem_ask
         if self.settings.allowScreenshots:
             question = f"{question} {texts.problem_ask_screenshot}"
-        await self.send(context.bot, chat_id, question,
-                        reply_markup=self._button(texts.problem_cancel, CANCEL_BUTTON))
-        self.waiting[chat_id] = datetime.now()
+        message = await self.send(context.bot, chat_id, question,
+                                  reply_markup=self._button(texts.problem_cancel, CANCEL_BUTTON))
+        self.waiting[chat_id] = Question(message.message_id, datetime.now())
 
     @_keep_private
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """
         Handles the button "Cancel" below the question for the description.
         """
-        self.waiting.pop(update.effective_chat.id, None)
-        await update.callback_query.answer()
+        self.close_question(update.effective_chat.id)
+        await confirm_tap(update.callback_query)
         try:
             await update.callback_query.delete_message()
         except BadRequest:   # older than 48 hours
             await update.callback_query.edit_message_reply_markup(None)
+        self._old_questions.discard((update.effective_chat.id, update.callback_query.message.message_id))
+        await self.remove_old_buttons(context.bot)
 
     @_keep_private
     async def receive(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -268,7 +312,7 @@ class ProblemReports:
             await self.send(context.bot, chat_id, texts.problem_text_only)
             return   # still waiting for the description
 
-        self.waiting.pop(chat_id, None)
+        self.close_question(chat_id)
         if self.reached_limit(chat_id):
             await self.send(context.bot, chat_id, texts.problem_limit)
             return
@@ -277,16 +321,41 @@ class ProblemReports:
         if self.group_id is None:
             logging.warning(PROBLEM_REPORT_STORED_ONLY)
 
-        await self.send(context.bot, chat_id, texts.problem_thanks)
-        await self.forward_open_reports(context.bot)
+        self._to_thank[number] = chat_id
+        await self.catch_up(context.bot)
         await self.continue_subscription(context, chat_id)
+
+    async def send_thanks(self, bot: Bot) -> None:
+        """
+        Confirm all reports that are not confirmed yet, because the connection was interrupted.
+        """
+        for number, chat_id in list(self._to_thank.items()):
+            if self._to_thank.pop(number, None) is None:
+                continue   # sent in the meantime
+            try:
+                await self.send(bot, chat_id, self.config.texts.problem_thanks)
+            except TelegramError as err:
+                logging.warning(PROBLEM_THANKS_DELAYED.format(number, chat_id, err))
+                if is_connection_error(err):
+                    self._to_thank[number] = chat_id
+                    return
+
+    async def catch_up(self, bot: Bot) -> None:
+        """
+        Do everything that may be open: confirm reports, send them to the group and remove old buttons.
+        Called after every report, and regularly, so nothing is lost during an interruption.
+        """
+        await self.send_thanks(bot)
+        if not self._group_is_checked:
+            await self.check_group(bot)
+        await self.forward_open_reports(bot)
+        await self.remove_old_buttons(bot)
 
     # -- the group --------------------------------------------------------
 
     async def forward_open_reports(self, bot: Bot) -> None:
         """
-        Send all reports to the group that are not there yet. Also called regularly, so a report
-        is not lost when the group cannot be reached.
+        Send all reports to the group that are not there yet.
         """
         if self.group_id is None:
             return
@@ -295,6 +364,9 @@ class ProblemReports:
                 try:
                     message_ids = await self._forward(bot, report)
                 except TelegramError as err:
+                    if is_connection_error(err):
+                        logging.debug("Could not send a problem report to the group: %s", err)
+                        return
                     if str(err) != self._last_problem:
                         logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
                     self._last_problem = str(err)
@@ -390,15 +462,19 @@ class ProblemReports:
 
     async def check_group(self, bot: Bot) -> None:
         """
-        Warn at the start of the bot if it cannot reach the group.
+        Warn at the start of the bot if it cannot write to the group. Without a connection, this is
+        checked later.
         """
         if self.group_id is None:
             return
         try:
             await bot.get_chat(self.group_id)
         except TelegramError as err:
+            if is_connection_error(err):
+                return
             self._last_problem = str(err)
             logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
+        self._group_is_checked = True
 
 
 class _Accepted(filters.MessageFilter):

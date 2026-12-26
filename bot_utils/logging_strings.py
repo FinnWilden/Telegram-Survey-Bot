@@ -63,6 +63,7 @@ CONNECTION_LOST = (
     "in the meantime, if they are not more than {} minutes late. Check the internet connection of this computer if "
     "this takes long. (Technical detail: {})"
 )
+CONNECTION_LOST_AGAIN = "No connection to Telegram since {} again. The bot keeps trying. ({})"
 CONNECTION_STILL_LOST = "Still no connection to Telegram (since {}). The bot keeps trying."
 CONNECTION_BACK = "The connection to Telegram is back after {}."
 ANSWER_NOT_SENT = "An answer to {} could not be sent, because there was no connection to Telegram: {}"
@@ -137,6 +138,11 @@ PROBLEM_GROUP_MIGRATED = (
 )
 PROBLEM_BOT_IN_GROUP = "The bot is in the group '{}' now. Its ID for 'problemReports.groupId' is {}"
 PROBLEM_ANSWER_PASSED_ON = "Passed on an answer to problem report no. {}"
+PROBLEM_THANKS_DELAYED = "The confirmation of problem report no. {} could not be sent to {} yet: {}"
 PROBLEM_HANDLER_FAILED = "A problem report or an answer to it could not be processed: {}"
+PROBLEM_NO_CONNECTION = (
+    "The bot could not finish its answer to somebody who reports a problem or to the study team, because there was "
+    "no connection to Telegram: {}"
+)
 
 COMMANDS_NOT_REGISTERED = "Could not register the commands in the Telegram menu: {}"

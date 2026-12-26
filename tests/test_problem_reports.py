@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from telegram import CallbackQuery, Chat, Message, MessageEntity, PhotoSize, Update, User
-from telegram.error import BadRequest, ChatMigrated, Forbidden, NetworkError
+from telegram.error import BadRequest, ChatMigrated, Forbidden, NetworkError, TimedOut
 from telegram.ext import Application, ApplicationHandlerStop
 
 import bot
@@ -17,7 +17,7 @@ from bot_utils.analysis_export import CODEBOOK_FILE, PROBLEM_REPORTS_FILE, Analy
 from bot_utils.config import Config, find_unknown_settings
 from bot_utils.config_validator import ConfigValidationException, ConfigValidator
 from bot_utils.db_handler import DbHandler
-from bot_utils.default_texts import COMMAND_DESCRIPTIONS, DEFAULT_TEXTS
+from bot_utils.default_texts import COMMAND_DESCRIPTIONS, DEFAULT_TEXTS, GROUP_COMMAND_ANSWERS
 from bot_utils.operator_texts import PROBLEM_GROUP_TEXTS
 from bot_utils.problem_reports import (
     CANCEL_BUTTON,
@@ -26,6 +26,7 @@ from bot_utils.problem_reports import (
     REPORT_BUTTON,
     ProblemReports,
     ProblemReportSettings,
+    Question,
     split_text,
 )
 from conftest import survey_entry
@@ -102,6 +103,8 @@ class ProblemStudy(Study):
         self.telegram.send_photo = AsyncMock(side_effect=lambda **kwargs: SimpleNamespace(message_id=9000))
         self.telegram.answer_callback_query = AsyncMock()
         self.telegram.delete_message = AsyncMock()
+        self.telegram.edit_message_reply_markup = AsyncMock()
+        self.telegram.get_chat = AsyncMock()
         self.user_data = {}
         self.message_ids = iter(range(5000, 6000))
 
@@ -128,13 +131,36 @@ class ProblemStudy(Study):
         message.set_bot(self.telegram)
         await self.process(Update(update_id=1, message=message))
 
-    async def press(self, data, chat_id=PERSON):
+    async def press(self, data, chat_id=PERSON, message_id=77):
         user = User(PERSON, "Secret Name", False)
-        message = Message(message_id=77, date=datetime.now(timezone.utc), chat=Chat(id=chat_id, type=Chat.PRIVATE))
+        message = Message(message_id=message_id, date=datetime.now(timezone.utc), chat=Chat(id=chat_id, type=Chat.PRIVATE))
         message.set_bot(self.telegram)
         query = CallbackQuery(id="1", from_user=user, chat_instance="1", data=data, message=message)
         query.set_bot(self.telegram)
         await self.process(Update(update_id=1, callback_query=query))
+
+    async def write_in_group(self, text):
+        """Returns the answers of the bot in the group."""
+        replies = AsyncMock()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Message, "reply_text", replies)
+            await self.write(text, chat_id=GROUP, chat_type=Chat.SUPERGROUP)
+        return [call.args[0] for call in replies.await_args_list]
+
+    def fail(self, chat_id, error, text=None):
+        """Messages to this chat (or only those with this text) fail until the returned function is called."""
+        original = self.telegram.send_message
+
+        async def send(**kwargs):
+            if kwargs["chat_id"] == chat_id and text in (None, kwargs["text"]):
+                raise error
+            return await original(**kwargs)
+
+        self.telegram.send_message = AsyncMock(side_effect=send)
+        return lambda: setattr(self.telegram, "send_message", original)
+
+    def questions_without_button(self):
+        return [call.kwargs["message_id"] for call in self.telegram.edit_message_reply_markup.await_args_list]
 
     async def report(self, description=SECRET, **content):
         await self.press(REPORT_BUTTON)
@@ -394,7 +420,9 @@ async def test_a_report_can_be_given_up(make_study, monkeypatch, interruption):
     elif interruption == "command":
         await study.write("/help")
     else:
-        study.reports.waiting[PERSON] -= problem_reports.WAITING_TIME
+        question = study.reports.waiting[PERSON]
+        study.reports.waiting[PERSON] = Question(
+            question.message_id, question.asked_at - problem_reports.WAITING_TIME)
     await study.write(SECRET)
     assert study.telegram.sent[-1].text == TEXTS["unknown_message"]
     assert study.reports_file() == []
@@ -437,11 +465,152 @@ async def test_without_the_setting_nothing_changes(tmp_path, config_dict, monkey
     assert PROBLEM_REPORTS_FILE not in AnalysisExporter(study.db_handler, study.config_handler.config).contents()
 
 
+# -- old buttons ----------------------------------------------------------------
+
+
 @pytest.mark.asyncio
-async def test_there_is_no_button_in_groups(make_study):
+@pytest.mark.parametrize("end", ["description", "command", "another question", "time"])
+async def test_cancel_disappears_when_the_question_is_over(make_study, end):
     study = make_study()
-    await study.write("/help", chat_id=GROUP, chat_type=Chat.SUPERGROUP)
-    assert study.telegram.sent[-1].markup is None
+    await study.press(REPORT_BUTTON)
+    message_id = study.reports.waiting[PERSON].message_id
+    await study.reports.catch_up(study.telegram)
+    assert study.questions_without_button() == []   # still open
+
+    if end == "description":
+        await study.write(SECRET)
+    elif end == "command":
+        await study.write("/help")
+    elif end == "another question":
+        await study.press(REPORT_BUTTON)
+        assert study.reports.is_waiting(PERSON)
+    else:
+        question = study.reports.waiting[PERSON]
+        study.reports.waiting[PERSON] = Question(message_id, question.asked_at - problem_reports.WAITING_TIME)
+        await study.reports.catch_up(study.telegram)
+
+    await study.reports.catch_up(study.telegram)
+    assert study.questions_without_button() == [message_id]
+
+
+@pytest.mark.asyncio
+async def test_the_button_of_a_cancelled_question_is_not_removed_again(make_study):
+    study = make_study()
+    await study.press(REPORT_BUTTON)
+    await study.press(CANCEL_BUTTON, message_id=study.reports.waiting[PERSON].message_id)
+    study.telegram.delete_message.assert_awaited_once()
+    assert study.questions_without_button() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error, attempts", [(TimedOut(), 2), (BadRequest("Message to edit not found"), 1)])
+async def test_a_button_is_removed_later_after_an_interruption(make_study, error, attempts):
+    study = make_study()
+    study.telegram.edit_message_reply_markup.side_effect = [error, None]
+    await study.report()
+    assert study.texts_for(PERSON)[-1] == TEXTS["problem_thanks"]
+    for _ in range(3):
+        await study.reports.catch_up(study.telegram)
+    assert study.telegram.edit_message_reply_markup.await_count == attempts
+
+
+# -- interruptions ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_tap_counts_when_telegram_does_not_accept_the_confirmation_any_more(make_study, caplog):
+    study = make_study()
+    study.telegram.answer_callback_query.side_effect = BadRequest("Query is too old and response timeout expired")
+    await study.report()
+    assert study.texts_for(PERSON) == [TEXTS["problem_ask"], TEXTS["problem_thanks"]]
+    await study.press(REPORT_BUTTON)
+    await study.press(CANCEL_BUTTON)
+    study.telegram.delete_message.assert_awaited_once()
+    assert "could not be processed" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_confirmation_that_did_not_arrive_is_sent_later_and_does_not_hold_up_the_report(make_study, caplog):
+    study = make_study()
+    connect = study.fail(PERSON, TimedOut(), TEXTS["problem_thanks"])
+    await study.report()
+    assert len(study.texts_for(GROUP)) == 1
+    assert "The confirmation of problem report no. 1 could not be sent" in caplog.text
+
+    connect()
+    await study.reports.catch_up(study.telegram)
+    await study.reports.catch_up(study.telegram)
+    assert study.texts_for(PERSON).count(TEXTS["problem_thanks"]) == 1
+    assert len(study.texts_for(GROUP)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_person_who_blocked_the_bot_is_not_thanked_again(make_study):
+    study = make_study()
+    connect = study.fail(PERSON, Forbidden("bot was blocked by the user"), TEXTS["problem_thanks"])
+    await study.report()
+    connect()
+    await study.reports.catch_up(study.telegram)
+    assert TEXTS["problem_thanks"] not in study.texts_for(PERSON)
+    assert len(study.texts_for(GROUP)) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_interruption_is_not_mistaken_for_a_wrong_group(make_study, caplog):
+    study = make_study()
+    study.telegram.get_chat.side_effect = [TimedOut(), None]
+    await study.reports.check_group(study.telegram)
+    connect = study.fail(GROUP, TimedOut())
+    await study.report()
+    connect()
+    await study.reports.catch_up(study.telegram)
+    assert len(study.texts_for(GROUP)) == 1
+    assert study.telegram.get_chat.await_count == 2
+    assert "cannot write to the group" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_group_is_reported_when_the_connection_is_back(make_study, caplog):
+    study = make_study()
+    study.telegram.get_chat.side_effect = [TimedOut(), BadRequest("Chat not found")]
+    await study.reports.check_group(study.telegram)
+    assert "cannot write to the group" not in caplog.text
+    for _ in range(2):
+        await study.reports.catch_up(study.telegram)
+    assert caplog.text.count("cannot write to the group") == 1
+
+
+# -- commands in groups -----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", [
+    "/subscribe", "/subscribe@survey_bot", "/unsubscribe", "/start", "/help", "/survey"])
+@pytest.mark.parametrize("language", ["en", "de"])
+async def test_commands_do_not_work_in_a_group(make_study, command, language):
+    study = make_study(language=language)
+    [answer] = await study.write_in_group(command)
+    assert answer == GROUP_COMMAND_ANSWERS[language].format("survey_bot")
+    assert answer.endswith("https://t.me/survey_bot")
+    assert study.telegram.sent == [] and study.db_handler.get_participant_overview() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Hello", "/subscribe@another_bot", "/weather"])
+async def test_other_messages_in_a_group_get_no_answer(make_study, text):
+    study = make_study()
+    assert await study.write_in_group(text) == []
+    assert study.telegram.sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_group_that_subscribed_with_an_older_version_can_unsubscribe(make_study):
+    study = make_study()
+    study.schedule_util.add_new_subscriber(GROUP, 0, bot.send_notification_broadcast)
+    assert await study.write_in_group("/subscribe") != []
+    assert study.db_handler.is_already_subscribed(GROUP)
+    assert await study.write_in_group("/unsubscribe") == []
+    assert not study.db_handler.is_already_subscribed(GROUP)
 
 
 # -- files --------------------------------------------------------------------
@@ -503,7 +672,7 @@ async def test_the_group_is_checked_at_the_start(make_study, caplog, error):
     study = make_study()
     study.telegram.get_chat = AsyncMock(side_effect=error)
     await study.reports.check_group(study.telegram)
-    assert ("cannot write to the group" in caplog.text) is (error is not None)
+    assert ("cannot write to the group" in caplog.text) is isinstance(error, BadRequest)
 
 
 # -- menu of commands ------------------------------------------------------------
