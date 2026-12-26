@@ -233,7 +233,7 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 10     # 10 minutes after the wake-up time
       reminder:                         # asks whether the survey was filled out
-        delayHours: 1                   # 1 hour after the link (whole hours only)
+        delayHours: 1                   # 1 hour after the link (newer than v3.0.0: or delayMinutes: 5)
         message: "Have you already filled out the final survey?"
 
 # Texts the bot sends outside of the surveys. Only the texts you want to change

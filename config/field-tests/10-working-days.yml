@@ -10,7 +10,7 @@
 #    - a survey that is only sent on certain weekdays
 #    - no survey on a day the tester does not work
 #
-#  TIME NEEDED:  about 15 minutes
+#  TIME NEEDED:  about 10 minutes
 #  TESTERS:      2 people with Telegram on their phone (1 is enough: do both parts)
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -73,8 +73,8 @@
 #  [ ]  4. Taps "Done". -> The buttons disappear, and the message lists the two days.
 #  [ ]  5. Enters the CURRENT time as the start of work, e.g. 9:05 (without the 0 in front).
 #          -> The "start" link comes right away.
-#  [ ]  6. 3 and 6 minutes after the start of work: "WORK" arrives.
-#  [ ]  7. 4 minutes after the start of work:
+#  [ ]  6. 2 and 4 minutes after the start of work: "WORK" arrives.
+#  [ ]  7. 3 minutes after the start of work:
 #          -> From Monday to Friday, "MON-FRI" arrives. On Saturday or Sunday, it does not.
 #
 #  Tester B does not work today (or tester A after /unsubscribe):
@@ -106,7 +106,7 @@
 #       - weekdays: "Mon-Fir"
 #         -> "'schedule.weekdays' must be weekdays such as ..."
 #       - randomTimeShiftMinutes: 5 (add this line to the schedule of "work")
-#         -> "... two dates of this survey are only 3 minutes apart ..."
+#         -> "... two dates of this survey are only 2 minutes apart ..."
 #
 # -----------------------------------------------------------------------------
 #  STEP 5: AFTER THE TEST
@@ -139,7 +139,7 @@ surveys:
       schedule:
         surveyDays: [0]                      # 0 = the day of the subscription
         weekdays: "workingDays"              # only on the days the participant chose
-        delayMinutesAfterWorkStart: [3, 6]   # minutes after the usual start of work
+        delayMinutesAfterWorkStart: [2, 4]   # minutes after the usual start of work
 
     - name: "monFri"
       url: "https://example.com/monfri?id={participant}"
@@ -147,7 +147,7 @@ surveys:
       schedule:
         surveyDays: [0]
         weekdays: "Mon-Fri"                  # the same days for everybody
-        delayMinutesAfterWorkStart: 4
+        delayMinutesAfterWorkStart: 3
 
 texts:
   welcome: "Welcome to field test 10! Send /subscribe to take part."

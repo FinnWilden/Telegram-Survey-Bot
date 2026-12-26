@@ -18,7 +18,7 @@
 #    - the third person gets "Sorry, no places are left."
 #    - whoever unsubscribes and comes back keeps their condition
 #
-#  TIME NEEDED:  about 15 minutes
+#  TIME NEEDED:  about 10 minutes
 #  TESTERS:      3 people; with 2, leave out the steps of tester 3 (the person
 #                running the bot can take part with their own Telegram account)
 #
@@ -79,17 +79,17 @@
 #
 #  [ ]  1. Tester 1 and tester 2 send /subscribe and enter the CURRENT time as
 #          the wake-up time, e.g. 10:00, right away: the first daily link comes
-#          5 minutes after the wake-up time.
+#          2 minutes after the wake-up time.
 #
 #  With 10:00 as the example:
 #    10:00  "start" link (right after the wake-up time was entered)
 #             condition 1: .../start-intervention?id=...
 #             condition 2: .../start-control?id=...
-#    10:05  "practice" link, 1st time
+#    10:02  "practice" link, 1st time
 #             condition 1: .../practice-intervention?id=...
 #             condition 2: .../practice-control?id=...
-#    10:08  "practice" link, 2nd time (same link as at 10:05)
-#    10:12  "final" link: the same url for both conditions (.../final?id=...)
+#    10:04  "practice" link, 2nd time (same link as at 10:02)
+#    10:06  "final" link: the same url for both conditions (.../final?id=...)
 #
 #  [ ]  2. One of them gets the links of condition 1, the other one those of
 #          condition 2. It is random who gets which.
@@ -180,7 +180,7 @@ surveys:
       message: "Time for today's exercise!"
       schedule:
         surveyDays: [0]                 # on the day of subscription
-        delayMinutesAfterWakeup: [5, 8]   # 2 links: 5 and 8 minutes after the wake-up time
+        delayMinutesAfterWakeup: [2, 4]   # 2 links: 2 and 4 minutes after the wake-up time
 
   end:
     - name: "final"
@@ -188,7 +188,7 @@ surveys:
       message: "You made it! Here is the final survey."
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: 12
+        delayMinutesAfterWakeup: 6
 
 # Only the texts that differ from the default texts of the bot.
 texts:

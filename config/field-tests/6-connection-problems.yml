@@ -247,7 +247,7 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 28
       reminder:                         # part D
-        delayHours: 1                   # 1 hour after the link (whole hours only)
+        delayHours: 1                   # 1 hour after the link (newer than v3.0.0: or delayMinutes: 5)
         message: "Have you already filled out the final survey?"
 
 texts:

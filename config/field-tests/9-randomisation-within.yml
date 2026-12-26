@@ -10,7 +10,7 @@
 #    - mode "parameter_only": the link is always sent and contains the result
 #    - the results in the file prompts.csv
 #
-#  TIME NEEDED:  about 20 minutes
+#  TIME NEEDED:  about 15 minutes
 #  TESTERS:      1 person with Telegram on their phone; more people = more draws to look at
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -67,13 +67,14 @@
 #  Every tester:
 #  [ ]  1. Sends /subscribe and enters the CURRENT time as the wake-up time, e.g. 10:00.
 #          -> The "start" link comes right away.
-#  [ ]  2. 3, 6 and 9 minutes after the wake-up time: mode "choose".
+#  [ ]  2. 2, 4 and 6 minutes after the wake-up time: mode "choose".
 #          -> Each time, EITHER "ACTIVITY" OR "NO ACTIVITY" arrives. The address contains
 #             the name of the survey (q=activity or q=control).
-#  [ ]  3. 4, 7 and 10 minutes after the wake-up time: mode "send_or_skip".
+#  [ ]  3. 3, 5 and 7 minutes after the wake-up time: mode "send_or_skip".
 #          -> Each time, "TIP" arrives, or nothing. Both are right.
-#  [ ]  4. 5, 8 and 11 minutes after the wake-up time: mode "parameter_only".
-#          -> "DIARY" always arrives. The address contains the code w=v1 or w=v2.
+#  [ ]  4. At the same times as "TIP": mode "parameter_only".
+#          -> "DIARY" always arrives, so you notice when "TIP" was left out. The address
+#             contains the code w=v1 or w=v2.
 #
 #  On the computer running the bot:
 #  [ ]  5. The log has one line per draw, e.g.
@@ -150,7 +151,7 @@ surveys:
       message: "ACTIVITY: please do the short exercise and answer the questions."
       schedule:
         surveyDays: [0]                    # 0 = the day of the subscription
-        delayMinutesAfterWakeup: [3, 6, 9]
+        delayMinutesAfterWakeup: [2, 4, 6]
       randomisation:
         mode: "choose"
         probability: 0.5                   # probability of w=1
@@ -161,7 +162,7 @@ surveys:
       message: "TIP: take a short break."
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: [4, 7, 10]
+        delayMinutesAfterWakeup: [3, 5, 7]
       randomisation:
         mode: "send_or_skip"
         probability: 0.5
@@ -171,7 +172,7 @@ surveys:
       message: "DIARY: please answer a few questions."
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: [5, 8, 11]
+        delayMinutesAfterWakeup: [3, 5, 7]
       randomisation:
         mode: "parameter_only"
         probability: 0.5

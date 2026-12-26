@@ -11,7 +11,7 @@
 #    - consecutive participant numbers with a prefix: P01, P02, ...
 #    - a participant limit
 #
-#  TIME NEEDED:  about 15 minutes
+#  TIME NEEDED:  about 10 minutes
 #  TESTERS:      2 or more people with Telegram on their phone; best with 4 or 5
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -67,8 +67,8 @@
 #
 #  Every tester, one after the other:
 #  [ ]  1. Sends /subscribe and enters the CURRENT time as the wake-up time, e.g. 10:00.
-#          -> The "start" link comes right away, "checkIn" 3 minutes and "final"
-#             6 minutes after the wake-up time.
+#          -> The "start" link comes right away, "checkIn" 2 minutes and "final"
+#             4 minutes after the wake-up time.
 #  [ ]  2. Looks at the address of the links (example.com shows it in the address bar):
 #          - "q" is the name of the survey: start, checkIn, final.
 #          - "r" is the participant number: P01 for the first tester, P02 for the
@@ -156,7 +156,7 @@ surveys:
       message: "CHECK-IN: how are you right now?"
       schedule:
         surveyDays: [0]                    # 0 = the day of the subscription
-        delayMinutesAfterWakeup: 3
+        delayMinutesAfterWakeup: 2
       surveyCommand: true                  # /survey sends this link
 
   end:
@@ -164,7 +164,7 @@ surveys:
       message: "FINAL: this is the last link."
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: 6
+        delayMinutesAfterWakeup: 4
 
 texts:
   welcome: "Welcome to field test 8! Send /subscribe to take part."
