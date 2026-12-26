@@ -80,3 +80,21 @@ class KeyboardBuilder:
             menu.append(list(footer_buttons))
 
         return menu
+
+    @staticmethod
+    def generate_weekday_markup(names: Sequence[str], chosen: Sequence[int], done: str,
+                                prefix: str) -> InlineKeyboardMarkup:
+        """
+        Buttons to choose weekdays: one per day, with a check mark if it is chosen, and one to finish.
+
+        :param names: the names of the weekdays from Monday to Sunday
+        :param chosen: the chosen weekdays (0 = Monday)
+        :param done: the text of the button that finishes the choice
+        :param prefix: the data of a button is this text and the number of the day or "done"
+        """
+        buttons = [
+            InlineKeyboardButton(text=f"✅ {name}" if day in chosen else name, callback_data=f"{prefix}{day}")
+            for day, name in enumerate(names)
+        ]
+        return InlineKeyboardMarkup(KeyboardBuilder.build_menu(
+            buttons, n_cols=4, footer_buttons=[InlineKeyboardButton(text=done, callback_data=f"{prefix}done")]))

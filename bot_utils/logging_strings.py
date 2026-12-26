@@ -34,6 +34,19 @@ SUBSCRIPTION_ASK = "Subscription ask {}: {}"
 SUBSCRIPTION_TIMEZONE = "Timezone"
 SUBSCRIPTION_TIME_CALC = "Wakeup time"
 SUBSCRIPTION_CONDITION = "Condition"
+SUBSCRIPTION_WORKING_DAYS = "Working days"
+SUBSCRIPTION_WORK_START = "Start of work"
+SUBSCRIPTION_GOT_WORKING_DAYS = "Got working days for {}: {}"
+SUBSCRIPTION_GOT_WORK_START = "Got start of work for {}: {}"
+SU_NO_DATES = "No dates of {} for {}, because none of its days is on a matching weekday"
+TIME_SHIFT_TOO_LARGE = (
+    "'randomTimeShiftMinutes' of {} is {}, but its dates are partly only {} minutes apart. A link can therefore "
+    "come before the one of an earlier date. With at most {}, this cannot happen."
+)
+END_BEFORE_LAST_DAILY = (
+    "{} can come before the last link of {}: {} counts only matching days, which makes the study longer. "
+    "Use the same 'weekdays' and 'countOnlyMatchingDays: true' for both, or a later day."
+)
 SUBSCRIPTION_TIMEZONE_DELTA = "Got timezone delta for {}: {}"
 SUBSCRIPTION_WAKEUP_TIME = "Got wakeup time for {}: {}"
 SUBSCRIPTION_GOT_CONDITION = "Got condition for {}: {}"

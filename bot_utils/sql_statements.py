@@ -163,13 +163,17 @@ CREATE TABLE IF NOT EXISTS participants (
     is_active INTEGER NOT NULL DEFAULT 1,
     unsubscribed_at TEXT,
     condition INTEGER,
-    wakeup_time TEXT
+    wakeup_time TEXT,
+    working_days TEXT,
+    work_start TEXT
 );
 """
 
 PARTICIPANT_MIGRATION_COLUMNS = {
     "condition": "ALTER TABLE participants ADD COLUMN condition INTEGER",
     "wakeup_time": "ALTER TABLE participants ADD COLUMN wakeup_time TEXT",
+    "working_days": "ALTER TABLE participants ADD COLUMN working_days TEXT",   # e.g. "Mon,Tue,Fri"
+    "work_start": "ALTER TABLE participants ADD COLUMN work_start TEXT",
 }
 
 CREATE_TABLE_OUTBOUND_MESSAGES = """
@@ -556,15 +560,19 @@ INSERT INTO participants (
     is_active,
     unsubscribed_at,
     condition,
-    wakeup_time
+    wakeup_time,
+    working_days,
+    work_start
 )
-VALUES (?, ?, ?, 1, NULL, ?, ?)
+VALUES (?, ?, ?, 1, NULL, ?, ?, ?, ?)
 ON CONFLICT(chat_id) DO UPDATE SET
     last_registered_at=excluded.last_registered_at,
     is_active=1,
     unsubscribed_at=NULL,
     condition=excluded.condition,
-    wakeup_time=excluded.wakeup_time
+    wakeup_time=excluded.wakeup_time,
+    working_days=excluded.working_days,
+    work_start=excluded.work_start
 """
 
 MARK_PARTICIPANT_UNSUBSCRIBED = """
@@ -625,6 +633,8 @@ SELECT
     {HAS_OPEN_SURVEY_DATES} AS has_open_survey_dates,
     participants.condition,
     participants.wakeup_time,
+    participants.working_days,
+    participants.work_start,
     offsets.offset AS time_offset,
     participant_numbers.code AS participant_number,
     COUNT(outbound_messages.id) AS message_count,

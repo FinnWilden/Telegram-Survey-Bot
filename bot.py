@@ -34,7 +34,7 @@ import yaml
 from rich.console import Console
 from rich.highlighter import NullHighlighter
 from rich.logging import RichHandler
-from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
+from telegram import Bot, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
@@ -64,6 +64,7 @@ from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
+from bot_utils.schedule_check import ends_too_early, largest_safe_shift, shift_overtakes
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
 from bot_utils.startup_errors import (
     ConnectionReporter,
@@ -78,6 +79,7 @@ from bot_utils.startup_errors import (
     wait_before_window_closes,
 )
 from bot_utils.time_util import TimeUtil
+from bot_utils.weekdays import format_weekdays, split_weekday_names
 from bot_utils.logging_strings import *
 
 
@@ -162,6 +164,11 @@ NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the
 TIMEZONE_STATE = 0
 TIME_STATE = 1
 CONDITION_STATE = 2
+WORKING_DAYS_STATE = 3
+WORK_START_STATE = 4
+WORKING_DAYS_DATA = "WORKDAY_"  # start of the data of the buttons for the working days
+CHOSEN_WORKING_DAYS = "chosen_working_days"    # user_data: the weekdays with a check mark, until "Done"
+TIME_REGEX = r"^(0[0-9]|1[0-9]|2[0-3]|[0-9]):[0-5][0-9]$"
 SUBSCRIPTION_ANSWERS = "subscription_answers"  # user_data: question (state) -> answer, until the last one
 ER_YES = "ER_YES"
 ER_NO = "ER_NO"
@@ -260,15 +267,7 @@ def init_handlers(app: Application) -> None:
         app.add_handler(CommandHandler(
             "export", send_analysis_files, filters=filters.ChatType.PRIVATE & filters.User(user_id=admin_ids)))
 
-    # also without reminders in the config: answers to reminders sent before a config change
-    # still remove the question
-    app.add_handler(CallbackQueryHandler(handle_reminder_callback))
-
-    if (
-        config_handler.config.asks_wakeup_time
-        or config_handler.config.participantsEnterCondition
-        or config_handler.config.useTimeZoneCalculation
-    ):
+    if next_question({}) is not None:
         states: dict[int, list[BaseHandler]] = {}
 
         if config_handler.config.useTimeZoneCalculation:
@@ -280,18 +279,34 @@ def init_handlers(app: Application) -> None:
             states[CONDITION_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_condition)]
 
         if config_handler.config.asks_wakeup_time:
-            regex_str = r"^(0[0-9]|1[0-9]|2[0-3]|[0-9]):[0-5][0-9]$"
-            states[TIME_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_wakeup_time)]
+            states[TIME_STATE] = [MessageHandler(filters.Regex(TIME_REGEX), subscribe_wakeup_time)]
 
-        app.add_handler(
-            ConversationHandler(
-                entry_points=[subscribe_handler],
-                states=states,
-                fallbacks=[MessageHandler(filters.ALL, subscribe_wakeup_time_fallback)],
+        if config_handler.config.surveys.uses_work_start:
+            states[WORK_START_STATE] = [MessageHandler(filters.Regex(TIME_REGEX), subscribe_work_start)]
+
+        entry_points: list[BaseHandler] = [subscribe_handler]
+        if config_handler.config.surveys.uses_working_days:
+            buttons = f"^{WORKING_DAYS_DATA}"
+            states[WORKING_DAYS_STATE] = [CallbackQueryHandler(subscribe_working_days, pattern=buttons)]
+            # the bot was restarted in the middle of a subscription, so it begins again
+            entry_points.append(CallbackQueryHandler(restart_subscription, pattern=buttons))
+
+        with warnings.catch_warnings():
+            # PTB explains that buttons belong to the chat, not to one message; this is intended
+            warnings.filterwarnings("ignore", message="If 'per_message=False'")
+            app.add_handler(
+                ConversationHandler(
+                    entry_points=entry_points,
+                    states=states,
+                    fallbacks=[MessageHandler(filters.ALL, subscribe_wakeup_time_fallback)],
+                )
             )
-        )
     else:
         app.add_handler(subscribe_handler)
+
+    # also without reminders in the config: answers to reminders sent before a config change
+    # still remove the question. After the subscription, which has buttons of its own.
+    app.add_handler(CallbackQueryHandler(handle_reminder_callback))
 
     # Must be the last handler: it gets every new message none of the others is responsible for.
     # In a group, the bot stays silent, because messages there are not meant for it.
@@ -397,6 +412,7 @@ def overview_settings() -> dict[str, object]:
         "participant_number_digits": config.participantNumberDigits if config.useParticipantNumbers else None,
         "language": config.language,
         "first_condition": config.first_condition,
+        "shows_work": config.surveys.uses_working_days or config.surveys.uses_work_start,
     }
 
 
@@ -410,6 +426,7 @@ def schedule_notifications() -> None:
 
     warn_about_telegram_delete_limit()
     warn_about_link_overlaps()
+    warn_about_schedules()
     warn_about_missing_prompt_ids()
 
     # readable copies of the operator console in the export folder, written at startup and every minute
@@ -562,6 +579,23 @@ def warn_about_link_overlaps() -> None:
         return
     if overlaps:
         logging.warning(LINKS_OVERLAP.format("; ".join(overlap.describe() for overlap in overlaps)))
+
+
+def warn_about_schedules() -> None:
+    """
+    Warn when the dates of the surveys can come in a wrong order.
+    """
+    surveys = config_handler.config.surveys
+    try:
+        for survey in surveys.scheduled():
+            gap = shift_overtakes(survey.schedule)
+            if gap is not None:
+                logging.warning(TIME_SHIFT_TOO_LARGE.format(
+                    survey.describe(), survey.schedule.randomTimeShiftMinutes, gap, largest_safe_shift(gap)))
+        for end, daily in ends_too_early(surveys):
+            logging.warning(END_BEFORE_LAST_DAILY.format(end.describe(), daily.describe(), f"'{daily.name}'"))
+    except (ValueError, TypeError, OverflowError) as err:  # only a hint, like in warn_about_link_overlaps
+        logging.debug("Could not check the order of the survey dates: %s", err)
 
 
 def warn_about_missing_prompt_ids() -> None:
@@ -816,6 +850,7 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     logging.info(SUBSCRIPTION_HANDLE.format(chat_id))
 
     context.user_data[SUBSCRIPTION_ANSWERS] = {}
+    context.user_data.pop(CHOSEN_WORKING_DAYS, None)
     return await continue_subscription(context, chat_id)
 
 
@@ -845,6 +880,8 @@ def next_question(answers: dict[int, object]) -> int | None:
     questions = (
         (TIMEZONE_STATE, config.useTimeZoneCalculation),
         (TIME_STATE, config.asks_wakeup_time),
+        (WORKING_DAYS_STATE, config.surveys.uses_working_days),
+        (WORK_START_STATE, config.surveys.uses_work_start),
         (CONDITION_STATE, config.participantsEnterCondition),
     )
     return next((state for state, needed in questions if needed and state not in answers), None)
@@ -869,12 +906,28 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     log_msg, text = {
         TIMEZONE_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} (YYYY.MM.DD-HH:MM)"),
         TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)"),
+        WORKING_DAYS_STATE: (SUBSCRIPTION_WORKING_DAYS, texts.subscribe_working_days),
+        WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)"),
         CONDITION_STATE: (SUBSCRIPTION_CONDITION,
                           f"{texts.subscribe_condition} (0-{config_handler.get_condition_count() - 1})"),
     }[state]
     context.user_data["subscribe_state"] = state
-    await subscribe_ask(context, chat_id, log_msg, text)
+    buttons = working_days_markup(context) if state == WORKING_DAYS_STATE else None
+    await subscribe_ask(context, chat_id, log_msg, text, buttons)
     return state
+
+
+def working_days_markup(context: ContextTypes.DEFAULT_TYPE) -> InlineKeyboardMarkup:
+    """
+    The buttons for the working days, with a check mark at the days chosen so far.
+    """
+    texts = config_handler.config.texts
+    return KeyboardBuilder.generate_weekday_markup(
+        split_weekday_names(texts.weekday_names),
+        context.user_data.get(CHOSEN_WORKING_DAYS, ()),
+        texts.working_days_done,
+        WORKING_DAYS_DATA,
+    )
 
 
 async def subscribe_rejected(
@@ -896,12 +949,13 @@ async def subscribe_ask(
     chat_id: int,
     log_msg: str,
     usr_msg: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
 ) -> None:
     """
     Sends the next subscription question.
     """
     logging.debug(SUBSCRIPTION_ASK.format(chat_id, log_msg))
-    msg = await send_tracked_message(context.bot, chat_id, usr_msg)
+    msg = await send_tracked_message(context.bot, chat_id, usr_msg, reply_markup=reply_markup)
     db_handler.insert_message_id(chat_id, msg.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time())
 
 
@@ -957,6 +1011,73 @@ async def subscribe_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TY
     return await continue_subscription(context, chat_id)
 
 
+async def subscribe_work_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles the time at which the user usually starts work.
+    """
+    chat_id = update.effective_chat.id
+    remember_subscribe_answer(update)
+    work_start: time = TimeUtil.get_time_from_str(update.message.text)
+    logging.info(SUBSCRIPTION_GOT_WORK_START.format(chat_id, work_start))
+    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[WORK_START_STATE] = work_start
+    return await continue_subscription(context, chat_id)
+
+
+async def subscribe_working_days(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles the buttons for the working days: a tap on a day adds or removes its check mark, and
+    the last button finishes the question.
+    """
+    query = update.callback_query
+    chat_id = update.effective_chat.id
+    texts = config_handler.config.texts
+    chosen: set[int] = context.user_data.setdefault(CHOSEN_WORKING_DAYS, set())
+    button = query.data.removeprefix(WORKING_DAYS_DATA)
+
+    if button.isdigit():
+        chosen ^= {int(button)}
+        await query.answer()
+        await edit_question(query, reply_markup=working_days_markup(context))
+        return WORKING_DAYS_STATE
+
+    if not chosen:
+        await query.answer(texts.working_days_missing, show_alert=True)
+        return WORKING_DAYS_STATE
+
+    await query.answer()
+    names = format_weekdays(chosen, split_weekday_names(texts.weekday_names), ", ")
+    await edit_question(query, text=f"{texts.subscribe_working_days}\n✅ {names}")
+    logging.info(SUBSCRIPTION_GOT_WORKING_DAYS.format(chat_id, format_weekdays(chosen)))
+    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[WORKING_DAYS_STATE] = sorted(chosen)
+    del context.user_data[CHOSEN_WORKING_DAYS]
+    return await continue_subscription(context, chat_id)
+
+
+async def edit_question(query: CallbackQuery, text: str | None = None,
+                        reply_markup: InlineKeyboardMarkup | None = None) -> None:
+    """
+    Changes the buttons of a question, or replaces it with a text without buttons. The answer
+    counts even if this does not work, e.g. because the same button was tapped twice.
+    """
+    try:
+        if text is None:
+            await query.edit_message_reply_markup(reply_markup)
+        else:
+            await query.edit_message_text(text)
+    except TelegramError as err:
+        logging.debug("Could not change a question: %s", err)
+
+
+async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles a button of a subscription that is not running any more, e.g. because the bot was
+    restarted: the subscription begins again.
+    """
+    await update.callback_query.answer()
+    await edit_question(update.callback_query, reply_markup=None)
+    return await subscribe(update, context)
+
+
 async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
     Handles the condition number entered by the user.
@@ -995,9 +1116,19 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
         condition = config_handler.get_condition()
     wakeup_time: time | None = answers.get(TIME_STATE)
 
-    db_handler.register_participant(chat_id, condition, wakeup_time.strftime("%H:%M") if wakeup_time else None)
+    work_start: time | None = answers.get(WORK_START_STATE)
+    working_days: list[int] | None = answers.get(WORKING_DAYS_STATE)
+
+    db_handler.register_participant(
+        chat_id,
+        condition,
+        wakeup_time.strftime("%H:%M") if wakeup_time else None,
+        format_weekdays(working_days) if working_days else None,
+        work_start.strftime("%H:%M") if work_start else None,
+    )
     prompts = db_handler.add_start_prompts(chat_id, [survey.name for survey in config.surveys.start], condition)
-    schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast, wakeup_time)
+    schedule_util.add_new_subscriber(
+        chat_id, condition, send_notification_broadcast, wakeup_time, work_start, working_days)
 
     logging.info(SUBSCRIPTION_FINISHED.format(chat_id))
     await delete_links_before_new_link([chat_id], None, bot=context.bot)

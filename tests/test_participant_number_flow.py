@@ -49,7 +49,7 @@ class FakeTelegramBot:
 
     async def _send_message(self, chat_id, text, reply_markup=None):
         url = reply_markup.inline_keyboard[0][0].url if reply_markup is not None else None
-        self.sent.append(SimpleNamespace(chat_id=chat_id, text=text, url=url))
+        self.sent.append(SimpleNamespace(chat_id=chat_id, text=text, url=url, markup=reply_markup))
         return SimpleNamespace(message_id=next(self._message_ids))
 
     def urls_for(self, chat_id):

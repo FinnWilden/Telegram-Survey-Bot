@@ -193,6 +193,7 @@ class ConsoleDashboard:
         new_survey: Callable[[], str] | None = None,
         language: str = DEFAULT_LANGUAGE,
         first_condition: int = 0,
+        shows_work: bool = False,
     ) -> None:
         """
         :param participant_number_digits: configured length of the participant numbers (0: consecutive
@@ -201,11 +202,13 @@ class ConsoleDashboard:
             confirmation); returns a short note where the old survey was saved
         :param language: language of all labels, see OPERATOR_TEXTS
         :param first_condition: number shown for the first condition, see Config.first_condition
+        :param shows_work: True when the study asks for the working days or the start of work
         """
         self.db_handler = db_handler
         self.console = console
         self.participant_number_digits = participant_number_digits
         self.first_condition = first_condition
+        self.shows_work = shows_work
         self.new_survey = new_survey
         self.texts = OPERATOR_TEXTS[language]
         self.view = "dashboard"
@@ -398,6 +401,11 @@ class ConsoleDashboard:
             ("condition", texts.column_condition, "right", lambda p: self._format_optional(
                 None if p["condition"] is None else p["condition"] + self.first_condition)),
             ("wakeup_time", texts.column_wakeup_time, "left", lambda p: self._format_optional(p["wakeup_time"])),
+            *([
+                ("working_days", texts.column_working_days, "left",
+                 lambda p: self._format_optional(p["working_days"])),
+                ("work_start", texts.column_work_start, "left", lambda p: self._format_optional(p["work_start"])),
+            ] if self.shows_work else []),
             ("offset", texts.column_offset, "right", lambda p: self._format_offset(p["time_offset"])),
             ("messages", texts.column_messages, "right", lambda p: str(p["message_count"])),
             ("last_message", texts.column_last_message, "left",

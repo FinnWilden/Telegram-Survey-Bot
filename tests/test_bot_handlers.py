@@ -286,7 +286,7 @@ async def test_subscribe_wakeup_time_finishes_subscription(
     assert args[1] == 1
     assert args[3].hour == 6
     assert args[3].minute == 30
-    bot.db_handler.register_participant.assert_called_once_with(123, 1, "06:30")
+    bot.db_handler.register_participant.assert_called_once_with(123, 1, "06:30", None, None)
     assert context.user_data == {}
 
 
@@ -312,8 +312,8 @@ async def test_all_questions_are_asked_before_anything_is_planned(
     update.message.text = "2"
     assert await bot.subscribe_condition(update, context) == ConversationHandler.END
 
-    mock_db_handler.register_participant.assert_called_once_with(123, 2, "06:30")
-    chat_id, condition, _, wakeup_time = mock_schedule_util.add_new_subscriber.call_args.args
+    mock_db_handler.register_participant.assert_called_once_with(123, 2, "06:30", None, None)
+    chat_id, condition, _, wakeup_time, *_ = mock_schedule_util.add_new_subscriber.call_args.args
     assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 2, "06:30")
     assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
         "Timezone? (YYYY.MM.DD-HH:MM)", "Wakeup time? (HH:MM)", "Condition? (0-2)", "start message"]

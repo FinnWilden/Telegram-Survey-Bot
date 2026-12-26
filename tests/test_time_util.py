@@ -10,6 +10,7 @@ from bot_utils.time_util import TimeUtil
 
 def test_get_time_from_str():
     assert TimeUtil.get_time_from_str("06:30") == time(6, 30)
+    assert TimeUtil.get_time_from_str("6:30") == time(6, 30)  # also accepted as an answer to the bot
 
 
 def test_get_date_time():

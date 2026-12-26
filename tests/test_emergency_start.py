@@ -290,7 +290,8 @@ async def test_bot_start_passes_the_functions_and_the_language(monkeypatch):
 
     import bot
 
-    config = SimpleNamespace(useParticipantNumbers=False, language="de", first_condition=0)
+    config = SimpleNamespace(useParticipantNumbers=False, language="de", first_condition=0,
+                             surveys=SimpleNamespace(uses_working_days=False, uses_work_start=False))
     monkeypatch.setattr(bot, "config_handler", SimpleNamespace(config=config), raising=False)
     monkeypatch.setattr(bot, "db_handler", Mock(), raising=False)
     monkeypatch.setattr(bot, "schedule_util", Mock(), raising=False)

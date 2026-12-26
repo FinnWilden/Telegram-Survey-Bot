@@ -210,7 +210,9 @@ class ScheduleUtil:
                            chat_id: int,
                            condition: int,
                            exec_function: Callable,
-                           wakeup_time: time | None = None) -> None:
+                           wakeup_time: time | None = None,
+                           work_start: time | None = None,
+                           working_days: list[int] | None = None) -> None:
         """
         Plans all daily and end surveys of a new subscriber. Dates that are already over are
         stored, but never sent.
@@ -219,6 +221,8 @@ class ScheduleUtil:
         :param condition: The condition of the new subscriber
         :param exec_function: The execution function (send_notification_broadcast)
         :param wakeup_time: The wake-up time of the new subscriber
+        :param work_start: When the new subscriber usually starts work
+        :param working_days: The working days of the new subscriber (0 = Monday)
         :return: None
         """
         time_offset = self.db_handler.get_time_offset(chat_id)
@@ -228,25 +232,34 @@ class ScheduleUtil:
 
         now = datetime.now()
         for survey in self.config.surveys.scheduled():
-            date_times = self.survey_date_times(survey, wakeup_time, time_offset)
+            date_times = self.survey_date_times(survey, wakeup_time, time_offset, work_start, working_days)
+            if not date_times:
+                self.logger.warning(SU_NO_DATES.format(survey.describe(), chat_id))
             self.db_handler.insert_survey_dates(
                 chat_id, survey.survey_type, survey.name, date_times, condition, skip_until=now
             )
             self.add_jobs_from_list([date for date in date_times if date > now], exec_function, survey)
 
     @staticmethod
-    def survey_date_times(survey: Survey, wakeup_time: time | None, offset: int = 0) -> list[datetime]:
+    def survey_date_times(survey: Survey,
+                          wakeup_time: time | None,
+                          offset: int = 0,
+                          work_start: time | None = None,
+                          working_days: list[int] | None = None) -> list[datetime]:
         """
         The dates and times of a daily or end survey for a participant who subscribes now.
 
         :param survey: the survey
         :param wakeup_time: the wake-up time of the participant
         :param offset: the time zone offset of the participant
+        :param work_start: when the participant usually starts work
+        :param working_days: the working days of the participant
         :return: list of datetimes
         """
         if survey.schedule.useTimeCalculation and wakeup_time is None:
             raise BotScheduleError("Wakeup time is required when useTimeCalculation is enabled.")
-        return TimeUtil.survey_date_times(survey.schedule, wakeup_time, offset)
+        return TimeUtil.survey_date_times(
+            survey.schedule, wakeup_time, offset, work_start=work_start, working_days=working_days)
 
     def assign_condition(self, chat_id: int) -> bool:
         """

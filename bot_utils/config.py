@@ -42,6 +42,7 @@ from bot_utils.randomisation import (
     SurveyRandomisation,
     read_probabilities,
 )
+from bot_utils.weekdays import WORKING_DAYS, parse_weekdays
 
 
 # Placeholder in the survey urls that is replaced by the participant's number. It may stand
@@ -120,7 +121,11 @@ SCHEDULE_KEYS = (
     "surveysPerDay",
     "delayMinutesBetweenSurveys",
     "randomTimeShiftMinutes",
+    "delayMinutesAfterWorkStart",
+    "weekdays",
+    "countOnlyMatchingDays",
 )
+WORK_START_KEY = "delayMinutesAfterWorkStart"
 # Settings of a schedule that calculates the times from the wake-up time. The last two are no
 # longer needed, see _SurveyParser._wakeup_delays.
 WAKEUP_TIME_KEYS = ("delayMinutesAfterWakeup", "surveysPerDay", "delayMinutesBetweenSurveys")
@@ -130,6 +135,9 @@ REMINDER_KEYS = ("enabled", "delayHours", "message")
 # Older configs have these two settings in a block of their own, see Config._read_former_block
 FORMER_BLOCK = "linkDeletionSettings"
 FORMER_BLOCK_KEYS = ("deleteOldLinksBeforeNewLink", "deleteSubscriptionSetupMessages")
+
+# The start of work is one time for all days, so a later survey could belong to the next working day
+MAX_WORK_START_DELAY = 24 * 60 - 1
 
 # Settings of the config format before the 'surveys' section existed. A config that still
 # contains one of them is rejected with an explanation (see startup_errors.old_config_format).
@@ -241,8 +249,9 @@ class SurveySchedule:
     When a daily or end survey is sent.
 
     Days: 'surveyDays' after the subscription (useDayCalculation) or fixed 'dates'.
-    Times: after the participant's wake-up time (useTimeCalculation) or fixed 'times',
-    which are the same on every day.
+    Times: after the participant's wake-up time (useTimeCalculation), after their usual start of
+    work, or fixed 'times', which are the same on every day.
+    'weekdays' leaves out all other days. The weekday is the one on the participant's clock.
     The config may leave out both switches; they then follow from the other settings.
     """
     useDayCalculation: bool
@@ -252,6 +261,18 @@ class SurveySchedule:
     times: list[time] = field(default_factory=list)
     delayMinutesAfterWakeup: list[int] = field(default_factory=list)   # one entry per survey of the day
     randomTimeShiftMinutes: int = 0
+    delayMinutesAfterWorkStart: list[int] = field(default_factory=list)
+    weekdays: list[int] | None = None        # 0 = Monday; None: every day
+    workingDays: bool = False                # weekdays: "workingDays", the days the participant chose
+    countOnlyMatchingDays: bool = False      # 'surveyDays' count only days that match 'weekdays'
+
+    @property
+    def filters_days(self) -> bool:
+        return self.workingDays or self.weekdays is not None
+
+    @property
+    def uses_work_start(self) -> bool:
+        return bool(self.delayMinutesAfterWorkStart)
 
 
 @dataclass
@@ -391,6 +412,20 @@ class Surveys:
         True when the participants are asked for their wake-up time at subscription.
         """
         return any(survey.schedule.useTimeCalculation for survey in self.scheduled() if survey.schedule)
+
+    @property
+    def uses_work_start(self) -> bool:
+        """
+        True when the participants are asked for their usual start of work at subscription.
+        """
+        return any(survey.schedule.uses_work_start for survey in self.scheduled() if survey.schedule)
+
+    @property
+    def uses_working_days(self) -> bool:
+        """
+        True when the participants are asked for their working days at subscription.
+        """
+        return any(survey.schedule.workingDays for survey in self.scheduled() if survey.schedule)
 
     @property
     def has_reminders(self) -> bool:
@@ -644,10 +679,12 @@ class _SurveyParser:
             missing="'schedule' does not say on which days the survey is sent. Add 'surveyDays' (days after the "
                     "subscription, e.g. surveyDays: [1, 2, 3]) or 'dates' (e.g. dates: [\"2027-03-25\"]).",
         )
-        use_time = self._time_model(
+        after_work_start = WORK_START_KEY in value
+        use_time = None if after_work_start else self._time_model(
             value, "useTimeCalculation", if_true=WAKEUP_TIME_KEYS, if_false=("times",),
             missing="'schedule' does not say at which times the survey is sent. Add 'times' (e.g. times: "
-                    "[\"10:00\", \"18:30\"]) or 'delayMinutesAfterWakeup' (minutes after the wake-up time).",
+                    "[\"10:00\", \"18:30\"]), 'delayMinutesAfterWakeup' (minutes after the wake-up time) or "
+                    f"'{WORK_START_KEY}' (minutes after the start of work).",
         )
         schedule = SurveySchedule(useDayCalculation=bool(use_day), useTimeCalculation=bool(use_time))
 
@@ -666,8 +703,52 @@ class _SurveyParser:
             for key in WAKEUP_TIME_KEYS:
                 self._not_used(value, key, "useTimeCalculation: true")
 
+        if after_work_start:
+            for key in ("useTimeCalculation", "times", *WAKEUP_TIME_KEYS):
+                if key in value:
+                    self.error(f"'schedule.{WORK_START_KEY}' and 'schedule.{key}' cannot be used together. "
+                               "Remove one of them.")
+            schedule.delayMinutesAfterWorkStart = self._work_start_delays(value[WORK_START_KEY])
+
         schedule.randomTimeShiftMinutes = self._int(value, "randomTimeShiftMinutes", where, minimum=0, default=0)
+        self._weekday_filter(value, schedule)
         return schedule
+
+    def _work_start_delays(self, value: object) -> list[int]:
+        delays = value if isinstance(value, list) else [value]
+        if not delays or not all(is_whole_number(item, 0, MAX_WORK_START_DELAY) for item in delays):
+            self.error(f"'schedule.{WORK_START_KEY}' must be a whole number from 0 to {MAX_WORK_START_DELAY}, or a "
+                       f"list such as {WORK_START_KEY}: [0, 240]. It says how many minutes after the usual start of "
+                       "work the survey is sent.")
+            return []
+        self._no_duplicates(WORK_START_KEY, delays, [str(item) for item in delays])
+        return sorted(delays)
+
+    def _weekday_filter(self, data: dict, schedule: SurveySchedule) -> None:
+        """
+        Read 'weekdays' and 'countOnlyMatchingDays' into the schedule.
+        """
+        value = data.get("weekdays")
+        if value == WORKING_DAYS:
+            schedule.workingDays = True
+        elif value is not None:
+            try:
+                schedule.weekdays = parse_weekdays(value)
+            except ValueError as err:
+                self.error(f"'schedule.weekdays' must be weekdays such as \"Mon-Fri\" or [\"Mon\", \"Wed\"], or "
+                           f"\"{WORKING_DAYS}\" for the days the participant chooses when subscribing, but it "
+                           f"contains {err.args[0]!r}.")
+                return
+
+        schedule.countOnlyMatchingDays = bool(self._bool(data, "countOnlyMatchingDays", "schedule.", default=False))
+        if schedule.countOnlyMatchingDays and value is None:
+            self.error("'schedule.countOnlyMatchingDays' is only used with 'weekdays'. Add 'weekdays', or remove it.")
+        elif schedule.countOnlyMatchingDays and schedule.dates:
+            self.error("'schedule.countOnlyMatchingDays' is only used with 'surveyDays', because 'dates' are not "
+                       "counted. Remove it.")
+        if schedule.dates and schedule.weekdays is not None and not any(
+                day.weekday() in schedule.weekdays for day in schedule.dates):
+            self.error("this survey is never sent, because none of the 'dates' is on one of the 'weekdays'.")
 
     def _time_model(self, data: dict, switch: str, if_true: tuple[str, ...], if_false: tuple[str, ...],
                     missing: str) -> bool | None:
@@ -875,6 +956,11 @@ class Texts:
     subscribe_already: str
     subscribe_max_participants: str
     subscribe_wakeup_time: str
+    subscribe_working_days: str
+    working_days_done: str
+    working_days_missing: str
+    weekday_names: str
+    subscribe_work_start: str
     subscribe_condition: str
     subscribe_timezone: str
     unsubscribe: str
