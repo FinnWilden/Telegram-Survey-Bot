@@ -188,7 +188,8 @@ def test_unknown_section_is_reported(config_dict):
         Config(**config_dict(surveys=data))
 
     assert exc_info.value.message_list == [
-        "'surveys' contains the unknown section 'weekly'. Allowed are 'start', 'daily' and 'end'."
+        "'surveys' contains the unknown section 'weekly'. Allowed are 'start', 'daily' and 'end', "
+        "and 'alternative' for surveys that are sent instead of another one."
     ]
 
 

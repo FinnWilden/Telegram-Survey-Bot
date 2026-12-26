@@ -25,13 +25,22 @@ from datetime import date, datetime, time
 from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
-from bot_utils.conditions import Conditions, is_whole_number, parse_conditions
+from bot_utils.conditions import Conditions, is_whole_number, parse_codes, parse_conditions
 from bot_utils.default_texts import (
     DEFAULT_HELP_TEXTS,
     DEFAULT_LANGUAGE,
     DEFAULT_REMINDER_MESSAGES,
     DEFAULT_TEXTS,
     LANGUAGES,
+)
+from bot_utils.randomisation import (
+    CHOOSE,
+    MODES,
+    PARAMETER_ONLY,
+    RANDOMISATION_KEYS,
+    WITHIN_VALUES,
+    SurveyRandomisation,
+    read_probabilities,
 )
 
 
@@ -45,7 +54,18 @@ PROMPT_PLACEHOLDER = "{prompt}"
 SURVEY_PLACEHOLDER = "{survey}"
 # Replaced by the condition's code, or its number without 'conditions.codes'
 CONDITION_PLACEHOLDER = "{condition}"
-PLACEHOLDERS = (PARTICIPANT_PLACEHOLDER, PROMPT_PLACEHOLDER, SURVEY_PLACEHOLDER, CONDITION_PLACEHOLDER)
+# Replaced by the result (w) and the probability of the randomisation within the person, see
+# bot_utils/randomisation.py. Empty in the links of other surveys that use 'urlTemplate'.
+WITHIN_PLACEHOLDER = "{within}"
+PROBABILITY_PLACEHOLDER = "{probability}"
+PLACEHOLDERS = (
+    PARTICIPANT_PLACEHOLDER,
+    PROMPT_PLACEHOLDER,
+    SURVEY_PLACEHOLDER,
+    CONDITION_PLACEHOLDER,
+    WITHIN_PLACEHOLDER,
+    PROBABILITY_PLACEHOLDER,
+)
 # Text in curly brackets, also with one bracket missing: "{name}", "{name" or "name}"
 _PLACEHOLDER_LIKE = re.compile(r"\{[^{}/?&=#]*\}?|[^{}/?&=#]*\}")
 
@@ -75,6 +95,8 @@ SURVEY_SECTIONS = {
     "daily": SurveyType.DAILY,
     "end": SurveyType.END,
 }
+# Surveys that are only sent instead of a daily survey with 'randomisation: {mode: choose}'
+ALTERNATIVE_SECTION = "alternative"
 
 # Message types of survey links are "<prefix>:<survey name>", e.g. "DAILY:morning"; reminders
 # are "REMINDER:<survey name>". See bot_utils/message_types.py.
@@ -85,7 +107,9 @@ LINK_TYPE_PREFIXES = {
 }
 REMINDER_TYPE_PREFIX = "REMINDER"
 
-SURVEY_KEYS = ("name", "url", "message", "schedule", "linkDeletion", "reminder", "surveyCommand")
+SURVEY_KEYS = ("name", "url", "message", "schedule", "linkDeletion", "reminder", "surveyCommand",
+               "randomisation")
+ALTERNATIVE_SURVEY_KEYS = ("name", "url", "message")
 SCHEDULE_KEYS = (
     "useDayCalculation",
     "surveyDays",
@@ -261,7 +285,8 @@ class SurveyReminder:
 @dataclass
 class Survey:
     """
-    One start, daily or end survey of the 'surveys' section.
+    One start, daily or end survey of the 'surveys' section, or an alternative one, which counts as
+    a daily survey.
     """
     name: str
     survey_type: SurveyType
@@ -271,9 +296,13 @@ class Survey:
     linkDeletion: SurveyLinkDeletion = field(default_factory=SurveyLinkDeletion)
     reminder: SurveyReminder = field(default_factory=SurveyReminder)
     surveyCommand: bool = False
+    randomisation: SurveyRandomisation | None = None
+    is_alternative: bool = False
 
     @property
     def section(self) -> str:
+        if self.is_alternative:
+            return f"surveys.{ALTERNATIVE_SECTION}"
         return "surveys." + next(name for name, kind in SURVEY_SECTIONS.items() if kind == self.survey_type)
 
     @property
@@ -294,6 +323,8 @@ class Survey:
         """
         E.g. "daily survey 'morning'", for log messages.
         """
+        if self.is_alternative:
+            return f"alternative survey '{self.name}'"
         kind = {SurveyType.SUBSCRIBE: "start", SurveyType.DAILY: "daily", SurveyType.END: "end"}[self.survey_type]
         return f"{kind} survey '{self.name}'"
 
@@ -312,15 +343,29 @@ class Surveys:
     start: list[Survey] = field(default_factory=list)
     daily: list[Survey] = field(default_factory=list)
     end: list[Survey] = field(default_factory=list)
+    alternative: list[Survey] = field(default_factory=list)
 
     def all(self) -> list[Survey]:
-        return [*self.start, *self.daily, *self.end]
+        return [*self.start, *self.daily, *self.end, *self.alternative]
 
     def scheduled(self) -> list[Survey]:
         """
         The daily and end surveys, which are sent at their scheduled dates.
         """
         return [*self.daily, *self.end]
+
+    def randomised(self) -> list[Survey]:
+        return [survey for survey in self.daily if survey.randomisation is not None]
+
+    def survey_for(self, survey: Survey, within: int | None) -> Survey | None:
+        """
+        The survey whose link is sent at a date of the given survey after w was drawn, or None if
+        nothing is sent.
+        """
+        randomisation = survey.randomisation
+        if randomisation is None or within != 0 or randomisation.mode == PARAMETER_ONLY:
+            return survey
+        return self.get(randomisation.alternative) if randomisation.mode == CHOOSE else None
 
     def get(self, name: str) -> Survey | None:
         return next((survey for survey in self.all() if survey.name == name), None)
@@ -373,11 +418,12 @@ def parse_surveys(data: object, language: str = DEFAULT_LANGUAGE, url_template: 
 
     errors: list[str] = []
     for key in data:
-        if key not in SURVEY_SECTIONS:
-            errors.append(f"'surveys' contains the unknown section '{key}'. Allowed are 'start', 'daily' and 'end'.")
+        if key not in SURVEY_SECTIONS and key != ALTERNATIVE_SECTION:
+            errors.append(f"'surveys' contains the unknown section '{key}'. Allowed are 'start', 'daily' and 'end', "
+                          f"and '{ALTERNATIVE_SECTION}' for surveys that are sent instead of another one.")
 
     sections: dict[str, list[Survey]] = {}
-    for section, survey_type in SURVEY_SECTIONS.items():
+    for section, survey_type in {**SURVEY_SECTIONS, ALTERNATIVE_SECTION: SurveyType.DAILY}.items():
         entries = data.get(section)
         if entries is None:
             entries = []
@@ -405,6 +451,7 @@ class _SurveyParser:
         self.entry = entry
         self.section = section
         self.survey_type = survey_type
+        self.is_alternative = section == ALTERNATIVE_SECTION
         self.errors = errors
         self.language = language
         self.url_template = url_template
@@ -423,6 +470,9 @@ class _SurveyParser:
             self.error("must consist of settings such as 'name', 'url' and 'message' (see the example config).")
             return None
 
+        if self.is_alternative:
+            return self._alternative_survey(entry)
+
         self._unknown_keys(entry, SURVEY_KEYS, "")
         survey = Survey(
             name=self._name(entry),
@@ -433,6 +483,25 @@ class _SurveyParser:
             linkDeletion=self._link_deletion(entry.get("linkDeletion")),
             reminder=self._reminder(entry.get("reminder")),
             surveyCommand=self._survey_command(entry),
+            randomisation=self._randomisation(entry),
+        )
+        return None if self.failed else survey
+
+    def _alternative_survey(self, entry: dict) -> Survey | None:
+        """
+        A survey that is only sent instead of another one, so it takes everything else from there.
+        """
+        for key in SURVEY_KEYS:
+            if key in entry and key not in ALTERNATIVE_SURVEY_KEYS:
+                self.error(f"'{key}' cannot be used here. An alternative survey is sent instead of a daily survey "
+                           f"with 'randomisation' and uses the settings of that survey. Remove '{key}'.")
+        self._unknown_keys(entry, SURVEY_KEYS, "")
+        survey = Survey(
+            name=self._name(entry),
+            survey_type=self.survey_type,
+            url=self._url(entry),
+            message=self._text(entry, "message", ""),
+            is_alternative=True,
         )
         return None if self.failed else survey
 
@@ -512,6 +581,46 @@ class _SurveyParser:
         if value and self.survey_type != SurveyType.DAILY:
             self.error("'surveyCommand' is only available for daily surveys.")
         return bool(value)
+
+    # -- randomisation ----------------------------------------------------
+
+    def _randomisation(self, entry: dict) -> SurveyRandomisation | None:
+        """
+        The probabilities are read later, because they depend on the conditions of the study.
+        """
+        value = entry.get("randomisation")
+        if value is None:
+            return None
+        if self.survey_type != SurveyType.DAILY:
+            self.error("'randomisation' is only available for daily surveys.")
+            return None
+        if not isinstance(value, dict):
+            self.error("'randomisation' must consist of the settings 'mode' and 'probability'.")
+            return None
+
+        where = "randomisation."
+        self._unknown_keys(value, RANDOMISATION_KEYS, where)
+        mode = value.get("mode")
+        if mode not in MODES:
+            self.error("'randomisation.mode' must be \"choose\" (this survey or an alternative one), \"send_or_skip\" "
+                       "(this survey or nothing) or \"parameter_only\" (always this survey, the link says which "
+                       "version). There is no default, because the choice depends on the design of your study.")
+        if "probability" not in value:
+            self.error("'randomisation.probability' is missing. It is the probability of w = 1, a number from 0 to 1, "
+                       "e.g. 0.5, or one such number per condition.")
+
+        alternative = value.get("alternative")
+        if mode == CHOOSE and not isinstance(alternative, str):
+            self.error(f"'randomisation.alternative' must be the name of a survey in 'surveys.{ALTERNATIVE_SECTION}'. "
+                       "It is sent instead of this one if w = 0.")
+        elif mode in MODES and mode != CHOOSE and alternative is not None:
+            self.error(f"'randomisation.alternative' is only used with mode: \"{CHOOSE}\". Remove it or change the "
+                       "mode.")
+        if entry.get("surveyCommand") is True:
+            self.error("'surveyCommand' cannot be used together with 'randomisation', because /survey would send the "
+                       "link without a random draw. Use another daily survey for /survey, or remove one of the two "
+                       "settings.")
+        return SurveyRandomisation(mode=mode, probability=value.get("probability"), alternative=alternative)
 
     # -- schedule ---------------------------------------------------------
 
@@ -863,6 +972,10 @@ class Config:
     participantNumberStart: int | None = None             # consecutive numbers from this one; None: random numbers
     participantNumberPrefix: str = ""                     # in front of every participant number, e.g. "P"
     maxParticipants: int | None = None                    # None: no limit
+    # Codes for w ({within}) in the links: value (0 or 1) -> code; a missing one is generated like
+    # those of the conditions. None: no codes.
+    withinCodes: dict | list | str | None = None
+    randomisationSeed: int | None = None                  # for tests: always the same random draws
     analysisExport: AnalysisExport | dict | None = None
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
@@ -900,6 +1013,9 @@ class Config:
         if not isinstance(self.conditions, Conditions):
             self.conditions = parse_conditions(self.conditions, errors)
 
+        if self.withinCodes is not None:
+            self.withinCodes = parse_codes(self.withinCodes, "withinCodes", WITHIN_VALUES, errors)
+
         url_template = self.urlTemplate
         if url_template is not None and (not isinstance(url_template, str) or not url_template.strip()):
             errors.append("'urlTemplate' must be a link in quotes. It is used for every survey without its own 'url', "
@@ -912,6 +1028,8 @@ class Config:
             except ConfigValidationException as err:
                 errors.extend(err.message_list)
 
+        if not errors:
+            self._read_probabilities(errors)
         if errors:
             raise ConfigValidationException(errors)
 
@@ -921,6 +1039,14 @@ class Config:
 
         if self.useParticipantNumbers is None:
             self.useParticipantNumbers = any(PARTICIPANT_PLACEHOLDER in url for url in self.surveys.urls)
+
+    def _read_probabilities(self, errors: list[str]) -> None:
+        numbers = [self.condition_number(condition) for condition in range(self.condition_count)]
+        for survey in self.surveys.randomised():
+            survey.randomisation.probabilities, problem = read_probabilities(
+                survey.randomisation.probability, numbers)
+            if problem:
+                errors.append(f"Survey '{survey.name}' in '{survey.section}': 'randomisation.probability' {problem}")
 
     def _read_former_block(self, block: object, errors: list[str]) -> None:
         """
@@ -973,6 +1099,12 @@ class Config:
             return None
         return self.conditions.codes.get(condition)
 
+    def within_code(self, within: int | None) -> str | None:
+        """
+        The code of w in the links, or None if the study has no codes.
+        """
+        return None if within is None or self.withinCodes is None else self.withinCodes.get(within)
+
     @property
     def asks_wakeup_time(self) -> bool:
         """
@@ -1008,7 +1140,7 @@ _KNOWN_SETTINGS = {
     "conditions.": [setting.name for setting in fields(Conditions)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }
-_SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS}
+_SETTINGS_OF_A_SURVEY = {*SURVEY_KEYS, *SCHEDULE_KEYS, *LINK_DELETION_KEYS, *REMINDER_KEYS, *RANDOMISATION_KEYS}
 
 
 def find_unknown_settings(data: dict) -> dict[str, str | None]:

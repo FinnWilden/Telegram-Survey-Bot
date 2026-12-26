@@ -26,18 +26,23 @@ from bot_utils.config import (
     MAX_PARTICIPANT_NUMBER_START,
     PARTICIPANT_NUMBER_PREFIX,
     PARTICIPANT_PLACEHOLDER,
+    PROBABILITY_PLACEHOLDER,
     PROMPT_PLACEHOLDER,
     SURVEY_PLACEHOLDER,
+    WITHIN_PLACEHOLDER,
     Config,
     ConfigValidationException,
     find_misspelled_placeholder,
 )
+from bot_utils.randomisation import CHOOSE, PARAMETER_ONLY
 
 PLACEHOLDER_MEANING = {
     PARTICIPANT_PLACEHOLDER: "the participant's number",
     PROMPT_PLACEHOLDER: "the prompt ID, which is different for every link",
     SURVEY_PLACEHOLDER: "the name of the survey",
     CONDITION_PLACEHOLDER: "the participant's condition",
+    WITHIN_PLACEHOLDER: "the result of the randomisation within the person",
+    PROBABILITY_PLACEHOLDER: "the probability of the randomisation within the person",
 }
 
 __all__ = ["ConfigValidationException", "ConfigValidator"]
@@ -76,6 +81,7 @@ class ConfigValidator:
         error_list.extend(ConfigValidator.validate_surveys(config))
         error_list.extend(ConfigValidator.validate_urls(config))
         error_list.extend(ConfigValidator.validate_url_template(config))
+        error_list.extend(ConfigValidator.validate_randomisation(config))
         error_list.extend(ConfigValidator.validate_participant_numbers(config))
         if error_list:
             raise ConfigValidationException(error_list)
@@ -202,6 +208,58 @@ class ConfigValidator:
                 f"A url contains '{CONDITION_PLACEHOLDER}', but the study has only one condition. Remove it, or add "
                 "the block 'conditions' with the number of conditions, e.g. conditions: {count: 2}."
             )
+        return error_list
+
+    @staticmethod
+    def validate_randomisation(config: Config) -> list[str]:
+        """
+        Validates the randomisation within the person: the alternative surveys and the placeholders
+        for its result.
+
+        :param config: The config instance
+        :return: The list of error messages. Empty when there are no errors
+        """
+        error_list: list[str] = []
+        surveys = config.surveys
+        randomised = surveys.randomised()
+        names = [survey.name for survey in surveys.alternative]
+        used = {survey.randomisation.alternative for survey in randomised}
+
+        for survey in randomised:
+            alternative = survey.randomisation.alternative
+            if survey.randomisation.mode == CHOOSE and alternative not in names:
+                error_list.append(
+                    f"Survey '{survey.name}': there is no survey '{alternative}' in 'surveys.alternative'. Add it "
+                    "there with 'name', 'url' and 'message'. It is sent if w = 0."
+                )
+        error_list.extend(
+            f"The survey '{name}' in 'surveys.alternative' is never sent. Write its name into "
+            "'randomisation.alternative' of a daily survey, or remove it."
+            for name in names if name not in used
+        )
+
+        for survey in randomised:
+            if survey.randomisation.mode == PARAMETER_ONLY:
+                error_list.extend(
+                    f"Url '{url}' of survey '{survey.name}' must contain '{WITHIN_PLACEHOLDER}', because with mode: "
+                    f"\"{PARAMETER_ONLY}\" the survey tool only learns the result of the randomisation from the link."
+                    for url in survey.url if WITHIN_PLACEHOLDER not in url
+                )
+        with_draw = [*randomised, *surveys.alternative]
+        for survey in surveys.all():
+            for placeholder in (WITHIN_PLACEHOLDER, PROBABILITY_PLACEHOLDER):
+                # the template can be shared with randomised surveys; it is empty in the other links
+                shared = survey.url == [config.urlTemplate] and with_draw
+                if survey not in with_draw and not shared and any(placeholder in url for url in survey.url):
+                    error_list.append(
+                        f"The url of survey '{survey.name}' contains '{placeholder}', but the survey has no "
+                        "'randomisation'. Remove the placeholder, or add the block 'randomisation' to the survey."
+                    )
+
+        seed = config.randomisationSeed
+        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+            error_list.append("'randomisationSeed' must be a whole number. It is only meant for tests: with a seed, "
+                              "the random draws can be predicted. Remove the line for a real study.")
         return error_list
 
     @staticmethod

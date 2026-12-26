@@ -42,6 +42,12 @@ UNSUBSCRIBE = "Got unsubscribe command from {}"
 UNKNOWN_MESSAGE = "Got a message from {} that the bot does not understand"
 UNKNOWN_MESSAGE_NOT_ANSWERED = "Could not answer {}: {}"
 SEND_SURVEY = "Send {} to {}"
+WITHIN_DRAWN = "Randomisation of {} for {}: w={} (p={})"
+LINK_WITHHELD = "No link of {} for {}, because w=0"
+RANDOMISATION_SEED = (
+    "'randomisationSeed' is set, so the random draws can be predicted. Remove it before a real study; "
+    "it is only meant for tests."
+)
 SEND_REMINDER = "Send reminder of {} to {}"
 REMINDER_NOT_NEEDED = "No reminder of {} for {} participant(s): unsubscribed after the link was sent"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."

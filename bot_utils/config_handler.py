@@ -12,14 +12,17 @@ import yaml
 from bot_utils.config import (
     CONDITION_PLACEHOLDER,
     PARTICIPANT_PLACEHOLDER,
+    PROBABILITY_PLACEHOLDER,
     PROMPT_PLACEHOLDER,
     SURVEY_PLACEHOLDER,
+    WITHIN_PLACEHOLDER,
     Config,
     Survey,
     find_old_format_settings,
     find_unknown_settings,
 )
 from bot_utils.config_validator import ConfigValidator
+from bot_utils.randomisation import format_probability
 from bot_utils.startup_errors import old_config_format, unknown_settings
 
 
@@ -120,6 +123,8 @@ class ConfigHandler:
         condition: int,
         participant_number: str | None = None,
         prompt_id: int | None = None,
+        within: int | None = None,
+        probability: float | None = None,
     ) -> str:
         """
         Return the link of a survey for a condition, with the values of the placeholders. Characters
@@ -128,6 +133,8 @@ class ConfigHandler:
         :param condition: the condition as stored in the database, i.e. numbered from 0
         :param participant_number: replaces {participant}, if the study uses participant numbers
         :param prompt_id: replaces {prompt}
+        :param within: the result of the randomisation, whose code or number replaces {within}
+        :param probability: replaces {probability}. Without a randomisation, both are empty.
         """
         url = survey.url_for(condition)
         if PROMPT_PLACEHOLDER in url and prompt_id is None:
@@ -139,6 +146,8 @@ class ConfigHandler:
             SURVEY_PLACEHOLDER: survey.name,
             CONDITION_PLACEHOLDER: self.config.condition_code(condition) or self.config.condition_number(condition),
             PROMPT_PLACEHOLDER: prompt_id,
+            WITHIN_PLACEHOLDER: "" if within is None else self.config.within_code(within) or within,
+            PROBABILITY_PLACEHOLDER: "" if probability is None else format_probability(probability),
         }
         if self.config.useParticipantNumbers:
             values[PARTICIPANT_PLACEHOLDER] = participant_number

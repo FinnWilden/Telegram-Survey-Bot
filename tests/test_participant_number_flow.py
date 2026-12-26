@@ -74,8 +74,8 @@ class Study:
 
     The config has one start survey 'start', one daily survey 'daily' (tomorrow 09:00, also sent
     by /survey) and one end survey 'end' (the day after tomorrow 18:00). survey_settings adds
-    settings to these surveys, e.g. {"end": {"reminder": {...}}}; a 'surveys' override replaces
-    them completely.
+    settings to these surveys, e.g. {"end": {"reminder": {...}}}, or another section with one
+    survey; a 'surveys' override replaces them completely.
     """
 
     def __init__(self, tmp_path, config_dict, monkeypatch, survey_settings=None, **overrides):
@@ -93,7 +93,7 @@ class Study:
                      "schedule": fixed_schedule(self.end_date, "18:00")}],
         }
         for section, settings in (survey_settings or {}).items():
-            surveys[section][0].update(settings)
+            surveys.setdefault(section, [{}])[0].update(settings)
 
         data = config_dict(
             subscription_start_date=(now - timedelta(days=1)).strftime("%Y-%m-%d %H:%M"),

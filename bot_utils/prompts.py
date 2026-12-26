@@ -56,6 +56,10 @@ class Prompt:
     survey: str         # name of the survey in the config
     condition: int
     date: str           # planned date ("%Y-%m-%d-%H:%M"), on the clock of the computer
+    # result and probability of the randomisation (see randomisation.py), None before the draw
+    within: int | None = None
+    probability: float | None = None
+    sent_survey: str | None = None  # name of the survey whose link was sent
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> Prompt:
@@ -66,4 +70,7 @@ class Prompt:
             survey=row["survey"],
             condition=row["condition"],
             date=row["date"],
+            within=row["draw"],
+            probability=row["probability"],
+            sent_survey=row["sent_survey"],
         )
