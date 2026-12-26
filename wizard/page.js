@@ -50,16 +50,19 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     daysHelp: ["For example 1-7 or 1, 3, 5. 0 is the day of the subscription.", "Zum Beispiel 1-7 oder 1, 3, 5. 0 ist der Tag der Anmeldung."],
     datesHelp: ["Year-month-day, separated by commas: 2027-03-25, 2027-03-26", "Jahr-Monat-Tag, durch Kommas getrennt: 2027-03-25, 2027-03-26"],
     weekdays: ["Only on some weekdays", "Nur an manchen Wochentagen"], everyDay: ["Every day", "Jeden Tag"],
-    chosenDays: ["Only on these weekdays", "Nur an diesen Wochentagen"], workingDays: ["Only on the participant's working days (the bot asks for them)", "Nur an den Arbeitstagen der Person (der Bot fragt danach)"],
+    chosenDays: ["Only on these weekdays", "Nur an diesen Wochentagen"], workingDays: ["Only on the participant's working days", "Nur an den Arbeitstagen der Person"],
+    botAsks: ["The bot asks for this when people subscribe.", "Der Bot fragt bei der Anmeldung danach."],
     countMatching: ["Count only these days", "Nur diese Tage zählen"],
     countMatchingHelp: ["Then nobody misses a survey, but the study takes longer. Without it, all other days are left out.",
       "Dann entfällt für niemanden eine Umfrage, aber die Studie dauert länger. Ohne das fallen die anderen Tage weg."],
     dayNames: ["Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday", "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag"],
-    times: ["Times", "Uhrzeiten"], fixedTimes: ["At fixed times", "Zu festen Uhrzeiten"],
-    afterWakeup: ["After the wake-up time (the bot asks for it)", "Nach der Aufwachzeit (der Bot fragt danach)"],
-    afterWork: ["After the start of work (the bot asks for it)", "Nach dem Arbeitsbeginn (der Bot fragt danach)"],
+    clock: ["Time of day", "Tageszeit"], times: ["Times", "Uhrzeiten"], fixedTimes: ["At fixed times", "Zu festen Uhrzeiten"],
+    afterWakeup: ["After the wake-up time", "Nach der Aufwachzeit"],
+    afterWork: ["After the start of work", "Nach dem Arbeitsbeginn"],
     timesHelp: ["Hours:minutes, separated by commas: 10:00, 18:30", "Stunden:Minuten, durch Kommas getrennt: 10:00, 18:30"],
-    delaysHelp: ["Minutes after it, separated by commas: 30, 240", "Minuten danach, durch Kommas getrennt: 30, 240"],
+    delayMinutesAfterWakeup: ["Minutes after the wake-up time", "Minuten nach der Aufwachzeit"],
+    delayMinutesAfterWorkStart: ["Minutes after the start of work", "Minuten nach dem Arbeitsbeginn"],
+    delaysHelp: ["Separated by commas: 30, 240", "Durch Kommas getrennt: 30, 240"],
     shift: ["Random time shift in minutes", "Zufällige Verschiebung in Minuten"],
     shiftHelp: ["Every survey comes up to this many minutes earlier or later. Empty: exactly on time.", "Jede Umfrage kommt bis zu so viele Minuten früher oder später. Leer: genau pünktlich."],
     options: ["Reminder, deleting the link and other options", "Erinnerung, Löschen des Links und weitere Optionen"],
@@ -94,6 +97,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     withinCodes: ["Choose the codes for w = 0 and w = 1 yourself", "Codes für w = 0 und w = 1 selbst festlegen"],
     code: ["Code for %n%", "Code für %n%"], generated: ["empty: the bot makes one", "leer: der Bot erzeugt einen"],
     numbers: ["Participant numbers", "Teilnehmernummern"], numbersHelp: ["They replace {participant} in the links and identify people in the exported files.", "Sie ersetzen {participant} in den Links und kennzeichnen Personen in den exportierten Dateien."],
+    numbering: ["How the bot assigns them", "So vergibt der Bot sie"],
     randomNumbers: ["Random numbers", "Zufällige Nummern"], consecutive: ["One after the other, in the order of the subscription", "Fortlaufend, in der Reihenfolge der Anmeldung"],
     firstNumber: ["First number", "Erste Nummer"], digits: ["Number of digits", "Anzahl der Ziffern"], prefix: ["Text in front of the number", "Text vor der Nummer"],
     template: ["One link for all surveys", "Ein Link für alle Umfragen"],
@@ -214,9 +218,11 @@ The page of the config wizard. All content is set as text, never as HTML, and no
   function field(path, label, help, input, extra) {
     counter += 1;
     input.id = `field-${counter}`;
+    if (help) input.setAttribute("aria-describedby", `help-${counter}`);
+    // the help is below the input, so inputs next to each other are on the same height
     return h("div", { class: "field", "data-path": JSON.stringify(path) },
-      h("label", { htmlFor: input.id }, label), help && h("p", { class: "help" }, help), input, extra,
-      h("div", { class: "messages" }));
+      h("label", { htmlFor: input.id }, label), input, h("div", { class: "messages" }),
+      help && h("p", { class: "help", id: `help-${counter}` }, help), extra);
   }
 
   function text(path, label, { help, placeholder, long, short, type = "text", read = (value) => value || undefined, show = (value) => value, extra, after } = {}) {
@@ -416,14 +422,14 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         days === "dates" ? textList(at("dates"), t("fixedDates"), { help: t("datesHelp") })
           : text(at("surveyDays"), t("daysAfter"), { help: t("daysHelp"), show: (value) => wizard.asList(value).join(", ") })),
       h("div", { class: "row" },
-        choice(at("clock"), t("times"), [["times", t("fixedTimes")], ["delayMinutesAfterWakeup", t("afterWakeup")], ["delayMinutesAfterWorkStart", t("afterWork")]],
-          times, (key) => swap(timeKeys, key, key === "times" ? ["10:00"] : [30])),
-        times === "times" ? textList(at("times"), t("fixedTimes"), { help: t("timesHelp") })
-          : numberList(at(times), t("times"), { help: t("delaysHelp") })),
+        choice(at("clock"), t("clock"), [["times", t("fixedTimes")], ["delayMinutesAfterWakeup", t("afterWakeup")], ["delayMinutesAfterWorkStart", t("afterWork")]],
+          times, (key) => swap(timeKeys, key, key === "times" ? ["10:00"] : [30]), times !== "times" && t("botAsks")),
+        times === "times" ? textList(at("times"), t("times"), { help: t("timesHelp") })
+          : numberList(at(times), t(times), { help: t("delaysHelp") })),
       choice(at("weekdays"), t("weekdays"), [["none", t("everyDay")], ["days", t("chosenDays")], ["work", t("workingDays")]], filter, (key) => {
         set(at("weekdays"), key === "none" ? undefined : key === "work" ? "workingDays" : WIZARD_DATA.weekdays.slice(0, 5));
         if (key === "none") set(at("countOnlyMatchingDays"), undefined);
-      }),
+      }, filter === "work" && t("botAsks")),
       filter === "days" && weekdayBoxes(selected, (list) => { set(at("weekdays"), list.map((day) => WIZARD_DATA.weekdays[day])); draw(); }),
       filter !== "none" && days === "surveyDays" && check(at("countOnlyMatchingDays"), t("countMatching"), { help: t("countMatchingHelp") }),
       number(at("randomTimeShiftMinutes"), t("shift"), { help: t("shiftHelp") }));
@@ -520,16 +526,16 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         change: (on) => set(["withinCodes"], on ? ["", ""] : undefined) }),
       config.withinCodes && codeFields(["withinCodes"], [0, 1], (value) => `w = ${value}`),
       h("h3", {}, t("numbers")), h("p", { class: "help" }, t("numbersHelp")),
-      choice(["numbers"], t("numbers"), [["random", t("randomNumbers")], ["next", t("consecutive")]], consecutive ? "next" : "random", (value) => {
+      choice(["numbers"], t("numbering"), [["random", t("randomNumbers")], ["next", t("consecutive")]], consecutive ? "next" : "random", (value) => {
         set(["participantNumberStart"], value === "next" ? 1 : undefined);
         set(["participantNumberDigits"], undefined);
       }),
-      h("div", { class: "row" },
+      h("div", { class: "row three" },
         consecutive && number(["participantNumberStart"], t("firstNumber"), { read: (value) => readNumber(value) ?? "" }),
         number(["participantNumberDigits"], t("digits"), { placeholder: String(consecutive ? "-" : WIZARD_DATA.defaults.participantNumberDigits) }),
         text(["participantNumberPrefix"], t("prefix"), { short: true })),
       h("h3", {}, t("template")),
-      text(["urlTemplate"], t("template"), { help: t("templateHelp"), type: "url", placeholder: "https://...", extra: chips(usesDraws()) }),
+      text(["urlTemplate"], t("linkColumn"), { help: t("templateHelp"), type: "url", placeholder: "https://...", extra: chips(usesDraws()) }),
     ];
   }
 
@@ -627,7 +633,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     const names = t("dayNames").split(",");
     let lastDay = null;
     return [
-      h("div", { class: "row" },
+      h("div", { class: "row three" },
         h("div", { class: "field" }, h("label", { htmlFor: "example-subscribed" }, t("subscribed")), subscribed),
         uses((schedule) => schedule.delayMinutesAfterWakeup) && clock("wakeup", "wakeup"),
         uses((schedule) => schedule.delayMinutesAfterWorkStart) && clock("workStart", "workStart")),

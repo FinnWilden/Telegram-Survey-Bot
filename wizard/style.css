@@ -11,6 +11,7 @@
   --error: light-dark(#b3261e, #ff9b8f);
   --warning: light-dark(#7a5200, #f0c36a);
 }
+html { scrollbar-gutter: stable; }   /* the page does not jump between short and long steps */
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body {
@@ -18,7 +19,7 @@ body {
   background: var(--ground); color: var(--ink);
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-header { background: var(--brand); color: var(--on-brand); padding: 20px max(16px, calc(50vw - 480px)) 0; }
+header { background: var(--brand); color: var(--on-brand); padding: 20px max(16px, calc(50% - 480px)) 0; }
 header p { margin: 4px 0 16px; opacity: .9; max-width: 72ch; }
 h1 { font-size: 30px; line-height: 1.1; margin: 0; }
 h2 { font-size: 24px; line-height: 1.2; margin: 0 0 8px; }
@@ -28,7 +29,7 @@ h3 { font-size: 19px; margin: 32px 0 8px; }
 main { flex: 1; width: 100%; max-width: 992px; margin: 0 auto; padding: 28px 16px 48px; }
 footer {
   position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
-  padding: 10px max(16px, calc(50vw - 480px));
+  padding: 10px max(16px, calc(50% - 480px));
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -49,17 +50,19 @@ nav button[aria-current] { background: var(--ground); color: var(--ink); font-we
 nav .count { color: #ffb4a8; font-weight: 700; margin-left: 6px; }
 nav button[aria-current] .count { color: var(--error); }
 
-.field { margin: 18px 0; max-width: 720px; }
+.field { margin: 18px 0; }
 .field > label:not(.check), legend { display: block; font-weight: 600; margin-bottom: 4px; }
-.help { color: var(--soft); font-size: 15px; margin: 0 0 6px; }
+.help { color: var(--soft); font-size: 15px; margin: 0 0 6px; max-width: 96ch; }
+.field > .help { margin: 6px 0 0; }
 input:not([type=checkbox], [type=radio]), select, textarea {
   width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--ground);
 }
 textarea { min-height: 76px; resize: vertical; }
-input.short, select.short { max-width: 260px; }
+input.short { max-width: 260px; }
+select { width: auto; min-width: calc(50% - 10px); max-width: 100%; }   /* like one of two columns */
 input[type=checkbox], input[type=radio] { width: 20px; height: 20px; margin: 2px 10px 0 0; flex: none; accent-color: var(--accent); }
-.check { display: flex; align-items: flex-start; margin: 12px 0; font-weight: 400; cursor: pointer; max-width: 720px; }
+.check { display: flex; align-items: flex-start; margin: 12px 0; font-weight: 400; cursor: pointer; max-width: 96ch; }
 .check .help { margin: 0; }
 fieldset { border: 0; padding: 0; margin: 18px 0; }
 .days { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -71,7 +74,9 @@ fieldset { border: 0; padding: 0; margin: 18px 0; }
 .card { background: var(--panel); border-radius: 10px; padding: 4px 20px 16px; margin: 16px 0; }
 .card input:not([type=checkbox], [type=radio]), .card select, .card textarea { background: var(--ground); }
 .card h4 { font-size: 18px; margin: 16px 0 0; overflow-wrap: anywhere; }
-.nested { border-left: 3px solid var(--line); padding-left: 16px; margin-left: 8px; }
+.nested { border-left: 3px solid var(--line); padding-left: 16px; margin: 18px 0 18px 8px; }
+.nested > :first-child { margin-top: 0; }
+.nested > :last-child { margin-bottom: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; font-size: 15px; color: var(--soft); }
 .chips button { min-height: 36px; padding: 4px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; color: var(--ink); }
 details { margin: 12px 0; }
@@ -89,6 +94,15 @@ pre {
   background: var(--panel); padding: 16px; border-radius: 10px; overflow: auto; max-height: 60vh;
   font: 14px/1.5 ui-monospace, Consolas, monospace;
 }
-.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 20px; }
-.notice { background: var(--panel); border-radius: 10px; padding: 12px 20px; margin-bottom: 24px; }
+/* fields next to each other: columns of the same width, which the fields fill */
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; margin: 18px 0; align-items: start; }
+.row.three { grid-template-columns: 1fr 1fr 1fr; }
+.row > .field { margin: 0; }
+.row input.short, .row select { width: 100%; max-width: none; }
+.notice { background: var(--panel); border-radius: 10px; padding: 8px 20px; margin-bottom: 24px; }
+.notice p { margin: 4px 0; }
 .good { color: var(--accent); font-weight: 600; }
+@media (max-width: 700px) {
+  .row, .row.three { grid-template-columns: 1fr; }
+  select { width: 100%; }
+}
