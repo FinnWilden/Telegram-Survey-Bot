@@ -134,7 +134,7 @@ def test_dashboard_shows_active_finished_and_unsubscribed(tmp_path, monkeypatch)
     for chat_id, date in ((1, datetime(2099, 1, 1, 9, 0)), (2, datetime(2020, 1, 1, 9, 0)), (3, datetime(2099, 1, 1, 9, 0))):
         db_handler.insert_survey_dates(chat_id, SurveyType.DAILY, "daily", [date], 0)
         db_handler.register_participant(chat_id, 0)
-    db_handler.remove_subscriber(3)
+    db_handler.unsubscribe(3)
 
     console = Console(file=StringIO(), width=120, record=True)
     dashboard = ConsoleDashboard(db_handler, console, language="de")

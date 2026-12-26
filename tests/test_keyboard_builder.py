@@ -1,5 +1,3 @@
-from unittest.mock import Mock
-
 import pytest
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -67,31 +65,9 @@ def test_build_menu_raises_for_invalid_column_count():
 
 
 def test_generate_link_markup():
-    config_handler = Mock()
-    config_handler.get_url.return_value = "https://example.com/survey"
-    survey = Mock()
-
-    markup = KeyboardBuilder.generate_link_markup(
-        config_handler=config_handler,
-        survey=survey,
-        condition=1,
-    )
+    markup = KeyboardBuilder.generate_link_markup("https://example.com/survey")
 
     assert isinstance(markup, InlineKeyboardMarkup)
-
-    button = markup.inline_keyboard[0][0]
+    [[button]] = markup.inline_keyboard
     assert button.text == "Start"
     assert button.url == "https://example.com/survey"
-
-    config_handler.get_url.assert_called_once_with(survey, 1, None)
-
-
-def test_generate_link_markup_passes_participant_number():
-    config_handler = Mock()
-    config_handler.get_url.return_value = "https://example.com/survey42"
-    survey = Mock()
-
-    markup = KeyboardBuilder.generate_link_markup(config_handler, survey, 0, "42")
-
-    assert markup.inline_keyboard[0][0].url == "https://example.com/survey42"
-    config_handler.get_url.assert_called_once_with(survey, 0, "42")

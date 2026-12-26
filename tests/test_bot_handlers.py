@@ -10,6 +10,7 @@ import bot
 from conftest import survey_entry
 from bot_utils.bot_enums import SurveyType
 from bot_utils.config import Config
+from bot_utils.prompts import REQUEST, Prompt
 
 
 def test_default_config_path_for_frozen_app_is_next_to_executable(monkeypatch, tmp_path):
@@ -81,7 +82,19 @@ def mock_config_handler(config_dict):
     handler.config = handler_config(config_dict)
     handler.get_condition.return_value = 1
     handler.get_condition_count.return_value = 3
+    handler.get_url.side_effect = lambda survey, condition, number=None, prompt_id=None: (
+        f"https://example.com/{survey.name}")
     return handler
+
+
+def shown_url(call):
+    """The url of the button of a sent message."""
+    [[button]] = call.kwargs["reply_markup"].inline_keyboard
+    return button.url
+
+
+def prompt_of(chat_id, survey, kind="DAILY", condition=1, prompt_id=10000001):
+    return Prompt(prompt_id, chat_id, kind, survey, condition, datetime.now().strftime("%Y-%m-%d-%H:%M"))
 
 
 @pytest.fixture
@@ -96,7 +109,9 @@ def mock_db_handler():
     db.is_already_subscribed.return_value = False
     db.get_used_condition.return_value = 1
     db.get_condition.return_value = 1
-    db.get_reminder_condition.return_value = 1
+    db.add_start_prompts.side_effect = lambda chat_id, names, condition: [
+        prompt_of(chat_id, name, "START", condition, 10000001 + index) for index, name in enumerate(names)]
+    db.add_requested_prompt.side_effect = lambda chat_id, name, condition: prompt_of(chat_id, name, REQUEST, condition)
     db.get_tracked_messages.return_value = []
     return db
 
@@ -126,10 +141,10 @@ async def test_start_sends_welcome_message(update, context):
 
 
 @pytest.mark.asyncio
-async def test_unsubscribe_removes_subscriber_and_sends_message(update, context, mock_db_handler):
+async def test_unsubscribe_ends_the_subscription_and_sends_message(update, context, mock_db_handler):
     await bot.unsubscribe(update, context)
 
-    mock_db_handler.remove_subscriber.assert_called_once_with(123)
+    mock_db_handler.unsubscribe.assert_called_once_with(123)
     context.bot.send_message.assert_called_once_with(
         chat_id=123,
         text="Unsubscribed",
@@ -147,22 +162,15 @@ async def test_send_help_sends_help_text(update, context):
 
 
 @pytest.mark.asyncio
-async def test_send_survey_sends_daily_link(update, context, mock_db_handler, monkeypatch):
-    markup = Mock()
-    monkeypatch.setattr(
-        bot.KeyboardBuilder,
-        "generate_link_markup",
-        Mock(return_value=markup),
-    )
-
+async def test_send_survey_sends_daily_link(update, context, mock_db_handler):
     await bot.send_survey(update, context)
 
     mock_db_handler.get_condition.assert_called_once_with(123)
-    context.bot.send_message.assert_called_once_with(
-        chat_id=123,
-        text="Survey reply",
-        reply_markup=markup,
-    )
+    [call] = context.bot.send_message.call_args_list
+    assert (call.kwargs["chat_id"], call.kwargs["text"]) == (123, "Survey reply")
+    assert shown_url(call) == "https://example.com/daily"
+    mock_db_handler.set_prompt_url.assert_called_once_with(10000001, "https://example.com/daily")
+    mock_db_handler.set_prompt_sent.assert_called_once_with(10000001, 999, "daily")
     mock_db_handler.insert_message_id.assert_called_once_with(
         123,
         999,
@@ -183,28 +191,19 @@ async def test_help_leaves_out_the_survey_command_without_a_survey_for_it(
 
 
 @pytest.mark.asyncio
-async def test_subscribe_direct_success(update, context, mock_schedule_util, monkeypatch):
-    markup = Mock()
-    monkeypatch.setattr(
-        bot.KeyboardBuilder,
-        "generate_link_markup",
-        Mock(return_value=markup),
-    )
-
+async def test_subscribe_direct_success(update, context, mock_schedule_util):
     result = await bot.subscribe(update, context)
 
     assert result == ConversationHandler.END
     mock_schedule_util.add_new_subscriber.assert_called_once()
-    context.bot.send_message.assert_called_once_with(
-        chat_id=123,
-        text="Subscribe",
-        reply_markup=markup,
-    )
+    [call] = context.bot.send_message.call_args_list
+    assert (call.kwargs["chat_id"], call.kwargs["text"]) == (123, "Subscribe")
+    assert shown_url(call) == "https://example.com/start"
 
 
 @pytest.mark.asyncio
 async def test_subscribe_sends_every_start_survey_in_order(
-        update, context, mock_config_handler, mock_schedule_util, mock_db_handler, config_dict, monkeypatch):
+        update, context, mock_config_handler, mock_schedule_util, config_dict):
     surveys = {
         "start": [
             survey_entry("consent", "start", url="https://example.com/consent"),
@@ -214,20 +213,18 @@ async def test_subscribe_sends_every_start_survey_in_order(
         "daily": [survey_entry("daily")],
     }
     mock_config_handler.config = handler_config(config_dict, surveys=surveys)
-    generate = Mock(side_effect=lambda handler, survey, condition, number=None: survey.name)
-    monkeypatch.setattr(bot.KeyboardBuilder, "generate_link_markup", generate)
 
     await bot.subscribe(update, context)
 
-    assert [(c.kwargs["text"], c.kwargs["reply_markup"]) for c in context.bot.send_message.call_args_list] == [
-        ("consent message", "consent"),
-        ("baseline message", "baseline"),
+    assert [(c.kwargs["text"], shown_url(c)) for c in context.bot.send_message.call_args_list] == [
+        ("consent message", "https://example.com/consent"),
+        ("baseline message", "https://example.com/baseline"),
     ]
     # only the start survey with a reminder plans one
     [reminder_call] = mock_schedule_util.schedule_reminder.call_args_list
     assert reminder_call.args[0] is bot.send_survey_reminder
     assert reminder_call.args[1].name == "baseline"
-    assert reminder_call.args[2] == [(123, 1)]
+    assert reminder_call.args[2] == [10000002]
 
 
 @pytest.mark.asyncio
@@ -275,16 +272,10 @@ async def test_subscribe_asks_for_wakeup_time_when_time_calculation_enabled(
 async def test_subscribe_wakeup_time_finishes_subscription(
     update,
     context,
+    asks_wakeup_time,
     mock_schedule_util,
-    monkeypatch,
 ):
-    markup = Mock()
-    monkeypatch.setattr(
-        bot.KeyboardBuilder,
-        "generate_link_markup",
-        Mock(return_value=markup),
-    )
-
+    await bot.subscribe(update, context)
     result = await bot.subscribe_wakeup_time(update, context)
 
     assert result == ConversationHandler.END
@@ -296,30 +287,46 @@ async def test_subscribe_wakeup_time_finishes_subscription(
     assert args[3].hour == 6
     assert args[3].minute == 30
     bot.db_handler.register_participant.assert_called_once_with(123, 1, "06:30")
-    assert "wakeup_time" not in context.user_data
+    assert context.user_data == {}
 
 
 @pytest.mark.asyncio
-async def test_subscribe_condition_updates_condition_when_time_calculation_enabled(
+async def test_all_questions_are_asked_before_anything_is_planned(
     update,
     context,
-    asks_wakeup_time,
+    mock_config_handler,
     mock_db_handler,
-    monkeypatch,
+    mock_schedule_util,
+    config_dict,
 ):
+    mock_config_handler.config = handler_config(
+        config_dict, surveys=WAKEUP_SURVEYS, participantsEnterCondition=True, useTimeZoneCalculation=True)
+
+    assert await bot.subscribe(update, context) == bot.TIMEZONE_STATE
+    update.message.text = datetime.now().strftime("%Y.%m.%d-%H:%M")
+    assert await bot.subscribe_timezone(update, context) == bot.TIME_STATE
+    update.message.text = "06:30"
+    assert await bot.subscribe_wakeup_time(update, context) == bot.CONDITION_STATE
+    mock_schedule_util.add_new_subscriber.assert_not_called()
+
     update.message.text = "2"
+    assert await bot.subscribe_condition(update, context) == ConversationHandler.END
 
-    markup = Mock()
-    monkeypatch.setattr(
-        bot.KeyboardBuilder,
-        "generate_link_markup",
-        Mock(return_value=markup),
-    )
+    mock_db_handler.register_participant.assert_called_once_with(123, 2, "06:30")
+    chat_id, condition, _, wakeup_time = mock_schedule_util.add_new_subscriber.call_args.args
+    assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 2, "06:30")
+    assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
+        "Timezone? (YYYY.MM.DD-HH:MM)", "Wakeup time? (HH:MM)", "Condition? (0-2)", "start message"]
 
-    result = await bot.subscribe_condition(update, context)
 
-    assert result == ConversationHandler.END
-    mock_db_handler.update_subscriber_condition.assert_called_once_with(123, 2)
+@pytest.mark.asyncio
+async def test_a_wrong_answer_asks_the_same_question_again(update, context, asks_wakeup_time):
+    await bot.subscribe(update, context)
+    update.message.text = "half past six"
+
+    assert await bot.subscribe_wakeup_time_fallback(update, context) == bot.TIME_STATE
+
+    assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == ["Wakeup time? (HH:MM)"] * 2
 
 
 def reminder_answer(update, data):
@@ -330,7 +337,7 @@ def reminder_answer(update, data):
 
 @pytest.mark.asyncio
 async def test_callback_yes_only_deletes_reminder(update, context):
-    query = reminder_answer(update, "ER_YES+2026-05-15-18:00+end")
+    query = reminder_answer(update, "ER_YES+10000001")
 
     await bot.handle_reminder_callback(update, context)
 
@@ -342,46 +349,53 @@ async def test_callback_yes_only_deletes_reminder(update, context):
     context.bot.send_message.assert_not_called()
 
 
+@pytest.mark.parametrize("data", [
+    "ER_NO+10000001",
+    "ER_NO+2026-05-15-18:00+end",  # question sent by v3.0.0
+])
 @pytest.mark.asyncio
-async def test_callback_no_sends_the_link_of_the_reminded_survey(update, context, mock_db_handler, monkeypatch):
-    reminder_answer(update, "ER_NO+2026-05-15-18:00+end")
-    generate = Mock(return_value="markup")
-    monkeypatch.setattr(bot.KeyboardBuilder, "generate_link_markup", generate)
+async def test_callback_no_sends_the_link_of_the_prompt_again(update, context, mock_db_handler, data):
+    reminder_answer(update, data)
+    prompt = prompt_of(123, "end", "END")
+    mock_db_handler.get_prompt_of_running_subscription.return_value = prompt
+    mock_db_handler.get_prompt_by_reminder.return_value = prompt
 
     await bot.handle_reminder_callback(update, context)
 
-    mock_db_handler.get_reminder_condition.assert_called_once_with(123, "2026-05-15-18:00", "end")
-    assert generate.call_args.args[1].name == "end"
-    context.bot.delete_message.assert_called_once_with(
-        chat_id=123,
-        message_id=777,
-    )
-    context.bot.send_message.assert_called_once_with(
-        chat_id=123,
-        text="End reminder",
-        reply_markup="markup",
-    )
+    if data == "ER_NO+10000001":
+        mock_db_handler.get_prompt_of_running_subscription.assert_called_once_with(123, 10000001)
+    else:
+        mock_db_handler.get_prompt_by_reminder.assert_called_once_with(123, "2026-05-15-18:00", "end")
+    context.bot.delete_message.assert_called_once_with(chat_id=123, message_id=777)
+    [call] = context.bot.send_message.call_args_list
+    assert (call.kwargs["text"], shown_url(call)) == ("End reminder", "https://example.com/end")
+    mock_db_handler.set_reminder_answer.assert_called_once_with(123, 10000001, "no")
+    mock_db_handler.set_prompt_resent.assert_called_once_with(10000001, 999)
+    mock_db_handler.set_prompt_sent.assert_not_called()  # the first sending time stays
 
 
 @pytest.mark.parametrize("data", [
-    "ER_NO+2026-05-15-18:00",          # reminder of an older version, without survey name
+    "ER_NO+2026-05-15-18:00",          # reminder of an even older version, without survey name
     "ER_NO+2026-05-15-18:00+renamed",  # survey no longer in the config
+    "ER_NO+10000001",
+    "ER_NO",
 ])
 @pytest.mark.asyncio
 async def test_callback_no_of_an_unknown_survey_only_removes_the_question(update, context, mock_db_handler, data):
     reminder_answer(update, data)
+    mock_db_handler.get_prompt_by_reminder.return_value = prompt_of(123, "renamed", "END")
+    mock_db_handler.get_prompt_of_running_subscription.side_effect = LookupError
 
     await bot.handle_reminder_callback(update, context)
 
     context.bot.delete_message.assert_called_once_with(chat_id=123, message_id=777)
     context.bot.send_message.assert_not_called()
-    mock_db_handler.get_reminder_condition.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_reminder_question_names_the_survey_in_its_buttons(
+async def test_reminder_question_names_the_prompt_in_its_buttons(
         mock_config_handler, mock_db_handler, config_dict, monkeypatch):
-    mock_db_handler.query_reminder_recipients.return_value = [123]
+    mock_db_handler.query_open_reminders.return_value = [prompt_of(123, "daily")]
     surveys = {
         "start": [survey_entry("start", "start")],
         "daily": [survey_entry("daily", reminder={"enabled": True, "delayHours": 2, "message": "Did you do it?"})],
@@ -390,14 +404,14 @@ async def test_reminder_question_names_the_survey_in_its_buttons(
     telegram = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=5)))
     monkeypatch.setattr(bot, "application", SimpleNamespace(bot=telegram), raising=False)
 
-    await bot.send_survey_reminder_async([123], "2099-05-15-11:00", "daily")
+    await bot.send_survey_reminder_async([10000001], "2099-05-15-11:00", "daily")
 
     call = telegram.send_message.call_args
     assert call.kwargs["text"] == "Did you do it?"
     buttons = [row[0] for row in call.kwargs["reply_markup"].inline_keyboard]
     assert [(b.text, b.callback_data) for b in buttons] == [
-        ("Yes", "ER_YES+2099-05-15-11:00+daily"),
-        ("No", "ER_NO+2099-05-15-11:00+daily"),
+        ("Yes", "ER_YES+10000001"),
+        ("No", "ER_NO+10000001"),
     ]
     bot.db_handler.record_outbound_message.assert_called_once_with(123, 5, "REMINDER:daily")
 
@@ -421,17 +435,16 @@ async def test_tracking_failure_does_not_break_message_delivery(update, context,
 
 @pytest.mark.asyncio
 async def test_subscribe_passes_participant_number_to_start_link(
-    update, context, mock_config_handler, mock_db_handler, monkeypatch
+    update, context, mock_config_handler, mock_db_handler
 ):
     mock_config_handler.config.useParticipantNumbers = True
     mock_db_handler.assign_participant_number.return_value = "04711"
-    generate = Mock(return_value=Mock())
-    monkeypatch.setattr(bot.KeyboardBuilder, "generate_link_markup", generate)
 
     await bot.subscribe(update, context)
 
-    mock_db_handler.assign_participant_number.assert_called_once_with(123, 5)
-    assert generate.call_args.args[3] == "04711"
+    mock_db_handler.assign_participant_number.assert_called_with(123, 5)
+    survey, condition, number, prompt_id = mock_config_handler.get_url.call_args.args
+    assert (survey.name, condition, number, prompt_id) == ("start", 1, "04711", 10000001)
 
 
 def test_link_number_is_none_when_feature_disabled(mock_db_handler):

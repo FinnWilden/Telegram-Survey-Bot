@@ -1,0 +1,162 @@
+"""
+Copyright: (c) 2020, Michael Barthelmäs, Marcel Killinger, Johannes Keller
+GNU General Public License v3.0 (see LICENSE or https://www.gnu.org/licenses/gpl-3.0.txt)
+
+This file is part of Telegram Survey Bot.
+
+Telegram Survey Bot is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Telegram Survey Bot is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
+
+Describes every column of the files for the data analysis (see analysis_export.py). The same
+descriptions become codebook.csv, in the language of the setting 'language'.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+# A text in every language of the setting 'language'
+Text = dict[str, str]
+
+
+def text(en: str, de: str) -> Text:
+    return {"en": en, "de": de}
+
+
+NUMBER = text("whole number", "ganze Zahl")
+TEXT = text("text", "Text")
+TIME = text(
+    "date and time with time zone (ISO 8601), e.g. 2027-03-02T10:00:00+01:00",
+    "Datum und Uhrzeit mit Zeitzone (ISO 8601), z. B. 2027-03-02T10:00:00+01:00",
+)
+
+PARTICIPANT_NUMBER = text(
+    "Participant number, also in the survey links instead of {participant}. Key to connect the files.",
+    "Teilnehmernummer, steht auch in den Umfrage-Links anstelle von {participant}. Schlüssel zum Verbinden der Dateien.",
+)
+PARTICIPANT_FORMAT = text(
+    "text; read it as text, or leading zeros get lost (04711 becomes 4711)",
+    "Text; als Text einlesen, sonst gehen führende Nullen verloren (aus 04711 wird 4711)",
+)
+CONDITION = text("Condition the participant was assigned to", "Bedingung, der die Person zugeteilt ist")
+
+STATUS_VALUES = {
+    "sent": text("sent", "verschickt"),
+    "open": text("still to come", "steht noch aus"),
+    "missed": text("could not be sent in time (setting maxSendDelayMinutes), or the survey was removed from the config",
+                   "konnte nicht rechtzeitig verschickt werden (Einstellung maxSendDelayMinutes), oder die Umfrage "
+                   "wurde aus der Config entfernt"),
+    "failed": text("refused by Telegram, e.g. because the participant blocked the bot",
+                   "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
+    "skipped": text("was already over when the participant subscribed", "war bei der Anmeldung schon vorbei"),
+    "cancelled": text("the participant unsubscribed before", "die Person hat sich vorher abgemeldet"),
+    "unknown": text("not recorded by an older version of the bot",
+                    "von einer älteren Version des Bots nicht festgehalten"),
+}
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    format: Text
+    meaning: Text
+    values: dict[str, Text] = field(default_factory=dict)   # possible values and what they mean
+
+
+PARTICIPANT_COLUMNS = [
+    Column("participant", PARTICIPANT_FORMAT, PARTICIPANT_NUMBER),
+    Column("status", TEXT, text("Status at the time of the export", "Status zum Zeitpunkt des Exports"), {
+        "active": text("subscribed, surveys are still to come", "angemeldet, es stehen noch Umfragen aus"),
+        "finished": text("subscribed, all surveys are over", "angemeldet, alle Umfragen sind vorbei"),
+        "unsubscribed": text("left the study with /unsubscribe", "hat sich mit /unsubscribe abgemeldet"),
+    }),
+    Column("subscriptions", NUMBER, text(
+        "How often the participant subscribed (more than 1: unsubscribed and subscribed again)",
+        "Wie oft sich die Person angemeldet hat (mehr als 1: abgemeldet und wieder angemeldet)")),
+    Column("first_subscribed_at", TIME, text(
+        "First subscription; empty if an older version of the bot did not record it",
+        "Erste Anmeldung; leer, wenn eine ältere Version des Bots sie nicht festgehalten hat")),
+    Column("last_subscribed_at", TIME, text("Latest subscription", "Letzte Anmeldung")),
+    Column("unsubscribed_at", TIME, text(
+        "Time of /unsubscribe; empty while the participant is subscribed",
+        "Zeitpunkt von /unsubscribe; leer, solange die Person angemeldet ist")),
+    Column("condition", NUMBER, CONDITION),
+    Column("wakeup_time", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
+        "Usual wake-up time the participant entered; empty if the study does not ask for it",
+        "Übliche Aufwachzeit laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
+    Column("time_offset_minutes", NUMBER, text(
+        "Participant's clock minus the clock of the computer running the bot, in minutes. Add it to a time "
+        "of prompts.csv to get the participant's local time. Empty if the study does not ask for it.",
+        "Uhr der Person minus Uhr des Computers, auf dem der Bot läuft, in Minuten. Zu einer Zeit aus prompts.csv "
+        "addiert ergibt sich die Ortszeit der Person. Leer, wenn die Studie nicht danach fragt.")),
+    Column("prompts_sent", NUMBER, text("Number of prompts whose link was sent",
+                                        "Anzahl der Prompts, deren Link verschickt wurde")),
+    Column("prompts_not_sent", NUMBER, text(
+        "Number of prompts whose link could not be sent (status missed or failed)",
+        "Anzahl der Prompts, deren Link nicht verschickt werden konnte (Status missed oder failed)")),
+    Column("prompts_open", NUMBER, text("Number of prompts still to come", "Anzahl der Prompts, die noch ausstehen")),
+]
+
+PROMPT_COLUMNS = [
+    Column("prompt", NUMBER, text(
+        "Prompt ID, also in the survey links instead of {prompt}. Different for every prompt; a link that is sent "
+        "again after \"No\" to a reminder keeps it.",
+        "Prompt-ID, steht auch in den Umfrage-Links anstelle von {prompt}. Bei jedem Prompt anders; ein Link, der "
+        "nach \"Nein\" auf eine Erinnerung erneut verschickt wird, behält sie.")),
+    Column("participant", PARTICIPANT_FORMAT, PARTICIPANT_NUMBER),
+    Column("subscription", NUMBER, text(
+        "Which subscription of the participant the prompt belongs to: 1, or higher after subscribing again",
+        "Zu welcher Anmeldung der Person der Prompt gehört: 1, oder höher nach erneuter Anmeldung")),
+    Column("survey", TEXT, text("Name of the survey in the config", "Name der Umfrage in der Config")),
+    Column("type", TEXT, text("Kind of prompt", "Art des Prompts"), {
+        "start": text("start survey, sent after the subscription", "Start-Umfrage, nach der Anmeldung verschickt"),
+        "daily": text("planned date of a daily survey", "geplanter Termin einer täglichen Umfrage"),
+        "end": text("planned date of an end survey", "geplanter Termin einer End-Umfrage"),
+        "request": text("the participant requested the link with /survey",
+                        "die Person hat den Link mit /survey angefordert"),
+    }),
+    Column("condition", NUMBER, CONDITION),
+    Column("planned_at", TIME, text(
+        "Planned time, before a random time shift (randomTimeShiftMinutes). Start surveys: time of the "
+        "subscription. Type request: time of the request.",
+        "Geplante Zeit, vor einer zufälligen Verschiebung (randomTimeShiftMinutes). Start-Umfragen: Zeit der "
+        "Anmeldung. Typ request: Zeit der Anforderung.")),
+    Column("status", TEXT, text("What happened to the link", "Was mit dem Link geschehen ist"), STATUS_VALUES),
+    Column("sent_at", TIME, text("When the link was sent; empty if it was not sent, or if an older version of the "
+                                 "bot did not record it",
+                                 "Wann der Link verschickt wurde; leer, wenn er nicht verschickt wurde oder eine "
+                                 "ältere Version des Bots es nicht festgehalten hat")),
+    Column("error", TEXT, text(
+        "Latest problem while sending. With the status sent, a later attempt was successful.",
+        "Letztes Problem beim Verschicken. Beim Status sent war ein späterer Versuch erfolgreich.")),
+    Column("url", TEXT, text("The complete link", "Der vollständige Link")),
+    Column("link_deleted_at", TIME, text(
+        "When the bot deleted the link from the chat; empty if it is still there",
+        "Wann der Bot den Link aus dem Chat gelöscht hat; leer, wenn er noch da ist")),
+    Column("resent_count", NUMBER, text("How often the link was sent again after \"No\" to the reminder",
+                                        "Wie oft der Link nach \"Nein\" auf die Erinnerung erneut verschickt wurde")),
+    Column("last_resent_at", TIME, text("When it was sent again for the last time",
+                                        "Wann er zuletzt erneut verschickt wurde")),
+    Column("reminder_planned_at", TIME, text("Planned time of the reminder; empty if there is none",
+                                             "Geplante Zeit der Erinnerung; leer, wenn es keine gibt")),
+    Column("reminder_status", TEXT, text("What happened to the reminder", "Was mit der Erinnerung geschehen ist"),
+           {name: STATUS_VALUES[name] for name in ("sent", "open", "missed", "failed", "cancelled", "unknown")}),
+    Column("reminder_sent_at", TIME, text("When the reminder was sent", "Wann die Erinnerung verschickt wurde")),
+    Column("reminder_answer", TEXT, text(
+        "Latest answer to the question of the reminder; empty if there is none",
+        "Letzte Antwort auf die Frage der Erinnerung; leer, wenn es keine gibt"), {
+        "yes": text("survey filled out", "Umfrage ausgefüllt"),
+        "no": text("not filled out, the link was sent again", "nicht ausgefüllt, der Link wurde erneut verschickt"),
+    }),
+    Column("reminder_answered_at", TIME, text("When the reminder was answered",
+                                              "Wann die Erinnerung beantwortet wurde")),
+]

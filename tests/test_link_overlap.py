@@ -206,8 +206,8 @@ async def test_survey_command_and_reminder_answer_also_replace_old_links(tmp_pat
     end_link = sent_link_ids(study, 101)[-1]
     assert (101, survey_link) in deleted(study)
 
-    [(reminder_date, survey_name)] = study.reminders()
-    await study.answer_reminder(101, reminder_date, survey_name, message_id=999)
+    [[prompt_id]] = study.reminders().values()
+    await study.answer_reminder(101, prompt_id, message_id=999)
 
     assert (101, end_link) in deleted(study)
 

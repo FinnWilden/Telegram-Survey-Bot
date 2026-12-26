@@ -48,18 +48,21 @@ from telegram.ext import (
     filters,
 )
 
+from bot_utils.analysis_export import AnalysisExporter, ExportError, daily_folder
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
-from bot_utils.config import Survey
+from bot_utils.config import PROMPT_PLACEHOLDER, Survey
 from bot_utils.config_handler import ConfigHandler
 from bot_utils.config_validator import ConfigValidationException
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
-from bot_utils.db_handler import REMINDER_TYPE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
+from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_overlap import find_link_overlaps
+from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
-from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, survey_deadline
+from bot_utils.prompts import Prompt
+from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
 from bot_utils.startup_errors import (
     ConnectionReporter,
     HideBootstrapTracebacks,
@@ -111,6 +114,7 @@ def start_file_logging() -> None:
     logging.getLogger().addHandler(file_handler)
 
 DEBUG_OPTION = "--debug"
+EXPORT_OPTION = "--export"   # followed by a folder: writes the files for the data analysis and ends
 
 
 def configure_log_levels(debug: bool) -> None:
@@ -138,7 +142,8 @@ EXPORT_INTERVAL_SECONDS = 60
 overview_exporter: OverviewExporter | None = None
 EXPORT_JOB_ID = "overview-export"
 DELETION_JOB_ID = "link-deletion"
-BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID}  # kept when a new survey is started
+ANALYSIS_JOB_ID = "analysis-export"
+BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID}  # kept when a new survey is started
 TELEGRAM_DELETE_LIMIT = timedelta(hours=48)
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
@@ -147,7 +152,7 @@ NOTICE_DELETE_MINUTES = 1
 LEGACY_SURVEY_LINK_TYPES = ("START_LINK", SurveyType.DAILY.name, SurveyType.END.name)
 deletion_lock = asyncio.Lock()
 
-# Sending surveys and reminders: participants who could not be reached because of a network
+# Sending survey links and reminders: participants who could not be reached because of a network
 # problem are tried again until 'maxSendDelayMinutes' is over.
 SEND_RETRY_SECONDS = 30
 NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the round is stopped
@@ -155,6 +160,7 @@ NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the
 TIMEZONE_STATE = 0
 TIME_STATE = 1
 CONDITION_STATE = 2
+SUBSCRIPTION_ANSWERS = "subscription_answers"  # user_data: question (state) -> answer, until the last one
 ER_YES = "ER_YES"
 ER_NO = "ER_NO"
 
@@ -246,6 +252,12 @@ def init_handlers(app: Application) -> None:
     if config_handler.config.surveys.survey_command is not None:
         app.add_handler(CommandHandler("survey", send_survey))
 
+    # for everyone else, the command does not exist: they get the answer to unknown messages
+    admin_ids = config_handler.config.analysisExport.adminIds
+    if admin_ids:
+        app.add_handler(CommandHandler(
+            "export", send_analysis_files, filters=filters.ChatType.PRIVATE & filters.User(user_id=admin_ids)))
+
     # also without reminders in the config: answers to reminders sent before a config change
     # still remove the question
     app.add_handler(CallbackQueryHandler(handle_reminder_callback))
@@ -326,6 +338,7 @@ async def post_init(app: Application) -> None:
         db_handler,
         send_notification_broadcast,
         send_survey_reminder,
+        send_start_links,
     )
     schedule_notifications()
 
@@ -392,6 +405,7 @@ def schedule_notifications() -> None:
 
     warn_about_telegram_delete_limit()
     warn_about_link_overlaps()
+    warn_about_missing_prompt_ids()
 
     # readable copies of the operator console in the export folder, written at startup and every minute
     global overview_exporter
@@ -425,6 +439,46 @@ def schedule_notifications() -> None:
         coalesce=True,
     )
 
+    schedule_analysis_export()
+
+
+def schedule_analysis_export() -> None:
+    """
+    Plans the daily export of the files for the data analysis, if the config contains a time for it.
+    If the bot was not running at that time today, the files are written right away.
+    """
+    daily_time = config_handler.config.analysisExport.dailyTime
+    if daily_time is None:
+        return
+    now = datetime.now()
+    missed_today = (
+        now.time() > daily_time
+        and not daily_folder(now.date()).exists()
+        and db_handler.get_dashboard_summary()["total_participants"] > 0
+    )
+    scheduler.add_job(
+        export_analysis_files,
+        "cron",
+        hour=daily_time.hour,
+        minute=daily_time.minute,
+        id=ANALYSIS_JOB_ID,
+        replace_existing=True,
+        **({"next_run_time": now} if missed_today else {}),
+    )
+
+
+def export_analysis_files() -> None:
+    """
+    Writes the files for the data analysis into the folder of today. Called by APScheduler.
+    """
+    folder = daily_folder(datetime.now().date())
+    try:
+        AnalysisExporter(db_handler, config_handler.config).export(folder)
+    except Exception as err:  # problems with the files must never stop the bot
+        logging.error(ANALYSIS_EXPORT_FAILED.format(err))
+    else:
+        logging.info(ANALYSIS_EXPORTED.format(folder))
+
 
 def export_overview() -> None:
     """
@@ -442,9 +496,9 @@ def start_new_survey() -> str:
     """
     Closes the running survey and starts a new one with the same config (key u in the console).
 
-    The database is saved as db/userIdDb_closed_<date>.db and the overview files as
-    export/closed_<date>/; then the bot continues with an empty database, so everyone
-    can subscribe again. Planned survey dates and reminders of the old survey are removed,
+    The database is saved as db/userIdDb_closed_<date>.db, the overview files as
+    export/closed_<date>/ and the files for the data analysis in its folder analysis/; then the
+    bot continues with an empty database, so everyone can subscribe again. Planned survey dates and reminders of the old survey are removed,
     planned link deletions are kept.
 
     Runs in the event loop without awaiting, so no Telegram update is handled in between.
@@ -469,6 +523,7 @@ def start_new_survey() -> str:
             participant_number_digits=overview_exporter.participant_number_digits if overview_exporter else None,
             language=config_handler.config.language,
         ).export()
+        AnalysisExporter(db_handler, config_handler.config).export(export_folder / "analysis")
         db_handler.archive_and_reset(archive_file)
     except Exception:
         # the old survey continues unchanged, so no half-finished copy is left behind
@@ -515,6 +570,17 @@ def warn_about_link_overlaps() -> None:
         logging.warning(LINKS_OVERLAP.format("; ".join(overlap.describe() for overlap in overlaps)))
 
 
+def warn_about_missing_prompt_ids() -> None:
+    """
+    Warn when only some of the daily and end surveys have the prompt ID in their link. Start surveys
+    are left out: everyone gets them once, so the participant number is enough.
+    """
+    surveys = config_handler.config.surveys.scheduled()
+    without = [survey for survey in surveys if any(PROMPT_PLACEHOLDER not in url for url in survey.url)]
+    if without and any(PROMPT_PLACEHOLDER in url for survey in surveys for url in survey.url):
+        logging.warning(PROMPT_ID_MISSING.format(", ".join(f"'{survey.name}'" for survey in without)))
+
+
 def warn_about_telegram_delete_limit() -> None:
     """
     Warn about deletion settings that cannot work because of Telegram's 48-hour limit.
@@ -558,11 +624,18 @@ def send_notification_broadcast(survey_name: str, job_id: str, date_str: str) ->
     submit_async(send_notification_broadcast_async(survey_name, job_id, date_str))
 
 
-def send_survey_reminder(chat_id_list: list[int], date_str: str, survey_name: str) -> None:
+def send_survey_reminder(prompt_ids: list[int], date_str: str, survey_name: str) -> None:
     """
     Synchronous wrapper used by APScheduler.
     """
-    submit_async(send_survey_reminder_async(chat_id_list, date_str, survey_name))
+    submit_async(send_survey_reminder_async(prompt_ids, date_str, survey_name))
+
+
+def send_start_links(chat_id: int) -> None:
+    """
+    Synchronous wrapper used by APScheduler.
+    """
+    submit_async(send_start_links_async(db_handler.query_open_start_prompts(chat_id)))
 
 
 def delete_due_messages() -> None:
@@ -582,14 +655,56 @@ def get_link_participant_number(chat_id: int) -> str | None:
     Return the number that completes this participant's survey links, or None when the
     feature is disabled.
 
-    The number is drawn with the participant's first link and then reused for every
-    later link. Participants who subscribed before the feature was enabled get theirs
-    with their next link.
+    Everyone gets a number when they subscribe, also when the links do not contain it, because
+    the analysis files need it (see assign_number). It is reused for every later link.
     """
     if not config_handler.config.useParticipantNumbers:
         return None
 
-    return db_handler.assign_participant_number(chat_id, config_handler.config.participantNumberDigits)
+    return assign_number(chat_id)
+
+
+def assign_number(chat_id: int) -> str:
+    """
+    The participant's number; a new one is drawn if the participant has none yet.
+    """
+    return db_handler.assign_participant_number(chat_id, config_handler.config.number_digits)
+
+
+async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: bool = False) -> None:
+    """
+    Sends the link of a prompt to its participant and stores this in the delivery protocol.
+
+    :param text: the message above the link
+    :param again: True when the participant already had this link and answered "No" to the reminder
+    """
+    chat_id = prompt.chat_id
+    url = config_handler.get_url(survey, prompt.condition, get_link_participant_number(chat_id), prompt.id)
+    db_handler.set_prompt_url(prompt.id, url)
+
+    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
+    # start links are sent together, so older links are deleted once before all of them
+    if again or prompt.kind != START:
+        await delete_links_before_new_link([chat_id], survey, bot=bot)
+    msg = await send_tracked_message(bot, chat_id, text, survey.link_type, KeyboardBuilder.generate_link_markup(url))
+
+    # the link has arrived, so a database problem must not lead to a second one
+    try:
+        if again:
+            db_handler.set_prompt_resent(prompt.id, msg.message_id)
+        else:
+            db_handler.set_prompt_sent(prompt.id, msg.message_id, survey.name)
+        remember_link(chat_id, msg.message_id, survey)
+    except sqlite3.Error as err:
+        logging.error("Could not store that %s was sent to %d: %s", survey.describe(), chat_id, err)
+
+
+def error_text(err: Exception) -> str:
+    """
+    The text of an error for the delivery protocol, without the bot token.
+    """
+    text = f"{type(err).__name__}: {err}"
+    return text.replace(config_handler.config.api_token, "<token>")
 
 
 async def send_tracked_message(
@@ -672,44 +787,48 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     logging.info(SUBSCRIPTION_HANDLE.format(chat_id))
 
-    if (
-        not config_handler.config.useTimeZoneCalculation
-        and not config_handler.config.asks_wakeup_time
-        and not config_handler.config.participantsEnterCondition
-    ):
-        condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
-        schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
-        await send_subscribe_message(context, chat_id, condition)
-        return ConversationHandler.END
+    context.user_data[SUBSCRIPTION_ANSWERS] = {}
+    return await continue_subscription(context, chat_id)
 
-    if config_handler.config.useTimeZoneCalculation:
-        context.user_data["subscribe_state"] = TIMEZONE_STATE
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_TIMEZONE,
-            config_handler.config.texts.subscribe_timezone + " (YYYY.MM.DD-HH:MM)",
-        )
-        return TIMEZONE_STATE
 
-    if config_handler.config.asks_wakeup_time:
-        context.user_data["subscribe_state"] = TIME_STATE
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_TIME_CALC,
-            config_handler.config.texts.subscribe_wakeup_time + " (HH:MM)",
-        )
-        return TIME_STATE
-
-    context.user_data["subscribe_state"] = CONDITION_STATE
-    await subscribe_ask(
-        context,
-        chat_id,
-        SUBSCRIPTION_CONDITION,
-        config_handler.config.texts.subscribe_condition + " (0-%d)" % (config_handler.get_condition_count() - 1),
+def next_question(answers: dict[int, object]) -> int | None:
+    """
+    The next question of the subscription that this study needs, or None when all are answered.
+    """
+    config = config_handler.config
+    questions = (
+        (TIMEZONE_STATE, config.useTimeZoneCalculation),
+        (TIME_STATE, config.asks_wakeup_time),
+        (CONDITION_STATE, config.participantsEnterCondition),
     )
-    return CONDITION_STATE
+    return next((state for state, needed in questions if needed and state not in answers), None)
+
+
+async def continue_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> int:
+    """
+    Asks the next question of the subscription, or completes the subscription after the last one.
+    """
+    state = next_question(context.user_data.get(SUBSCRIPTION_ANSWERS, {}))
+    if state is not None:
+        return await ask_question(context, chat_id, state)
+    await complete_subscription(context, chat_id)
+    return ConversationHandler.END
+
+
+async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: int) -> int:
+    """
+    Asks a question of the subscription. The bot adds the expected format to the text.
+    """
+    texts = config_handler.config.texts
+    log_msg, text = {
+        TIMEZONE_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} (YYYY.MM.DD-HH:MM)"),
+        TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)"),
+        CONDITION_STATE: (SUBSCRIPTION_CONDITION,
+                          f"{texts.subscribe_condition} (0-{config_handler.get_condition_count() - 1})"),
+    }[state]
+    context.user_data["subscribe_state"] = state
+    await subscribe_ask(context, chat_id, log_msg, text)
+    return state
 
 
 async def subscribe_rejected(
@@ -776,32 +895,8 @@ async def subscribe_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE)
     logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
     db_handler.insert_time_offset(chat_id, offset)
 
-    if not config_handler.config.participantsEnterCondition and not config_handler.config.asks_wakeup_time:
-        await delete_subscribe_messages(chat_id)
-        condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
-        schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
-        await send_subscribe_message(context, chat_id, condition)
-        context.user_data.pop("subscribe_state", None)
-        return ConversationHandler.END
-
-    if config_handler.config.asks_wakeup_time:
-        context.user_data["subscribe_state"] = TIME_STATE
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_TIME_CALC,
-            config_handler.config.texts.subscribe_wakeup_time + " (HH:MM)",
-        )
-        return TIME_STATE
-
-    context.user_data["subscribe_state"] = CONDITION_STATE
-    await subscribe_ask(
-        context,
-        chat_id,
-        SUBSCRIPTION_CONDITION,
-        config_handler.config.texts.subscribe_condition + " (0-%d)" % (config_handler.get_condition_count() - 1),
-    )
-    return CONDITION_STATE
+    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[TIMEZONE_STATE] = offset
+    return await continue_subscription(context, chat_id)
 
 
 async def subscribe_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -810,30 +905,10 @@ async def subscribe_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TY
     """
     chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-
-    if not config_handler.config.participantsEnterCondition:
-        await delete_subscribe_messages(chat_id)
-
     wakeup_time: time = TimeUtil.get_time_from_str(update.message.text)
     logging.info(SUBSCRIPTION_WAKEUP_TIME.format(chat_id, wakeup_time))
-    context.user_data["wakeup_time"] = wakeup_time.strftime("%H:%M")
-
-    condition = db_handler.get_used_condition(chat_id) if config_handler.config.uniqueConditions else config_handler.get_condition()
-    schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast, wakeup_time)
-
-    if config_handler.config.participantsEnterCondition:
-        context.user_data["subscribe_state"] = CONDITION_STATE
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_CONDITION,
-            config_handler.config.texts.subscribe_condition + " (0-%d)" % (config_handler.get_condition_count() - 1),
-        )
-        return CONDITION_STATE
-
-    await send_subscribe_message(context, chat_id, condition)
-    context.user_data.pop("subscribe_state", None)
-    return ConversationHandler.END
+    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[TIME_STATE] = wakeup_time
+    return await continue_subscription(context, chat_id)
 
 
 async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -842,76 +917,48 @@ async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE
     """
     chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-    await delete_subscribe_messages(chat_id)
-
     condition = int(update.message.text)
     logging.info(SUBSCRIPTION_GOT_CONDITION.format(chat_id, condition))
+    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[CONDITION_STATE] = condition
+    return await continue_subscription(context, chat_id)
 
-    if config_handler.config.asks_wakeup_time:
-        db_handler.update_subscriber_condition(chat_id, condition)
-    else:
-        schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast)
 
-    await send_subscribe_message(context, chat_id, condition)
+async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    """
+    Subscribes a participant who has answered all questions: plans all surveys and sends the links
+    of the start surveys, in the order of the config.
+    """
+    answers = context.user_data.pop(SUBSCRIPTION_ANSWERS, {})
     context.user_data.pop("subscribe_state", None)
-    return ConversationHandler.END
+    if answers:
+        await delete_subscribe_messages(chat_id)
 
+    config = config_handler.config
+    if config.uniqueConditions:
+        condition = db_handler.get_used_condition(chat_id)
+    elif CONDITION_STATE in answers:
+        condition = answers[CONDITION_STATE]
+    else:
+        condition = config_handler.get_condition()
+    wakeup_time: time | None = answers.get(TIME_STATE)
 
-async def send_subscribe_message(context: ContextTypes.DEFAULT_TYPE, chat_id: int, condition: int) -> None:
-    """
-    Sends the links of all start surveys to a new subscriber, in the order of the config.
-    """
+    assign_number(chat_id)
+    db_handler.register_participant(chat_id, condition, wakeup_time.strftime("%H:%M") if wakeup_time else None)
+    prompts = db_handler.add_start_prompts(chat_id, [survey.name for survey in config.surveys.start], condition)
+    schedule_util.add_new_subscriber(chat_id, condition, send_notification_broadcast, wakeup_time)
+
     logging.info(SUBSCRIPTION_FINISHED.format(chat_id))
-    participant_number = get_link_participant_number(chat_id)
-
-    db_handler.register_participant(chat_id, condition, context.user_data.pop("wakeup_time", None))
-    # the start links are sent together, so older links are deleted once before all of them
     await delete_links_before_new_link([chat_id], None, bot=context.bot)
-
-    for survey in config_handler.config.surveys.start:
-        markup = KeyboardBuilder.generate_link_markup(config_handler, survey, condition, participant_number)
-        logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
-        msg = await send_tracked_message(context.bot, chat_id, survey.message, survey.link_type, markup)
-        remember_link(chat_id, msg.message_id, survey)
-
-        if survey.reminder.enabled:
-            schedule_util.schedule_reminder(send_survey_reminder, survey, [(chat_id, condition)])
+    await send_start_links_async(prompts, context.bot)
 
 
 async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
-    Fallback handler for invalid subscription conversation input.
+    Fallback handler for invalid subscription conversation input: asks the question again.
     """
-    chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-
-    state_code = context.user_data.get("subscribe_state")
-
-    if state_code == TIMEZONE_STATE:
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_TIMEZONE,
-            config_handler.config.texts.subscribe_timezone + " (YYYY.MM.DD-HH:MM)",
-        )
-        return TIMEZONE_STATE
-
-    if state_code == TIME_STATE:
-        await subscribe_ask(
-            context,
-            chat_id,
-            SUBSCRIPTION_TIME_CALC,
-            config_handler.config.texts.subscribe_wakeup_time + " (HH:MM)",
-        )
-        return TIME_STATE
-
-    await subscribe_ask(
-        context,
-        chat_id,
-        SUBSCRIPTION_CONDITION,
-        config_handler.config.texts.subscribe_condition + " (0-%d)" % (config_handler.get_condition_count() - 1),
-    )
-    return CONDITION_STATE
+    state = context.user_data.get("subscribe_state", CONDITION_STATE)
+    return await ask_question(context, update.effective_chat.id, state)
 
 
 async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -920,7 +967,7 @@ async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     """
     chat_id = update.effective_chat.id
     logging.info(UNSUBSCRIBE.format(chat_id))
-    db_handler.remove_subscriber(chat_id)
+    db_handler.unsubscribe(chat_id)
     await send_tracked_message(context.bot, chat_id, config_handler.config.texts.unsubscribe)
 
 
@@ -971,24 +1018,25 @@ async def send_survey(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         )
         return
 
-    markup: InlineKeyboardMarkup = KeyboardBuilder.generate_link_markup(
-        config_handler,
-        survey,
-        condition,
-        participant_number=get_link_participant_number(chat_id),
-    )
+    prompt = db_handler.add_requested_prompt(chat_id, survey.name, condition)
+    try:
+        await send_link(prompt, survey, config_handler.config.texts.survey_reply, context.bot)
+    except TelegramError as err:
+        db_handler.set_prompt_state([prompt.id], DeliveryState.FAILED, error_text(err))
+        raise
 
-    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
-    await delete_links_before_new_link([chat_id], survey, bot=context.bot)
 
-    msg: Message = await send_tracked_message(
-        context.bot,
-        chat_id,
-        config_handler.config.texts.survey_reply,
-        survey.link_type,
-        markup,
-    )
-    remember_link(chat_id, msg.message_id, survey)
+async def send_analysis_files(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Handles /export of the people named in 'analysisExport.adminIds': sends them the files for the
+    data analysis.
+    """
+    chat_id = update.effective_chat.id
+    logging.info(ANALYSIS_EXPORT_REQUESTED.format(chat_id))
+    # in a thread, so the bot stays responsive while a large study is read
+    files = await asyncio.to_thread(AnalysisExporter(db_handler, config_handler.config).contents)
+    for name, content in files.items():
+        await context.bot.send_document(chat_id=chat_id, document=content, filename=name)
 
 
 async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1005,39 +1053,40 @@ async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT
     # the answer must still work when the question can no longer be deleted (e.g. after 48 hours)
     await delete_tracked_messages([(chat_id, message_id, None)], bot=context.bot)
 
-    if callback_code[0] != ER_NO:
+    answer = {ER_YES: "yes", ER_NO: "no"}.get(callback_code[0])
+    if answer is None:
         return
 
-    date_str = callback_code[1] if len(callback_code) > 1 else ""
-    # reminders of older versions carry no survey name; they belong to no survey of the config
-    survey = config_handler.config.surveys.get(callback_code[2]) if len(callback_code) > 2 else None
     try:
+        prompt = find_reminded_prompt(chat_id, callback_code[1:])
+        survey = config_handler.config.surveys.get(prompt.survey)
         if survey is None:
             raise LookupError(callback_code)
-        condition = db_handler.get_reminder_condition(chat_id, date_str, survey.name)
     except LookupError:
         # a reminder of a survey that no longer runs for this participant (unsubscribed or
         # a new survey was started): no link of the old survey is sent any more
-        logging.info(REMINDER_ANSWER_OUTDATED.format(chat_id, date_str))
+        if answer == "no":
+            logging.info(REMINDER_ANSWER_OUTDATED.format(chat_id, "+".join(callback_code[1:])))
         return
 
-    markup = KeyboardBuilder.generate_link_markup(
-        config_handler,
-        survey,
-        condition,
-        get_link_participant_number(chat_id),
-    )
+    db_handler.set_reminder_answer(chat_id, prompt.id, answer)
+    if answer == "no":
+        await send_link(prompt, survey, survey.message, context.bot, again=True)
 
-    logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
-    await delete_links_before_new_link([chat_id], survey, bot=context.bot)
-    msg = await send_tracked_message(
-        context.bot,
-        chat_id,
-        survey.message,
-        survey.link_type,
-        markup,
-    )
-    remember_link(chat_id, msg.message_id, survey)
+
+def find_reminded_prompt(chat_id: int, callback_code: list[str]) -> Prompt:
+    """
+    The prompt whose reminder was answered.
+
+    :param callback_code: what the buttons of the question say: the prompt ID, or the reminder date
+        and the survey in questions sent by v3.0.0. Even older ones carry only the date.
+    :raises LookupError: when the prompt does not belong to a running survey of this participant
+    """
+    if len(callback_code) == 1 and callback_code[0].isdigit():
+        return db_handler.get_prompt_of_running_subscription(chat_id, int(callback_code[0]))
+    if len(callback_code) == 2:
+        return db_handler.get_prompt_by_reminder(chat_id, *callback_code)
+    raise LookupError(callback_code)
 
 
 # -----------------------------------------------------------------------------
@@ -1057,142 +1106,171 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
         logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
         return
 
-    entry_type = survey.survey_type.name
     deadline = survey_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), survey, config_handler.config)
-    conditions: dict[int, int] = dict(
-        db_handler.query_subscribers_by_date_survey(date_str, survey.survey_type, survey.name)
-    )
+    prompts = db_handler.query_open_prompts(date_str, survey.survey_type, survey.name)
 
-    async def send(chat_id: int) -> None:
-        markup = KeyboardBuilder.generate_link_markup(
-            config_handler,
-            survey,
-            conditions[chat_id],
-            get_link_participant_number(chat_id),
-        )
-        logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
-        await delete_links_before_new_link([chat_id], survey)
-        msg = await send_tracked_message(application.bot, chat_id, survey.message, survey.link_type, markup)
-        try:
-            remember_link(chat_id, msg.message_id, survey)
-        except sqlite3.Error as err:  # the link has arrived, so it must not be sent again
-            logging.error("Could not remember the link sent to %d for its deletion: %s", chat_id, err)
+    async def send(prompt: Prompt) -> None:
+        await send_link(prompt, survey, survey.message, application.bot)
 
-    sent, waiting, retry_seconds = await deliver(list(conditions), send, deadline, date_str, entry_type, survey)
+    sent, waiting, retry_seconds = await deliver(prompts, send, deadline, survey.describe(), store_link_state)
 
     if sent and survey.reminder.enabled:
-        schedule_util.schedule_reminder(
-            send_survey_reminder, survey, [(chat_id, conditions[chat_id]) for chat_id in sent])
+        schedule_util.schedule_reminder(send_survey_reminder, survey, [prompt.id for prompt in sent])
 
     if waiting:
-        # the next attempt reads the participants who are still waiting from the database
+        # the next attempt reads the prompts that are still open from the database
         retry_id = f"{date_str} {survey.name} retry"
         retry_or_give_up(
-            waiting, len(conditions), retry_seconds, deadline, date_str, entry_type, survey,
+            waiting, len(prompts), retry_seconds, deadline, survey.describe(), date_str, store_link_state,
             send_notification_broadcast, [survey.name, retry_id, date_str], retry_id,
         )
 
 
-async def deliver(
-    chat_ids: list[int],
-    send: Callable[[int], Awaitable[None]],
-    deadline: datetime,
-    date_str: str,
-    entry_type: str,
-    survey: Survey,
-) -> tuple[list[int], list[int], float]:
+async def send_start_links_async(prompts: list[Prompt], bot: Bot | None = None) -> None:
     """
-    Sends a survey link or reminder to several participants and stores for each whether it was
-    sent or refused by Telegram.
+    Sends start links to a participant, in the order of the config. After a network problem, the
+    links that have not arrived yet are tried again later.
+
+    :param prompts: the start links that are still to be sent, all of the same participant
+    """
+    surveys = {survey.name: survey for survey in config_handler.config.surveys.start}
+    prompts = [prompt for prompt in prompts if prompt.survey in surveys]
+    if not prompts:
+        return  # unsubscribed in the meantime
+
+    async def send(prompt: Prompt) -> None:
+        survey = surveys[prompt.survey]
+        await send_link(prompt, survey, survey.message, bot or application.bot)
+        if survey.reminder.enabled:
+            schedule_util.schedule_reminder(send_survey_reminder, survey, [prompt.id])
+
+    chat_id = prompts[0].chat_id
+    deadline = reminder_deadline(datetime.strptime(prompts[0].date, SURVEY_DATE_FORMAT), config_handler.config)
+    _, waiting, retry_seconds = await deliver(
+        prompts, send, deadline, "the start links", store_link_state, in_order=True)
+    if waiting:
+        retry_or_give_up(
+            waiting, len(prompts), retry_seconds, deadline, "start links", prompts[0].date, store_link_state,
+            send_start_links, [chat_id], start_links_job_id(chat_id),
+        )
+
+
+async def deliver(
+    prompts: list[Prompt],
+    send: Callable[[Prompt], Awaitable[None]],
+    deadline: datetime,
+    what: str,
+    store_state: Callable[[list[Prompt], DeliveryState, str | None], None],
+    in_order: bool = False,
+) -> tuple[list[Prompt], list[Prompt], float]:
+    """
+    Sends the links or reminders of several prompts and stores for each if it was not sent.
 
     One participant's problem never stops the others. Participants who could not be reached
     because of a temporary problem (network, Telegram's rate limit, database) stay open. The
     round ends early when Telegram asks to wait, when several participants in a row fail
     because of the network, or at the deadline.
 
-    :param send: sends the message to one chat id
+    :param send: sends the message of one prompt and stores that it was sent
     :param deadline: nothing is sent after this time
-    :return: chat ids that got the message, chat ids still waiting, seconds until the next attempt
+    :param what: what is sent, for the log
+    :param store_state: stores the state and the error text of prompts that were not sent
+    :param in_order: the prompts are the start links of one participant: none is sent before the
+        ones in front of it
+    :return: prompts that were sent, prompts still waiting, seconds until the next attempt
     """
-    sent: list[int] = []
-    waiting: list[int] = []
+    sent: list[Prompt] = []
+    waiting: list[Prompt] = []
     network_errors = 0
 
-    for index, chat_id in enumerate(chat_ids):
-        if network_errors >= NETWORK_ERRORS_BEFORE_PAUSE or datetime.now() > deadline:
-            return sent, waiting + chat_ids[index:], SEND_RETRY_SECONDS
+    for index, prompt in enumerate(prompts):
+        chat_id = prompt.chat_id
+        if (
+            network_errors >= NETWORK_ERRORS_BEFORE_PAUSE
+            or datetime.now() > deadline
+            or (in_order and waiting)
+        ):
+            return sent, waiting + prompts[index:], SEND_RETRY_SECONDS
         try:
-            await send(chat_id)
+            await send(prompt)
         except RetryAfter as err:
             logging.warning("Telegram asks the bot to send more slowly: %s", err)
+            store_state([prompt], DeliveryState.OPEN, error_text(err))
             seconds = err.retry_after
             if isinstance(seconds, timedelta):
                 seconds = seconds.total_seconds()
-            return sent, waiting + chat_ids[index:], max(seconds + 1, SEND_RETRY_SECONDS)
+            return sent, waiting + prompts[index:], max(seconds + 1, SEND_RETRY_SECONDS)
         except (sqlite3.Error, RuntimeError) as err:
-            logging.error("Can't send %s to %d because of a database problem: %s", survey.describe(), chat_id, err)
-            waiting.append(chat_id)
+            logging.error("Can't send %s to %d because of a database problem: %s", what, chat_id, err)
+            waiting.append(prompt)
             continue
         except NetworkError as err:
             if not isinstance(err, BadRequest):  # Telegram's library counts it as a network error
-                logging.warning("Network error while sending %s to %d: %s", survey.describe(), chat_id, err)
-                waiting.append(chat_id)
+                logging.warning("Network error while sending %s to %d: %s", what, chat_id, err)
+                store_state([prompt], DeliveryState.OPEN, error_text(err))
+                waiting.append(prompt)
                 network_errors += 1
                 continue
-            logging.error("Telegram refused %s for %d: %s", survey.describe(), chat_id, err)
-            state = DeliveryState.FAILED
+            logging.error("Telegram refused %s for %d: %s", what, chat_id, err)
+            store_state([prompt], DeliveryState.FAILED, error_text(err))
         except Forbidden as err:
-            logging.error("Can't send %s to %d because the bot is blocked or forbidden: %s",
-                          survey.describe(), chat_id, err)
-            state = DeliveryState.FAILED
+            logging.error("Can't send %s to %d because the bot is blocked or forbidden: %s", what, chat_id, err)
+            store_state([prompt], DeliveryState.FAILED, error_text(err))
         except TelegramError as err:
-            logging.error("Telegram error while sending %s to %d: %s", survey.describe(), chat_id, err)
-            state = DeliveryState.FAILED
+            logging.error("Telegram error while sending %s to %d: %s", what, chat_id, err)
+            store_state([prompt], DeliveryState.FAILED, error_text(err))
         else:
-            sent.append(chat_id)
-            state = DeliveryState.SENT
+            sent.append(prompt)
 
         network_errors = 0
-        store_delivery_state([chat_id], date_str, entry_type, survey, state)
 
     return sent, waiting, SEND_RETRY_SECONDS
 
 
-def store_delivery_state(
-    chat_ids: list[int], date_str: str, entry_type: str, survey: Survey, state: DeliveryState
-) -> None:
+def store_link_state(prompts: list[Prompt], state: DeliveryState, error: str | None = None) -> None:
     try:
-        db_handler.set_delivery_state(chat_ids, date_str, entry_type, survey.name, state)
+        db_handler.set_prompt_state([prompt.id for prompt in prompts], state, error)
     except sqlite3.Error as err:  # must not stop the messages to the other participants
-        logging.error("Could not store the state '%s' of %s for %s: %s",
-                      state.value, survey.describe(), chat_ids, err)
+        logging.error("Could not store the state '%s' of the prompts %s: %s", state.value, prompts, err)
+
+
+def store_reminder_state(prompts: list[Prompt], state: DeliveryState, error: str | None = None) -> None:
+    if state == DeliveryState.OPEN:
+        return  # still planned, nothing to store
+    try:
+        db_handler.set_reminder_state([prompt.id for prompt in prompts], state)
+    except sqlite3.Error as err:
+        logging.error("Could not store the state '%s' of the reminders of %s: %s", state.value, prompts, err)
 
 
 def retry_or_give_up(
-    waiting: list[int],
+    waiting: list[Prompt],
     recipient_count: int,
     retry_seconds: float,
     deadline: datetime,
+    what: str,
     date_str: str,
-    entry_type: str,
-    survey: Survey,
+    store_state: Callable[[list[Prompt], DeliveryState], None],
     exec_function: Callable,
     args: list,
     job_id: str,
 ) -> None:
     """
-    Plans the next attempt for participants who could not be reached, or marks the survey or
-    reminder as missed for them when the next attempt would be after the deadline.
+    Plans the next attempt for prompts that could not be sent, or marks them as missed when the
+    next attempt would be after the deadline.
+
+    :param what: what is sent and date_str: when it was planned, for the log
     """
     if datetime.now() + timedelta(seconds=retry_seconds) <= deadline:
         logging.warning(SEND_RETRY.format(len(waiting), recipient_count, round(retry_seconds)))
         schedule_util.schedule_retry(exec_function, retry_seconds, args, job_id)
         return
 
-    what = f"reminder of {survey.describe()}" if entry_type == REMINDER_TYPE else survey.describe()
+    chat_ids = dict.fromkeys(prompt.chat_id for prompt in waiting)
     logging.error(SEND_MISSED.format(
-        what, date_str, len(waiting), config_handler.config.maxSendDelayMinutes, ", ".join(map(str, waiting))))
-    store_delivery_state(waiting, date_str, entry_type, survey, DeliveryState.MISSED)
+        what, date_str, len(chat_ids), config_handler.config.maxSendDelayMinutes,
+        ", ".join(map(str, chat_ids))))
+    store_state(waiting, DeliveryState.MISSED)
 
 
 def remember_link(chat_id: int, message_id: int, survey: Survey) -> None:
@@ -1253,12 +1331,12 @@ def remove_job_from_scheduler(job_id: str) -> None:
         logging.debug("Job with id " + job_id + " not rescheduled")
 
 
-async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, survey_name: str) -> None:
+async def send_survey_reminder_async(prompt_ids: list[int], date_str: str, survey_name: str) -> None:
     """
     Sends the reminder question of a survey with Yes/No buttons. Participants who cannot be
     reached are tried again later.
 
-    :param chat_id_list: the participants the reminder was planned for; those who unsubscribed
+    :param prompt_ids: the prompts the reminder was planned for; participants who unsubscribed
         since then get no reminder
     """
     survey = config_handler.config.surveys.get(survey_name)
@@ -1266,32 +1344,30 @@ async def send_survey_reminder_async(chat_id_list: list[int], date_str: str, sur
         logging.warning(SURVEY_NOT_IN_CONFIG.format(date_str, survey_name))
         return
 
-    still_planned = set(db_handler.query_reminder_recipients(date_str, survey.name))
-    for chat_id in chat_id_list:
-        if chat_id not in still_planned:
-            logging.info(REMINDER_NOT_NEEDED.format(survey.describe(), chat_id))
-    chat_id_list = [chat_id for chat_id in chat_id_list if chat_id in still_planned]
+    prompts = db_handler.query_open_reminders(prompt_ids)
+    if len(prompts) < len(prompt_ids):
+        logging.info(REMINDER_NOT_NEEDED.format(survey.describe(), len(prompt_ids) - len(prompts)))
 
-    callback_yes = "+".join((ER_YES, date_str, survey.name))
-    callback_no = "+".join((ER_NO, date_str, survey.name))
-
-    button_list = [
-        InlineKeyboardButton(text=config_handler.config.texts.reminderYes, callback_data=callback_yes),
-        InlineKeyboardButton(text=config_handler.config.texts.reminderNo, callback_data=callback_no),
-    ]
-    markup: InlineKeyboardMarkup = InlineKeyboardMarkup(KeyboardBuilder.build_menu(button_list, n_cols=1))
-
-    async def send(chat_id: int) -> None:
-        logging.info(SEND_REMINDER.format(survey.describe(), chat_id))
+    async def send(prompt: Prompt) -> None:
+        logging.info(SEND_REMINDER.format(survey.describe(), prompt.chat_id))
+        texts = config_handler.config.texts
+        buttons = [
+            InlineKeyboardButton(text=texts.reminderYes, callback_data=f"{ER_YES}+{prompt.id}"),
+            InlineKeyboardButton(text=texts.reminderNo, callback_data=f"{ER_NO}+{prompt.id}"),
+        ]
+        markup = InlineKeyboardMarkup(KeyboardBuilder.build_menu(buttons, n_cols=1))
         await send_tracked_message(
-            application.bot, chat_id, survey.reminder.message, survey.reminder_type, markup)
+            application.bot, prompt.chat_id, survey.reminder.message, survey.reminder_type, markup)
+        store_reminder_state([prompt], DeliveryState.SENT)
 
+    what = f"reminder of {survey.describe()}"
     deadline = reminder_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), config_handler.config)
-    _, waiting, retry_seconds = await deliver(chat_id_list, send, deadline, date_str, REMINDER_TYPE, survey)
+    _, waiting, retry_seconds = await deliver(prompts, send, deadline, what, store_reminder_state)
     if waiting:
         retry_or_give_up(
-            waiting, len(chat_id_list), retry_seconds, deadline, date_str, REMINDER_TYPE, survey,
-            send_survey_reminder, [waiting, date_str, survey.name], f"{date_str} {survey.name} reminder retry",
+            waiting, len(prompts), retry_seconds, deadline, what, date_str, store_reminder_state,
+            send_survey_reminder, [[prompt.id for prompt in waiting], date_str, survey.name],
+            f"{date_str} {survey.name} reminder retry",
         )
 
 
@@ -1323,6 +1399,7 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
 
         try:
             await bot.delete_message(chat_id=chat_id, message_id=message_id)
+            db_handler.set_link_deleted(chat_id, message_id)
         except BadRequest as err:
             if "can't be deleted" in str(err).lower():
                 too_old += 1  # entries from older versions have no send time to check beforehand
@@ -1345,9 +1422,31 @@ async def delete_tracked_messages(messages: list[TrackedMessage], bot: Bot | Non
 
 def _start_arguments() -> list[str]:
     """
-    The start arguments without options such as --debug.
+    The start arguments without options such as --debug and without the folder of --export.
     """
-    return [argument for argument in sys.argv[1:] if not argument.startswith("--")]
+    arguments = sys.argv[1:]
+    return [
+        argument for index, argument in enumerate(arguments)
+        if not argument.startswith("--") and (index == 0 or arguments[index - 1] != EXPORT_OPTION)
+    ]
+
+
+def _export_folder() -> Path | None:
+    """
+    The folder of "--export <folder>", or None without this option.
+
+    :raises StartupError: when the folder is missing
+    """
+    arguments = sys.argv[1:]
+    if EXPORT_OPTION not in arguments:
+        return None
+    following = arguments[arguments.index(EXPORT_OPTION) + 1:]
+    if not following or following[0].startswith("--"):
+        raise StartupError(
+            f"The folder for the files is missing after {EXPORT_OPTION}.",
+            fix=f'Write the folder after the option, e.g. "python bot.py {EXPORT_OPTION} analysis".',
+        )
+    return Path(following[0])
 
 
 def _debug_requested() -> bool:
@@ -1370,11 +1469,80 @@ def _get_config_path() -> Path | None:
 # -----------------------------------------------------------------------------
 
 
+def load_config(needs_token: bool = True) -> Path:
+    """
+    Reads the config file. If this is not possible, the problem is reported and the program ends.
+
+    :param needs_token: False for tasks without a connection to Telegram
+    :return: the config file
+    """
+    global config_handler
+
+    logging.info("Load Config...")
+    config_path: Path | None = None
+    try:
+        config_path = _get_config_path() or ConfigHandler.find_config_file()
+        config_handler = ConfigHandler(config_file=config_path)
+        if needs_token:
+            config_handler.config.api_token = check_api_token(config_handler.config.api_token, config_path)
+        return config_path
+
+    except StartupError as err:
+        report(err)
+
+    except ConfigValidationException as err:
+        logging.error("The bot could not be started because the config file %s contains errors:", config_path)
+        for message in err.message_list:
+            logging.error("  - %s", message)
+
+    except FileNotFoundError as err:
+        report(config_file_not_found(err))
+
+    except (yaml.YAMLError, json.JSONDecodeError) as err:
+        report(config_syntax_error(err, config_path))
+
+    except TypeError as err:
+        report(config_incomplete(err, config_path))
+
+    except (ValueError, KeyError) as err:
+        logging.error("The config file %s contains an invalid value: %s", config_path, err)
+
+    raise SystemExit(1)
+
+
+def export_and_exit(folder: Path) -> None:
+    """
+    Writes the files for the data analysis ("--export <folder>"). The bot can be running meanwhile.
+    """
+    load_config(needs_token=False)
+    if not DB_FILE.exists():
+        report(StartupError(
+            f"There is no study to export: the database {DB_FILE} was not found.",
+            fix="Run the command in the folder in which the bot is started.",
+        ))
+        raise SystemExit(1)
+    try:
+        AnalysisExporter(DbHandler(), config_handler.config).export(folder)
+    except ExportError as err:
+        report(StartupError("The files for the data analysis could not be written.", fix=str(err)))
+        raise SystemExit(1)
+    logging.info(ANALYSIS_EXPORTED.format(folder))
+
+
 def main() -> None:
     """
     Main method. Initializes all required objects and starts the bot.
     """
-    global config_handler, schedule_util, db_handler, scheduler
+    global schedule_util, db_handler, scheduler
+
+    try:
+        export_folder = _export_folder()
+    except StartupError as err:
+        report(err)
+        raise SystemExit(1)
+    if export_folder is not None:
+        export_and_exit(export_folder)
+        return
 
     start_file_logging()
     if _debug_requested():
@@ -1382,46 +1550,17 @@ def main() -> None:
         logging.info("Debug mode: detailed log messages are shown.")
     for option in sys.argv[1:]:
         if option.startswith("--") and option != DEBUG_OPTION:
-            logging.warning("Unknown start option '%s' is ignored. Available: %s", option, DEBUG_OPTION)
+            logging.warning("Unknown start option '%s' is ignored. Available: %s, %s <folder>",
+                            option, DEBUG_OPTION, EXPORT_OPTION)
 
-    logging.info("Load Config...")
-    config_path: Path | None = None
-    try:
-        config_path = _get_config_path() or ConfigHandler.find_config_file()
-        config_handler = ConfigHandler(config_file=config_path)
-        config_handler.config.api_token = check_api_token(config_handler.config.api_token, config_path)
-
-    except StartupError as err:
-        report(err)
-        raise SystemExit(1)
-
-    except ConfigValidationException as err:
-        logging.error("The bot could not be started because the config file %s contains errors:", config_path)
-        for message in err.message_list:
-            logging.error("  - %s", message)
-        raise SystemExit(1)
-
-    except FileNotFoundError as err:
-        report(config_file_not_found(err))
-        raise SystemExit(1)
-
-    except (yaml.YAMLError, json.JSONDecodeError) as err:
-        report(config_syntax_error(err, config_path))
-        raise SystemExit(1)
-
-    except TypeError as err:
-        report(config_incomplete(err, config_path))
-        raise SystemExit(1)
-
-    except (ValueError, KeyError) as err:
-        logging.error("The config file %s contains an invalid value: %s", config_path, err)
-        raise SystemExit(1)
+    config_path = load_config()
 
     logging.info("Init...")
 
     scheduler = init_scheduler()
 
     db_handler = DbHandler()
+    db_handler.assign_missing_participant_numbers(config_handler.config.number_digits)
     schedule_util = ScheduleUtil(scheduler, config_handler.config, db_handler)
 
     try:

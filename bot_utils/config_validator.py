@@ -22,10 +22,16 @@ from __future__ import annotations
 from bot_utils.config import (
     MAX_PARTICIPANT_NUMBER_DIGITS,
     PARTICIPANT_PLACEHOLDER,
+    PROMPT_PLACEHOLDER,
     Config,
     ConfigValidationException,
     find_misspelled_placeholder,
 )
+
+PLACEHOLDER_MEANING = {
+    PARTICIPANT_PLACEHOLDER: "the participant's number",
+    PROMPT_PLACEHOLDER: "the prompt ID, which is different for every link",
+}
 
 __all__ = ["ConfigValidationException", "ConfigValidator"]
 
@@ -167,9 +173,10 @@ class ConfigValidator:
         for url in urls:
             misspelled = find_misspelled_placeholder(url)
             if misspelled:
+                written, meant = misspelled
                 error_list.append(
-                    f"Url '{url}' contains '{misspelled}'. Write '{PARTICIPANT_PLACEHOLDER}' exactly like this to "
-                    "insert the participant's number."
+                    f"Url '{url}' contains '{written}'. Write '{meant}' exactly like this to "
+                    f"insert {PLACEHOLDER_MEANING[meant]}."
                 )
 
         if not config.useParticipantNumbers:

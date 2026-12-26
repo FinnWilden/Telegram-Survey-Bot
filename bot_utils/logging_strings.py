@@ -38,7 +38,7 @@ UNKNOWN_MESSAGE = "Got a message from {} that the bot does not understand"
 UNKNOWN_MESSAGE_NOT_ANSWERED = "Could not answer {}: {}"
 SEND_SURVEY = "Send {} to {}"
 SEND_REMINDER = "Send reminder of {} to {}"
-REMINDER_NOT_NEEDED = "No reminder of {} for {}: unsubscribed after the link was sent"
+REMINDER_NOT_NEEDED = "No reminder of {} for {} participant(s): unsubscribed after the link was sent"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
 SEND_RETRY = "{} of {} participant(s) could not be reached yet. Trying again in {} seconds."
 SEND_MISSED = (
@@ -46,9 +46,15 @@ SEND_MISSED = (
     "'maxSendDelayMinutes' ({} minutes): {}"
 )
 SU_ADD_JOB = "Add job with id: {}"
-DB_UPDATE_CONDITION = "Update condition for {}: {}"
 DB_INSERT_SUBSCRIBER_ENTRY = "Insert subscriber entries:"
 DB_INSERT_SUBSCRIBER_ENTRY_DATA = "chat_id: {}, date: {}, survey: {}, condition: {}"
+DB_CONVERTED = (
+    "The database comes from an older version of the bot and is converted now. A copy of the old database "
+    "was saved as {}"
+)
+ANALYSIS_EXPORTED = "Wrote the files for the data analysis to {}"
+ANALYSIS_EXPORT_FAILED = "The files for the data analysis could not be written: {}"
+ANALYSIS_EXPORT_REQUESTED = "Send the files for the data analysis to {}, who requested them with /export"
 DB_SURVEY_ARCHIVED = "Saved the database of the closed survey as {}"
 NEW_SURVEY_STARTED = (
     "New survey started: the previous survey was saved as {} (overview files: {}). "
@@ -61,8 +67,12 @@ LINKS_OVERLAP = (
     "warning. (Calculated for a participant who subscribes at the wake-up time they enter; random time "
     "shifts are not included.)"
 )
+PROMPT_ID_MISSING = (
+    "Some survey links contain {{prompt}}, but not those of {}. The answers to these surveys can only be connected "
+    "with the delivery protocol by participant number and time. If this is intended, ignore this warning."
+)
 REMINDER_ANSWER_OUTDATED = (
-    "{} answered 'No' to the reminder of {}, which no longer belongs to a running survey "
+    "{} answered 'No' to the reminder {}, which no longer belongs to a running survey "
     "(unsubscribed, a new survey was started or the survey is no longer in the config). No link is sent."
 )
 NEW_SURVEY_FAILED = "Could not start a new survey, the current survey continues unchanged: {}"
@@ -75,7 +85,7 @@ EMERGENCY_DATES_FOUND = (
 EMERGENCY_DATES_WARN = (
     "\n"
     "--------------!!!!!!!     WARNING      !!!!!!!--------------\n\n"
-    "Should the date entries be removed from the database?\n"
+    "Should all participants be unsubscribed and their open survey dates be cancelled?\n"
     "If not, all previously subscribed users cannot subscribe to the bot again."
 )
 EMERGENCY_DATES_RESCHEDULE = "Reschedule {} survey dates:"
@@ -91,7 +101,7 @@ EMERGENCY_UNKNOWN_SURVEYS = (
 )
 EMERGENCY_NO_TERMINAL = "No terminal to answer in (e.g. bot running as a background service). Answering '{}' automatically."
 EMERGENCY_DATES_IGNORE = "Ignore {} survey dates"
-EMERGENCY_DATES_IGNORE_DELETE = "Ignore and delete {} survey dates"
+EMERGENCY_DATES_IGNORE_DELETE = "Unsubscribed all participants and cancelled {} survey dates"
 LINKS_TOO_OLD_TO_DELETE = (
     "{} message(s) could not be deleted because they were sent more than 48 hours ago. "
     "Telegram only allows bots to delete messages within 48 hours, so participants still see them."

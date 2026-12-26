@@ -23,9 +23,6 @@ from typing import Callable, List, Optional, Sequence, TypeVar
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot_utils.config import Survey
-from bot_utils.config_handler import ConfigHandler
-
 T = TypeVar("T")
 R = TypeVar("R")
 
@@ -50,17 +47,10 @@ class KeyboardBuilder:
     """
 
     @staticmethod
-    def generate_link_markup(
-        config_handler: ConfigHandler,
-        survey: Survey,
-        condition: int,
-        participant_number: str | None = None,
-    ) -> InlineKeyboardMarkup:
+    def generate_link_markup(url: str) -> InlineKeyboardMarkup:
         """
         Generate an InlineKeyboardMarkup with one survey start button.
         """
-        url = config_handler.get_url(survey, condition, participant_number)
-
         return InlineKeyboardMarkup(
             KeyboardBuilder.build_menu(
                 [InlineKeyboardButton(text="Start", url=url)],

@@ -51,7 +51,7 @@ def study_data(db_handler):
         102: add_participant(db_handler, 102, past),
         103: add_participant(db_handler, 103, future),
     }
-    db_handler.remove_subscriber(103)
+    db_handler.unsubscribe(103)
     for message_id, (chat_id, message_type) in enumerate(
         [(101, "SUBSCRIBE"), (101, "DAILY"), (102, "END"), (102, "END_REMINDER"), (103, "MESSAGE")], start=1
     ):

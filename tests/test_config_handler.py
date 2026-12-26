@@ -152,6 +152,20 @@ def test_participant_number_replaces_placeholder_in_every_survey(tmp_path, confi
         "https://example.com/end/04711/done"
 
 
+def test_prompt_id_replaces_its_placeholder_with_and_without_participant_numbers(tmp_path, config_dict):
+    data = config_dict()
+    data["surveys"]["daily"][0]["url"] = "https://example.com/daily?p={prompt}&again={prompt}"
+    config_file = tmp_path / "prompt.yml"
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    handler = ConfigHandler(config_file=config_file)
+
+    assert handler.get_url(survey(handler, "daily"), 0, prompt_id=12345678) == \
+        "https://example.com/daily?p=12345678&again=12345678"
+    assert handler.get_url(survey(handler, "end"), 0, prompt_id=12345678) == "https://example.com/end-a"
+    with pytest.raises(ValueError):
+        handler.get_url(survey(handler, "daily"), 0)
+
+
 def test_participant_number_required_when_enabled(tmp_path, config_dict):
     handler = make_participant_number_handler(tmp_path, config_dict)
 
@@ -270,6 +284,7 @@ CONFIG_FOLDER = Path(__file__).parent.parent / "config"
     ("field-tests/4-conditions.yml", True),
     ("field-tests/5-time-zones-and-fixed-dates.yml", False),
     ("field-tests/6-connection-problems.yml", True),
+    ("field-tests/7-data-export.yml", True),
 ])
 def test_shipped_config_templates_are_valid(config_name, uses_participant_numbers):
     # config.yml is packaged with every precompiled release

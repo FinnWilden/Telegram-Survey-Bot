@@ -1,0 +1,187 @@
+# =============================================================================
+#  FIELD TEST 7: PROMPT IDS AND THE FILES FOR THE DATA ANALYSIS
+#  Every link has its own prompt ID, and the bot records what happened to it. The
+#  files for the data analysis contain this protocol without Telegram IDs.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - a different prompt ID ({prompt}) in every link, next to the participant number
+#    - the files participants.csv, prompts.csv and codebook.csv
+#    - three ways to get them: a command on the computer, /export in Telegram and
+#      automatically once a day
+#    - unsubscribing deletes nothing any more
+#
+#  TIME NEEDED:  about 20 minutes, plus a short check 1 hour later (reminder)
+#  TESTERS:      2 or more people with Telegram on their phone
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\7-data-export.yml config\local-7-data-export.yml
+#       macOS / Linux:         cp config/field-tests/7-data-export.yml config/local-7-data-export.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-7-data-export.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} and {prompt} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-7-data-export.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-7-data-export.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-7-data-export.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-7-data-export.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  Every tester:
+#  [ ]  1. Sends /subscribe and enters the CURRENT time as the wake-up time, e.g. 10:00.
+#
+#  With 10:00 as the example:
+#    10:00  "start" link
+#    10:03  "checkIn" link
+#    10:06  "checkIn" link
+#    10:10  "final" link (its reminder comes at 11:10)
+#
+#  [ ]  2. After the first "checkIn" link, one tester sends /survey
+#          -> one more "checkIn" link.
+#  [ ]  3. Everyone looks at the address of two links (example.com shows them in the
+#          address bar): "id" is always the same, "prompt" is different in every link.
+#  [ ]  4. After the "final" link, ONE tester sends /unsubscribe. This tester gets no
+#          reminder. The others press "No" in the reminder
+#          -> the "final" link comes again, with the SAME "prompt" as before.
+#
+#  On the computer running the bot, while the bot is running:
+#  [ ]  5. Open a second terminal in the same folder (activate .venv as in STEP 2) and
+#          enter, all in one line:
+#            python bot.py config/local-7-data-export.yml --export analysis
+#          -> "Wrote the files for the data analysis to analysis"
+#  [ ]  6. Open analysis/prompts.csv with Excel: one row per link. Check that
+#          - "url" is the link the testers got, and "prompt" its ID,
+#          - "sent_at" is the time it arrived,
+#          - "type" is "request" for the link of step 2,
+#          - after step 4: "resent_count" is 1 for the "final" link of whoever
+#            pressed "No", and "reminder_answer" is "no".
+#  [ ]  7. analysis/participants.csv: one row per tester; whoever unsubscribed has the
+#          status "unsubscribed" and a time in "unsubscribed_at". No file contains a
+#          Telegram ID or a name.
+#  [ ]  8. analysis/codebook.csv explains every column.
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Files in Telegram: find out your own Telegram ID (press p in the operator
+#     console after you subscribed; it is the first column), enter it in adminIds
+#     below, remove the # in front of the line and restart the bot (answer y).
+#     [ ] /export sends you the three files. Other testers who send /export get the
+#         answer to unknown messages.
+#
+#  b) Daily files: set dailyTime to a time a few minutes from now and restart.
+#     [ ] The folder export/analysis/<today> with the three files appears.
+#
+#  c) Subscribe again after unsubscribing.
+#     [ ] The participant number is the same. In prompts.csv, the new links have the
+#         "subscription" 2, and the old rows are still there.
+#
+#  d) Connection problem at the subscription: switch off the internet connection of
+#     the computer right after a tester sent the wake-up time.
+#     [ ] The "start" link arrives after you switch it on again (within 15 minutes).
+#
+#  e) Real answers: use links of your survey tool that store "id" and "prompt", fill
+#     out the surveys and connect both files as described in the wiki.
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# The files for the data analysis. All settings are optional; without this block, the
+# files can still be written with --export.
+analysisExport:
+  dailyTime: "03:00"              # every day at this time into export/analysis/<date>/
+  separator: ";"                  # between the columns: ";" (default), "," or "\t" (tab)
+  # adminIds: [123456789]         # Telegram IDs of people who may use /export
+
+# -----------------------------------------------------------------------------
+#  SURVEYS
+#  {participant} is the same in all links of a person. {prompt} is different in
+#  every link, so an answer can be connected with exactly one row of prompts.csv.
+# -----------------------------------------------------------------------------
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}&prompt={prompt}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "checkIn"
+      url: "https://example.com/check-in?id={participant}&prompt={prompt}"
+      message: "CHECK-IN: how are you right now?"
+      schedule:
+        surveyDays: [0]                    # 0 = the day of the subscription
+        delayMinutesAfterWakeup: [3, 6]
+      surveyCommand: true                  # /survey sends this link
+
+  end:
+    - name: "final"
+      url: "https://example.com/final?id={participant}&prompt={prompt}"
+      message: "FINAL: this is the last link."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 10
+      reminder:
+        delayHours: 1
+        message: "Have you already filled out the final survey?"
+
+texts:
+  welcome: "Welcome to field test 7! Send /subscribe to take part."
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"

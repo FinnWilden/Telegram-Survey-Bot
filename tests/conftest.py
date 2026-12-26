@@ -1,5 +1,8 @@
+from datetime import datetime
+
 import pytest
 
+from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import Config
 
 @pytest.fixture
@@ -93,6 +96,25 @@ def survey_entry(name, survey_type="daily", **settings):
         }
     entry.update(settings)
     return entry
+
+
+def plan_reminder(db_handler, chat_ids, date_str, survey_name="end", condition=0):
+    """
+    Stores links of an end survey that were already sent, and plans their reminder.
+
+    :return: the prompt IDs, in the order of chat_ids
+    """
+    sent_at = datetime(2020, 1, 1, 9, 0)
+    prompt_ids = []
+    for chat_id in chat_ids:
+        db_handler.insert_survey_dates(chat_id, SurveyType.END, survey_name, [sent_at], condition)
+        prompts = db_handler.query_open_prompts(sent_at.strftime("%Y-%m-%d-%H:%M"), SurveyType.END, survey_name)
+        [prompt_id] = [prompt.id for prompt in prompts if prompt.chat_id == chat_id]
+        db_handler.set_prompt_state([prompt_id], DeliveryState.SENT)
+        prompt_ids.append(prompt_id)
+    db_handler.plan_reminders(prompt_ids, date_str)
+    return prompt_ids
+
 
 @pytest.fixture
 def config(config_dict):

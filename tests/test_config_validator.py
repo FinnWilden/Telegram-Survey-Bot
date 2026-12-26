@@ -572,8 +572,19 @@ def test_misspelled_placeholder_is_reported_once(config_dict, written, switch):
     ]
 
 
+@pytest.mark.parametrize("written", ["{promt}", "{Prompt}", "{prompts}", "{prompt_id}", "{prompt", "{promptNumber}"])
+def test_misspelled_prompt_placeholder_is_reported(config_dict, written):
+    config = Config(**config_dict(surveys=surveys(daily=[
+        survey_entry("daily", url=f"https://example.com/daily?p={written}&x=1")])))
+
+    [error] = ConfigValidator.validate_participant_numbers(config)
+    assert f"contains '{written}'. Write '{{prompt}}' exactly like this to insert the prompt ID" in error
+
+
 @pytest.mark.parametrize("url", [
     "https://example.com/participant?participant=1",
+    "https://example.com/daily?item={product}",
+    "https://example.com/daily?p={prompt}",
     "https://example.com/daily?lang={language}",
     "https://example.com/{id}/{}",
 ])

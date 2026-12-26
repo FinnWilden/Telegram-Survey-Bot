@@ -42,4 +42,5 @@ class DeliveryState(Enum):
     MISSED = "missed"    # could not be sent within 'maxSendDelayMinutes'
     FAILED = "failed"    # Telegram refused the message, e.g. because the bot is blocked
     SKIPPED = "skipped"  # was already over when the participant subscribed
+    CANCELLED = "cancelled"  # the participant unsubscribed before
     UNKNOWN = "unknown"  # was over before the bot recorded the state (older versions)

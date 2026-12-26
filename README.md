@@ -25,6 +25,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Randomized survey time shifts
 * Participant condition assignment and randomization
 * Random, permanent participant numbers that complete survey link stems
+* A prompt ID for every single link, and a delivery protocol of what happened to it
+* [Files for the data analysis](#files-for-the-data-analysis) without Telegram IDs, including a codebook
 * Optional timezone support
 * Optional reminder for every survey ("Did you fill it in?" with Yes/No; "No" sends the link again)
 * Automatic deletion of expired survey links, optionally so that only the newest link is visible (`deleteOldLinksBeforeNewLink`)
@@ -121,21 +123,24 @@ The same information is also written to the `export` folder every minute (and at
 start and stop), so it can be read without the terminal or the database:
 `overview.txt` (the dashboard), `participants.csv` (all participants) and
 `deliveries.csv` (every sent message with its type and survey). The CSV files use `;` and open directly in Excel.
+They contain Telegram IDs and are meant for the person running the bot; for the analysis, see
+[Files for the data analysis](#files-for-the-data-analysis).
 
 **Starting a new survey** (`u`, e.g. after a test run): the database is saved as
-`db/userIdDb_closed_<date>_<time>.db` and the overview files as
-`export/closed_<date>_<time>/`. The bot then continues with an empty
+`db/userIdDb_closed_<date>_<time>.db`, the overview files as
+`export/closed_<date>_<time>/` and the files for the data analysis in its folder `analysis/`. The bot then continues with an empty
 database: planned survey dates and reminders of the old survey are removed,
 everyone can subscribe again and participant numbers are assigned anew. Links of
 the old survey that are planned for deletion are still deleted on time. Without
 a terminal, stop the bot and move `db/userIdDb.db` away instead.
 
-Unsubscribed participants and their delivery history remain in the database.
-For database entries that existed before this feature, Telegram IDs and
-conditions are recovered from the subscriber table, but historical
-registration and message-delivery times cannot be; those are shown as
-unknown. The database contains pseudonymous Telegram IDs, study conditions
-and delivery metadata, so protect it accordingly.
+Nothing is deleted when participants unsubscribe: their data and delivery history remain in the
+database, and dates that were still to come are marked as cancelled. The database contains
+pseudonymous Telegram IDs, study conditions and delivery metadata, so protect it accordingly.
+
+Databases of older versions are converted when the bot starts; a copy is saved before as
+`db/userIdDb_before_update_<date>_<time>.db`. What an older version did not record, e.g. when a
+certain link was sent, stays empty.
 
 ---
 
@@ -178,6 +183,7 @@ are only in the file when a study uses them:
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
 | `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
 | `maxSendDelayMinutes` | `15` | See [Late survey links](#late-survey-links) |
+| `analysisExport` | off | Automatic daily export and the command `/export`, see [Files for the data analysis](#files-for-the-data-analysis) |
 
 * The optional settings of a single survey (`linkDeletion`, `reminder`, `surveyCommand`,
   `randomTimeShiftMinutes`) work the same way: without them, the feature is off.
@@ -264,12 +270,12 @@ maxSendDelayMinutes: 30   # default without this line: 15
 ```
 
 * After a temporary problem, the bot tries again every 30 seconds, only for the participants who
-  have not received the message yet.
+  have not received the message yet. This includes the links of the start surveys.
 * With `randomTimeShiftMinutes`, the limit counts from the latest possible send time.
 * After the limit, the link is not sent any more; the log names the survey and the participants.
 * If there is no connection when the bot starts, e.g. because the computer restarted and its Wi-Fi is
   not ready yet, the bot waits for the connection and then sends the links that are still in time.
-* The database stores for every planned date whether it was sent (`subscribers.state`, see
+* The database stores for every planned date whether it was sent (`prompts.state`, see
   `DeliveryState` in `bot_utils/bot_enums.py`), so a restart does not send a link twice.
 * If the connection breaks at the exact moment a message is delivered, Telegram's confirmation can
   get lost; the bot then sends that message a second time rather than risk a missing link.
@@ -299,8 +305,7 @@ surveys:
 ```
 
 * Every participant gets a **random number** with `participantNumberDigits`
-  digits (leading zeros included) when they receive their first link. No two
-  participants get the same number.
+  digits (leading zeros included) when they subscribe. No two participants get the same number.
 * There is **no limit on participants**: when all numbers of that length are
   taken, the next participants automatically get one digit more.
 * The number is **stored permanently** and used for **all** of that
@@ -315,7 +320,57 @@ surveys:
   that has a list) defines several conditions.
 * Participants who subscribed before the placeholder was added get their number
   with their next link.
-* Without the placeholder, the urls are sent exactly as written.
+* Without the placeholder, the urls are sent exactly as written. Participants get a number
+  nevertheless, because the files for the data analysis need it.
+
+## Prompt IDs
+
+`{prompt}` is replaced by a number of 8 digits that is different in every single link:
+
+```yaml
+url: "https://survey.example/daily?id={participant}&prompt={prompt}"
+```
+
+If the survey tool stores it, every answer can be connected with exactly one row of `prompts.csv`
+(see below), even when someone fills out a survey late or twice. The placeholder is optional in
+every url.
+
+* Every planned date, every start survey and every link requested with `/survey` has its own prompt ID.
+* A link that is sent again, after a network problem or after "No" to a reminder, keeps its ID.
+
+---
+
+# Files for the data analysis
+
+The bot can write three CSV files for the analysis. They contain **no Telegram IDs or names**;
+participants are identified only by their participant number.
+
+| File | Content |
+|------|---------|
+| `participants.csv` | One row per participant: status, condition, answers of the subscription, number of prompts |
+| `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, status, error text, complete link, deletion and reminder |
+| `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
+
+There are three ways to get them:
+
+* **Any time**, also while the bot is running: `python bot.py --export <folder>`, with your own
+  config file `python bot.py config/local-study.yml --export <folder>`. The bot token is not needed.
+* **Every day**, into `export/analysis/<date>/`: setting `analysisExport.dailyTime`.
+* **In Telegram** with `/export`, only for the people named in `analysisExport.adminIds`. The files
+  are then transferred through Telegram.
+
+```yaml
+analysisExport:              # optional, and so is every line in it
+  dailyTime: "03:00"
+  separator: ";"             # default; or "," or "\t" (tab)
+  adminIds: [123456789]      # Telegram IDs
+```
+
+* All files of an export show the study at the same moment.
+* Times are in ISO 8601 with the time zone of the computer, e.g. `2027-03-02T10:00:00+01:00`; the
+  files are UTF-8 with BOM, so Excel opens them correctly.
+* The overview files in `export/` have partly the same names, but contain Telegram IDs. The bot
+  therefore refuses to write the analysis files into the same folder.
 
 ---
 

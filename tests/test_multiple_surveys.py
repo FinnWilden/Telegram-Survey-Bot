@@ -192,16 +192,16 @@ async def test_reminder_of_a_daily_survey_sends_that_survey_again(tmp_path, conf
     await study.send("morning", date_str("09:00"))
     await study.send("evening", date_str("20:00"))
 
-    [(reminder_date, survey_name)] = study.reminders()
+    [((reminder_date, survey_name), prompt_ids)] = study.reminders().items()
     assert survey_name == "morning"
     study.telegram.clear()
 
-    await bot.send_survey_reminder_async([101], reminder_date, survey_name)
+    await bot.send_survey_reminder_async(prompt_ids, reminder_date, survey_name)
     [question] = study.telegram.sent
     assert question.text == "Did you fill it in?"
 
     study.telegram.clear()
-    await study.answer_reminder(101, reminder_date, survey_name)
+    await study.answer_reminder(101, prompt_ids[0])
     assert sent(study, 101) == [("Good morning", link(MORNING_URL, study.number(101)))]
 
 
@@ -215,13 +215,13 @@ async def test_reminder_of_a_start_survey_is_planned_at_subscription(tmp_path, c
     await study.subscribe(101)
 
     assert [text for text, _ in sent(study, 101)] == ["Consent", "Baseline"]
-    [(reminder_date, survey_name)] = study.reminders()
+    [((reminder_date, survey_name), prompt_ids)] = study.reminders().items()
     assert survey_name == "baseline"
     assert timedelta(hours=1, minutes=58) < (
         datetime.strptime(reminder_date, "%Y-%m-%d-%H:%M") - datetime.now()) <= timedelta(hours=2)
 
     study.telegram.clear()
-    await study.answer_reminder(101, reminder_date, survey_name)
+    await study.answer_reminder(101, prompt_ids[0])
     assert sent(study, 101) == [("Baseline", link(MOOD_URL, study.number(101)))]
 
 
@@ -267,7 +267,8 @@ async def test_restart_reschedules_every_survey_under_its_name(two_surveys_a_day
     schedule_util = ScheduleUtil(restarted_scheduler, study.config_handler.config, study.db_handler)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
 
-    EmergencyStart(schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_survey_reminder)
+    EmergencyStart(schedule_util, study.db_handler, bot.send_notification_broadcast, bot.send_survey_reminder,
+                   bot.send_start_links)
 
     job_ids = sorted(call.kwargs["id"] for call in restarted_scheduler.add_job.call_args_list)
     assert job_ids == sorted([f"{date_str('09:00')} morning", f"{date_str('20:00')} evening",

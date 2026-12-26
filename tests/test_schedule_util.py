@@ -59,16 +59,16 @@ def wakeup_schedule(days, delay, per_day=1, between=0):
 def test_schedule_reminder_adds_job_and_db_entries(schedule_util, db_handler):
     survey = schedule_util.config.surveys.get("end")
     survey.reminder.delayHours = 2
-    recipients = [(111, 0), (222, 1)]
+    prompt_ids = [10000111, 10000222]
 
-    schedule_util.schedule_reminder(dummy_job, survey, recipients)
+    schedule_util.schedule_reminder(dummy_job, survey, prompt_ids)
 
     [job] = schedule_util.scheduler.get_jobs()
     assert job.func == dummy_job
-    assert job.args[0] == [111, 222]
+    assert job.args[0] == prompt_ids
     assert job.args[2] == "end"
 
-    db_handler.insert_reminder_entries.assert_called_once_with("end", recipients, job.args[1])
+    db_handler.plan_reminders.assert_called_once_with(prompt_ids, job.args[1])
     run_date = datetime.strptime(job.args[1], "%Y-%m-%d-%H:%M")
     assert timedelta(hours=1, minutes=58) < run_date - datetime.now() <= timedelta(hours=2)
 
@@ -77,7 +77,7 @@ def test_schedule_reminder_without_recipients_does_nothing(schedule_util, db_han
     schedule_util.schedule_reminder(dummy_job, schedule_util.config.surveys.get("end"), [])
 
     assert schedule_util.scheduler.get_jobs() == []
-    db_handler.insert_reminder_entries.assert_not_called()
+    db_handler.plan_reminders.assert_not_called()
 
 
 def test_add_job_adds_the_job_of_a_survey_date(schedule_util):
@@ -251,6 +251,7 @@ def test_time_zone_offset_shifts_every_survey(scheduler, db_handler, config_dict
 
 
 def test_assign_condition_returns_false_when_all_conditions_are_used(schedule_util, db_handler):
+    db_handler.has_used_condition.return_value = False
     db_handler.get_used_conditions.return_value = [0, 1]
 
     result = schedule_util.assign_condition(chat_id=123)
@@ -259,7 +260,16 @@ def test_assign_condition_returns_false_when_all_conditions_are_used(schedule_ut
     db_handler.set_condition.assert_not_called()
 
 
+def test_assign_condition_keeps_the_place_of_an_interrupted_subscription(schedule_util, db_handler):
+    db_handler.has_used_condition.return_value = True
+    db_handler.get_used_conditions.return_value = [0, 1]
+
+    assert schedule_util.assign_condition(chat_id=123) is True
+    db_handler.set_condition.assert_not_called()
+
+
 def test_assign_condition_sets_free_condition(schedule_util, db_handler):
+    db_handler.has_used_condition.return_value = False
     db_handler.get_used_conditions.return_value = [0]
 
     result = schedule_util.assign_condition(chat_id=123)
@@ -282,4 +292,4 @@ def test_schedule_reminder_at_reschedules_a_stored_reminder(schedule_util, db_ha
     assert job.func == dummy_job
     assert job.args == ([111, 222], "2099-01-01-10:00", "end")
     assert job.trigger.run_date.replace(tzinfo=None) == run_date
-    db_handler.insert_reminder_entries.assert_not_called()
+    db_handler.plan_reminders.assert_not_called()
