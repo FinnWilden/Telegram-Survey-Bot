@@ -4,6 +4,8 @@ __pycache__/
 log/
 db/
 export/
+# the folder in the examples for --export; the files contain study data
+/analysis/
 .pytest_cache/
 .vscode/
 build/
