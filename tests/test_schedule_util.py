@@ -71,6 +71,18 @@ def test_schedule_reminder_adds_job_and_db_entries(schedule_util, db_handler):
     assert timedelta(hours=1, minutes=58) < run_date - datetime.now() <= timedelta(hours=2)
 
 
+def test_schedule_reminder_after_minutes(schedule_util):
+    survey = schedule_util.config.surveys.get("end")
+    survey.reminder.delayHours, survey.reminder.delayMinutes = 0, 5
+    before = datetime.now()
+
+    schedule_util.schedule_reminder(dummy_job, survey, [10000111])
+
+    [job] = schedule_util.scheduler.get_jobs()
+    run_date = job.trigger.run_date.replace(tzinfo=None)
+    assert before + timedelta(minutes=5) <= run_date <= datetime.now() + timedelta(minutes=5)
+
+
 def test_schedule_reminder_without_recipients_does_nothing(schedule_util, db_handler):
     schedule_util.schedule_reminder(dummy_job, schedule_util.config.surveys.get("end"), [])
 

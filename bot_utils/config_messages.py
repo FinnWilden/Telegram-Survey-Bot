@@ -690,9 +690,22 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
     ),
     "E381": _message(
         ("'reminder.delayHours' must be a whole number greater than 0.",
-         "It says how many hours after the link the reminder is sent."),
+         "It says how many hours after the link the reminder is sent. For minutes, write 'delayMinutes' instead."),
         ("'reminder.delayHours' muss eine ganze Zahl über 0 sein.",
-         "Sie sagt, wie viele Stunden nach dem Link die Erinnerung gesendet wird."),
+         "Sie sagt, wie viele Stunden nach dem Link die Erinnerung gesendet wird. Für Minuten schreibe stattdessen "
+         "'delayMinutes'."),
+    ),
+    "E382": _message(
+        ("'reminder.delayMinutes' must be a whole number greater than 0.",
+         "It says how many minutes after the link the reminder is sent."),
+        ("'reminder.delayMinutes' muss eine ganze Zahl über 0 sein.",
+         "Sie sagt, wie viele Minuten nach dem Link die Erinnerung gesendet wird."),
+    ),
+    "E383": _message(
+        ("'reminder.delayHours' and 'reminder.delayMinutes' cannot be used together.",
+         "Remove one of them. For one and a half hours, write delayMinutes: 90."),
+        ("'reminder.delayHours' und 'reminder.delayMinutes' passen nicht zusammen.",
+         "Entferne eine der beiden Einstellungen. Für eineinhalb Stunden schreibe delayMinutes: 90."),
     ),
 
     # -- settings that do not fit together ----------------------------------------------------------

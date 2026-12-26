@@ -292,7 +292,8 @@ surveys:
 * `linkDeletion` (`deleteAtNewLink`, `deleteAtSubscriptionDeadline` for start
   surveys, `deleteDelayMinutes`) and `reminder` are optional. `deleteDelayMinutes: 60` deletes the
   link 60 minutes after sending; without it, there is no fixed time. A `reminder` needs
-  only `delayHours`; without `message`, it asks "Have you already filled out the survey?".
+  only `delayHours`, or `delayMinutes` instead (`delayMinutes: 30` asks 30 minutes after the link); without
+  `message`, it asks "Have you already filled out the survey?".
 * Configs of older versions (with `urls`, `daily_times`, `endSurveyReminderEnabled`
   and so on) are no longer read: the bot does not start and lists the old settings.
   `config/config.yml` and the Wiki show the new format. The database is converted

@@ -609,7 +609,19 @@ This survey is never sent, because none of the 'dates' is on one of the 'weekday
 
 'reminder.delayHours' must be a whole number greater than 0.
 
-**How to fix it:** It says how many hours after the link the reminder is sent.
+**How to fix it:** It says how many hours after the link the reminder is sent. For minutes, write 'delayMinutes' instead.
+
+### E382
+
+'reminder.delayMinutes' must be a whole number greater than 0.
+
+**How to fix it:** It says how many minutes after the link the reminder is sent.
+
+### E383
+
+'reminder.delayHours' and 'reminder.delayMinutes' cannot be used together.
+
+**How to fix it:** Remove one of them. For one and a half hours, write delayMinutes: 90.
 
 ## Settings that do not fit together
 

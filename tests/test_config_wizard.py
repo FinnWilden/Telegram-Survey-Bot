@@ -218,7 +218,9 @@ CONFIGS = [
         {"deleteAtSubscriptionDeadline": True})),
     *(daily(reminder=value) for value in (
         {"delayHours": 3}, {"delayHours": 0}, {"message": "x"}, {"delayHours": 3, "message": " "},
-        {"enabled": False, "delayHours": 0}, {"enabled": True, "delayHours": 2, "message": "Done?"})),
+        {"enabled": False, "delayHours": 0}, {"enabled": True, "delayHours": 2, "message": "Done?"},
+        {}, 5, {"enabled": True}, {"delayMinutes": 5}, {"delayMinutes": 0}, {"delayMinutes": "5"}, {"delayHours": 1, "delayMinutes": 30},
+        {"delayHours": 1, "delayMinutes": 0}, {"enabled": False, "delayMinutes": 0})),
     # schedules
     schedule(), schedule(**DAYS), schedule(**TIMES), schedule(**DAYS, **TIMES, dates=["2027-03-05"]),
     schedule(**DAYS, **TIMES, delayMinutesAfterWakeup=[5]), schedule(**DAYS, **TIMES, delayMinutesAfterWorkStart=[5]),

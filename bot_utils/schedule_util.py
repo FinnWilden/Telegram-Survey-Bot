@@ -110,7 +110,7 @@ class ScheduleUtil:
         """
         if not prompt_ids:
             return
-        run_date = TimeUtil.get_date_time_in(hours=survey.reminder.delayHours)
+        run_date = TimeUtil.get_date_time_in(hours=survey.reminder.delayHours, minutes=survey.reminder.delayMinutes)
         date_str = self.schedule_reminder_at(exec_function, run_date, prompt_ids, survey)
         self.db_handler.plan_reminders(prompt_ids, date_str)
 

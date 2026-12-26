@@ -2,7 +2,7 @@
 
 Eleven example configurations for trying out the bot with real people before a study starts. Together they cover almost every setting of the config file. Each file:
 
-- runs a short study of 15 to 30 minutes, with all surveys on the day of subscription;
+- runs a short study of 10 to 30 minutes, with all surveys on the day of subscription;
 - explains its settings in comments, so you see how to use them in your own study (settings that are not in the file have their default value);
 - has a checklist of what the testers do and what should happen;
 - ends with ideas to change the file yourself.
@@ -12,13 +12,13 @@ Eleven example configurations for trying out the bot with real people before a s
 | [1-first-steps.yml](1-first-steps.yml) | Subscribing with a wake-up time, two start surveys, a daily survey three times, an end survey with a reminder, participant numbers, all commands, the operator console and export files, error messages of a broken config, restart | 15 min + 1 h | 1–5 |
 | [2-several-surveys-a-day.yml](2-several-surveys-a-day.yml) | Several surveys a day: the same link several times (variant A) and different links (variant B), two surveys at the same time, random send times, reminders for a start and a daily survey, two end surveys | 20 min + 1 h | 1–5 |
 | [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1–5 |
-| [4-conditions.yml](4-conditions.yml) | One link per condition, conditions assigned by the bot, limited places, unsubscribing and coming back | 15 min | 3 |
+| [4-conditions.yml](4-conditions.yml) | One link per condition, conditions assigned by the bot, limited places, unsubscribing and coming back | 10 min | 3 |
 | [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
 | [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1–5 |
-| [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 20 min + 1 h | 2 or more |
-| [8-groups-and-codes.yml](8-groups-and-codes.yml) | Conditions assigned in blocks of equal size, codes instead of the condition in the links, one url for all surveys, consecutive participant numbers, participant limit | 15 min | 2 or more, best 4 or 5 |
-| [9-randomisation-within.yml](9-randomisation-within.yml) | Micro-randomised trials: at every date, the bot draws which survey is sent, whether a link is sent, or which version the link opens | 20 min | 1 |
-| [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 15 min | 2 |
+| [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 15 min | 2 or more |
+| [8-groups-and-codes.yml](8-groups-and-codes.yml) | Conditions assigned in blocks of equal size, codes instead of the condition in the links, one url for all surveys, consecutive participant numbers, participant limit | 10 min | 2 or more, best 4 or 5 |
+| [9-randomisation-within.yml](9-randomisation-within.yml) | Micro-randomised trials: at every date, the bot draws which survey is sent, whether a link is sent, or which version the link opens | 15 min | 1 |
+| [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 10 min | 2 |
 | [11-problem-reports.yml](11-problem-reports.yml) | Participants report technical problems with a button; the reports go to a Telegram group, and answers in the group go back to them | 15 min | 1 to 3 |
 
 Start with field test 1. The others can be run in any order.
@@ -55,6 +55,7 @@ Only one bot can run with the same token at a time. Run the field tests one afte
 ## Good to Know
 
 - **Enter the current time as the wake-up time.** All surveys are sent a few minutes after the wake-up time the tester enters. Whoever enters a time that is already over misses the links whose times have passed. In that case: `/unsubscribe`, `/subscribe`, and enter the current time.
+- **Do not make the times much shorter.** The first link should come at least 2 minutes after the wake-up time; otherwise, its time may be over before the tester has typed the answer. In a version newer than v3.0.0, a reminder can come after minutes: `delayMinutes: 5` instead of `delayHours: 1`.
 - **Times are on the clock of the computer running the bot.** Testers should be in the same time zone, except in field test 5, which simulates another time zone.
 - **The bot does not start when the config has an error.** The error messages name the survey and the setting, with a code and the line, e.g. `E201 (line 45): Survey 'evening' in 'surveys.daily': unknown setting 'mesage' (did you mean 'message'?).` Field test 1 shows a few on purpose.
 - **More details:** add `--debug` to the start command. The log then also shows every planned survey date.

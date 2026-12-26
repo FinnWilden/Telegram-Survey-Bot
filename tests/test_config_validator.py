@@ -1,4 +1,4 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
@@ -325,6 +325,27 @@ def test_enabled_reminder_needs_a_valid_delay_and_message(config_dict):
 
     assert codes(errors) == [
         ("E381", "surveys.end.0.reminder.delayHours"), ("E315", "surveys.end.0.reminder.message")]
+
+
+@pytest.mark.parametrize("delay, expected", [
+    ({"delayHours": 2}, timedelta(hours=2)), ({"delayMinutes": 5}, timedelta(minutes=5)),
+    ({"delayMinutes": 90}, timedelta(minutes=90)),
+])
+def test_reminder_delay_in_hours_or_minutes(config_dict, delay, expected):
+    config = config_with(config_dict, end=[survey_entry("end", "end", reminder=delay)])
+
+    assert config.surveys.get("end").reminder.delay == expected
+
+
+@pytest.mark.parametrize("delay, expected", [
+    ({"delayMinutes": 0}, ["E382"]), ({"delayMinutes": "5"}, ["E382"]), ({"delayMinutes": 2.5}, ["E382"]),
+    ({"delayMinutes": None}, ["E382"]), ({"delayHours": 1, "delayMinutes": 30}, ["E383"]),
+    ({"delayHours": 1, "delayMinutes": 0}, ["E383", "E382"]),
+])
+def test_wrong_reminder_minutes(config_dict, delay, expected):
+    errors = parse_errors(config_dict, end=[survey_entry("end", "end", reminder=delay)])
+
+    assert codes(errors) == [(code, "surveys.end.0.reminder.delayMinutes") for code in expected]
 
 
 def test_disabled_reminder_needs_nothing_else(config_dict):

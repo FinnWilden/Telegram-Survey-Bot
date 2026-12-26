@@ -65,7 +65,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     options: ["Reminder, deleting the link and other options", "Erinnerung, Löschen des Links und weitere Optionen"],
     reminder: ["Remind people who have not answered", "An die Umfrage erinnern"],
     reminderHelp: ["The bot asks whether they filled out the survey. It cannot see this itself.", "Der Bot fragt, ob die Umfrage ausgefüllt wurde. Er kann das nicht selbst sehen."],
-    reminderHours: ["Hours after the link", "Stunden nach dem Link"], reminderMessage: ["Question", "Frage"],
+    reminderDelay: ["Time after the link", "Zeit nach dem Link"], reminderUnit: ["Unit", "Einheit"],
+    hours: ["hours", "Stunden"], minutes: ["minutes", "Minuten"], reminderMessage: ["Question", "Frage"],
     deleteNew: ["Delete the link when the next one of this survey arrives", "Den Link löschen, wenn der nächste dieser Umfrage kommt"],
     deleteDeadline: ["Delete the link when the subscription period ends", "Den Link löschen, wenn die Anmeldefrist endet"],
     deleteDelay: ["Delete the link after this many minutes", "Den Link nach so vielen Minuten löschen"], never: ["empty: never", "leer: nie"],
@@ -430,11 +431,17 @@ The page of the config wizard. All content is set as text, never as HTML, and no
 
   function optionFields(section, path, survey) {
     const at = (...keys) => [...path, ...keys];
+    const unit = survey.reminder && "delayMinutes" in survey.reminder ? "delayMinutes" : "delayHours";
     const parts = [
       check(at("reminder"), t("reminder"), { help: t("reminderHelp"), checked: Boolean(survey.reminder),
         change: (on) => set(at("reminder"), on ? { delayHours: 3 } : undefined) }),
       survey.reminder && h("div", { class: "nested" },
-        number(at("reminder", "delayHours"), t("reminderHours")),
+        h("div", { class: "row" },
+          number(at("reminder", unit), t("reminderDelay")),
+          choice(at("reminder", "unit"), t("reminderUnit"), [["delayHours", t("hours")], ["delayMinutes", t("minutes")]], unit, (key) => {
+            ["delayHours", "delayMinutes"].forEach((other) => set(at("reminder", other), undefined));
+            set(at("reminder", key), key === "delayHours" ? 3 : 30);
+          })),
         text(at("reminder", "message"), t("reminderMessage"), { long: true, placeholder: WIZARD_DATA.reminders[config.language ?? "en"] })),
       section === "start" ? check(at("linkDeletion", "deleteAtSubscriptionDeadline"), t("deleteDeadline"))
         : check(at("linkDeletion", "deleteAtNewLink"), t("deleteNew")),

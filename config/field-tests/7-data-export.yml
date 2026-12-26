@@ -11,7 +11,7 @@
 #      automatically once a day
 #    - unsubscribing deletes nothing any more
 #
-#  TIME NEEDED:  about 20 minutes, plus a short check 1 hour later (reminder)
+#  TIME NEEDED:  about 15 minutes
 #  TESTERS:      2 or more people with Telegram on their phone
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -70,15 +70,16 @@
 #
 #  With 10:00 as the example:
 #    10:00  "start" link
-#    10:03  "checkIn" link
-#    10:06  "checkIn" link
-#    10:10  "final" link (its reminder comes at 11:10)
+#    10:02  "checkIn" link
+#    10:04  "checkIn" link
+#    10:06  "final" link
+#    10:11  reminder of the "final" link
 #
 #  [ ]  2. After the first "checkIn" link, one tester sends /survey
 #          -> one more "checkIn" link.
 #  [ ]  3. Everyone looks at the address of two links (example.com shows them in the
 #          address bar): "id" is always the same, "prompt" is different in every link.
-#  [ ]  4. After the "final" link, ONE tester sends /unsubscribe. This tester gets no
+#  [ ]  4. Right after the "final" link, ONE tester sends /unsubscribe. This tester gets no
 #          reminder. The others press "No" in the reminder
 #          -> the "final" link comes again, with the SAME "prompt" as before.
 #
@@ -167,7 +168,7 @@ surveys:
       message: "CHECK-IN: how are you right now?"
       schedule:
         surveyDays: [0]                    # 0 = the day of the subscription
-        delayMinutesAfterWakeup: [3, 6]
+        delayMinutesAfterWakeup: [2, 4]
       surveyCommand: true                  # /survey sends this link
 
   end:
@@ -176,9 +177,9 @@ surveys:
       message: "FINAL: this is the last link."
       schedule:
         surveyDays: [0]
-        delayMinutesAfterWakeup: 10
+        delayMinutesAfterWakeup: 6
       reminder:
-        delayHours: 1
+        delayMinutes: 5                # in a real study rather hours, e.g. delayHours: 3
         message: "Have you already filled out the final survey?"
 
 texts:

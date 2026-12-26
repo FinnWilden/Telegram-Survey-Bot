@@ -270,8 +270,10 @@ const ConfigWizard = {
       }
       if ("reminder" in survey) {
         const reminder = known(survey.reminder, data.surveySettings.reminder, `${where}reminder.`);
+        // without any setting, it stays: like the bot, the wizard then says that the delay is missing
+        const block = isObject(survey.reminder);
         survey.reminder = reminder;
-        if (reminder.enabled === false || !Object.keys(reminder).length) delete survey.reminder;
+        if (reminder.enabled === false || !block) delete survey.reminder;
         delete reminder.enabled;
       }
       if ("randomisation" in survey) {
@@ -399,7 +401,7 @@ const ConfigWizard = {
       const events = [];
       const add = (time, section, survey) => {
         events.push({ time, section, survey, kind: "link" });
-        if (survey.reminder) events.push({ time: time + survey.reminder.delayHours * 60, section, survey, kind: "reminder" });
+        if (survey.reminder) events.push({ time: time + (survey.reminder.delayMinutes ?? survey.reminder.delayHours * 60), section, survey, kind: "reminder" });
       };
       config.surveys.start.forEach((survey) => add(person.subscribedAt, "start", survey));
       for (const section of ["daily", "end"]) {
@@ -548,8 +550,11 @@ const ConfigWizard = {
       checkSchedule(survey.schedule, section, add);
       checkDeletion(survey.linkDeletion, section, add);
       if (survey.reminder !== undefined) {
-        const { delayHours, message } = survey.reminder;
-        if (!accepts("reminder.delayHours", delayHours)) add("E381", "reminder.delayHours");
+        const { delayHours, delayMinutes, message } = survey.reminder;
+        if ("delayMinutes" in survey.reminder) {
+          if ("delayHours" in survey.reminder) add("E383", "reminder.delayMinutes");
+          if (!accepts("reminder.delayMinutes", delayMinutes)) add("E382", "reminder.delayMinutes");
+        } else if (!accepts("reminder.delayHours", delayHours)) add("E381", "reminder.delayHours");
         if (message !== undefined && !accepts("reminder.message", message)) add("E315", "reminder.message", { setting: "reminder.message" });
       }
       if (typeof (survey.surveyCommand ?? false) !== "boolean") add("E204", "surveyCommand", { setting: "surveyCommand", default: "false" });
