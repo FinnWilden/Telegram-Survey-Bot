@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-ZXKGHKnXhsHFEaxNCBUz6rlZxZ6gPt4ULekfp09HDx8=' 'sha256-wbdUYQDpq4ML+fAcgKHMrFIX1VDq0/g41x8BgmWpB3M=' 'sha256-LaWh3sZttsUHJMUXtDqfQ4S3qUlob/1FGDiwU7z1tu0=' 'sha256-b4gwp+l/c+g9CnDckhCKG59+b6f0AyWwPMThZ3eTzYk='; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-ZXKGHKnXhsHFEaxNCBUz6rlZxZ6gPt4ULekfp09HDx8=' 'sha256-wbdUYQDpq4ML+fAcgKHMrFIX1VDq0/g41x8BgmWpB3M=' 'sha256-LaWh3sZttsUHJMUXtDqfQ4S3qUlob/1FGDiwU7z1tu0=' 'sha256-/IN7tKujj03dSsVWk55x+ZCk0xSLYaDfShEYB4y1eq0='; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Survey bot config wizard</title>
 <style>
@@ -19,6 +19,7 @@
   --error: light-dark(#b3261e, #ff9b8f);
   --warning: light-dark(#7a5200, #f0c36a);
 }
+html { scrollbar-gutter: stable; }   /* the page does not jump between short and long steps */
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body {
@@ -26,7 +27,7 @@ body {
   background: var(--ground); color: var(--ink);
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-header { background: var(--brand); color: var(--on-brand); padding: 20px max(16px, calc(50vw - 480px)) 0; }
+header { background: var(--brand); color: var(--on-brand); padding: 20px max(16px, calc(50% - 480px)) 0; }
 header p { margin: 4px 0 16px; opacity: .9; max-width: 72ch; }
 h1 { font-size: 30px; line-height: 1.1; margin: 0; }
 h2 { font-size: 24px; line-height: 1.2; margin: 0 0 8px; }
@@ -36,7 +37,7 @@ h3 { font-size: 19px; margin: 32px 0 8px; }
 main { flex: 1; width: 100%; max-width: 992px; margin: 0 auto; padding: 28px 16px 48px; }
 footer {
   position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
-  padding: 10px max(16px, calc(50vw - 480px));
+  padding: 10px max(16px, calc(50% - 480px));
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -57,17 +58,19 @@ nav button[aria-current] { background: var(--ground); color: var(--ink); font-we
 nav .count { color: #ffb4a8; font-weight: 700; margin-left: 6px; }
 nav button[aria-current] .count { color: var(--error); }
 
-.field { margin: 18px 0; max-width: 720px; }
+.field { margin: 18px 0; }
 .field > label:not(.check), legend { display: block; font-weight: 600; margin-bottom: 4px; }
-.help { color: var(--soft); font-size: 15px; margin: 0 0 6px; }
+.help { color: var(--soft); font-size: 15px; margin: 0 0 6px; max-width: 96ch; }
+.field > .help { margin: 6px 0 0; }
 input:not([type=checkbox], [type=radio]), select, textarea {
   width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--ground);
 }
 textarea { min-height: 76px; resize: vertical; }
-input.short, select.short { max-width: 260px; }
+input.short { max-width: 260px; }
+select { width: auto; min-width: calc(50% - 10px); max-width: 100%; }   /* like one of two columns */
 input[type=checkbox], input[type=radio] { width: 20px; height: 20px; margin: 2px 10px 0 0; flex: none; accent-color: var(--accent); }
-.check { display: flex; align-items: flex-start; margin: 12px 0; font-weight: 400; cursor: pointer; max-width: 720px; }
+.check { display: flex; align-items: flex-start; margin: 12px 0; font-weight: 400; cursor: pointer; max-width: 96ch; }
 .check .help { margin: 0; }
 fieldset { border: 0; padding: 0; margin: 18px 0; }
 .days { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -79,7 +82,9 @@ fieldset { border: 0; padding: 0; margin: 18px 0; }
 .card { background: var(--panel); border-radius: 10px; padding: 4px 20px 16px; margin: 16px 0; }
 .card input:not([type=checkbox], [type=radio]), .card select, .card textarea { background: var(--ground); }
 .card h4 { font-size: 18px; margin: 16px 0 0; overflow-wrap: anywhere; }
-.nested { border-left: 3px solid var(--line); padding-left: 16px; margin-left: 8px; }
+.nested { border-left: 3px solid var(--line); padding-left: 16px; margin: 18px 0 18px 8px; }
+.nested > :first-child { margin-top: 0; }
+.nested > :last-child { margin-bottom: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; font-size: 15px; color: var(--soft); }
 .chips button { min-height: 36px; padding: 4px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 14px; color: var(--ink); }
 details { margin: 12px 0; }
@@ -97,9 +102,18 @@ pre {
   background: var(--panel); padding: 16px; border-radius: 10px; overflow: auto; max-height: 60vh;
   font: 14px/1.5 ui-monospace, Consolas, monospace;
 }
-.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 20px; }
-.notice { background: var(--panel); border-radius: 10px; padding: 12px 20px; margin-bottom: 24px; }
+/* fields next to each other: columns of the same width, which the fields fill */
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; margin: 18px 0; align-items: start; }
+.row.three { grid-template-columns: 1fr 1fr 1fr; }
+.row > .field { margin: 0; }
+.row input.short, .row select { width: 100%; max-width: none; }
+.notice { background: var(--panel); border-radius: 10px; padding: 8px 20px; margin-bottom: 24px; }
+.notice p { margin: 4px 0; }
 .good { color: var(--accent); font-weight: 600; }
+@media (max-width: 700px) {
+  .row, .row.three { grid-template-columns: 1fr; }
+  select { width: 100%; }
+}
 
 </style>
 </head>
@@ -1073,16 +1087,19 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     daysHelp: ["For example 1-7 or 1, 3, 5. 0 is the day of the subscription.", "Zum Beispiel 1-7 oder 1, 3, 5. 0 ist der Tag der Anmeldung."],
     datesHelp: ["Year-month-day, separated by commas: 2027-03-25, 2027-03-26", "Jahr-Monat-Tag, durch Kommas getrennt: 2027-03-25, 2027-03-26"],
     weekdays: ["Only on some weekdays", "Nur an manchen Wochentagen"], everyDay: ["Every day", "Jeden Tag"],
-    chosenDays: ["Only on these weekdays", "Nur an diesen Wochentagen"], workingDays: ["Only on the participant's working days (the bot asks for them)", "Nur an den Arbeitstagen der Person (der Bot fragt danach)"],
+    chosenDays: ["Only on these weekdays", "Nur an diesen Wochentagen"], workingDays: ["Only on the participant's working days", "Nur an den Arbeitstagen der Person"],
+    botAsks: ["The bot asks for this when people subscribe.", "Der Bot fragt bei der Anmeldung danach."],
     countMatching: ["Count only these days", "Nur diese Tage zählen"],
     countMatchingHelp: ["Then nobody misses a survey, but the study takes longer. Without it, all other days are left out.",
       "Dann entfällt für niemanden eine Umfrage, aber die Studie dauert länger. Ohne das fallen die anderen Tage weg."],
     dayNames: ["Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday", "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag"],
-    times: ["Times", "Uhrzeiten"], fixedTimes: ["At fixed times", "Zu festen Uhrzeiten"],
-    afterWakeup: ["After the wake-up time (the bot asks for it)", "Nach der Aufwachzeit (der Bot fragt danach)"],
-    afterWork: ["After the start of work (the bot asks for it)", "Nach dem Arbeitsbeginn (der Bot fragt danach)"],
+    clock: ["Time of day", "Tageszeit"], times: ["Times", "Uhrzeiten"], fixedTimes: ["At fixed times", "Zu festen Uhrzeiten"],
+    afterWakeup: ["After the wake-up time", "Nach der Aufwachzeit"],
+    afterWork: ["After the start of work", "Nach dem Arbeitsbeginn"],
     timesHelp: ["Hours:minutes, separated by commas: 10:00, 18:30", "Stunden:Minuten, durch Kommas getrennt: 10:00, 18:30"],
-    delaysHelp: ["Minutes after it, separated by commas: 30, 240", "Minuten danach, durch Kommas getrennt: 30, 240"],
+    delayMinutesAfterWakeup: ["Minutes after the wake-up time", "Minuten nach der Aufwachzeit"],
+    delayMinutesAfterWorkStart: ["Minutes after the start of work", "Minuten nach dem Arbeitsbeginn"],
+    delaysHelp: ["Separated by commas: 30, 240", "Durch Kommas getrennt: 30, 240"],
     shift: ["Random time shift in minutes", "Zufällige Verschiebung in Minuten"],
     shiftHelp: ["Every survey comes up to this many minutes earlier or later. Empty: exactly on time.", "Jede Umfrage kommt bis zu so viele Minuten früher oder später. Leer: genau pünktlich."],
     options: ["Reminder, deleting the link and other options", "Erinnerung, Löschen des Links und weitere Optionen"],
@@ -1117,6 +1134,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     withinCodes: ["Choose the codes for w = 0 and w = 1 yourself", "Codes für w = 0 und w = 1 selbst festlegen"],
     code: ["Code for %n%", "Code für %n%"], generated: ["empty: the bot makes one", "leer: der Bot erzeugt einen"],
     numbers: ["Participant numbers", "Teilnehmernummern"], numbersHelp: ["They replace {participant} in the links and identify people in the exported files.", "Sie ersetzen {participant} in den Links und kennzeichnen Personen in den exportierten Dateien."],
+    numbering: ["How the bot assigns them", "So vergibt der Bot sie"],
     randomNumbers: ["Random numbers", "Zufällige Nummern"], consecutive: ["One after the other, in the order of the subscription", "Fortlaufend, in der Reihenfolge der Anmeldung"],
     firstNumber: ["First number", "Erste Nummer"], digits: ["Number of digits", "Anzahl der Ziffern"], prefix: ["Text in front of the number", "Text vor der Nummer"],
     template: ["One link for all surveys", "Ein Link für alle Umfragen"],
@@ -1237,9 +1255,11 @@ The page of the config wizard. All content is set as text, never as HTML, and no
   function field(path, label, help, input, extra) {
     counter += 1;
     input.id = `field-${counter}`;
+    if (help) input.setAttribute("aria-describedby", `help-${counter}`);
+    // the help is below the input, so inputs next to each other are on the same height
     return h("div", { class: "field", "data-path": JSON.stringify(path) },
-      h("label", { htmlFor: input.id }, label), help && h("p", { class: "help" }, help), input, extra,
-      h("div", { class: "messages" }));
+      h("label", { htmlFor: input.id }, label), input, h("div", { class: "messages" }),
+      help && h("p", { class: "help", id: `help-${counter}` }, help), extra);
   }
 
   function text(path, label, { help, placeholder, long, short, type = "text", read = (value) => value || undefined, show = (value) => value, extra, after } = {}) {
@@ -1439,14 +1459,14 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         days === "dates" ? textList(at("dates"), t("fixedDates"), { help: t("datesHelp") })
           : text(at("surveyDays"), t("daysAfter"), { help: t("daysHelp"), show: (value) => wizard.asList(value).join(", ") })),
       h("div", { class: "row" },
-        choice(at("clock"), t("times"), [["times", t("fixedTimes")], ["delayMinutesAfterWakeup", t("afterWakeup")], ["delayMinutesAfterWorkStart", t("afterWork")]],
-          times, (key) => swap(timeKeys, key, key === "times" ? ["10:00"] : [30])),
-        times === "times" ? textList(at("times"), t("fixedTimes"), { help: t("timesHelp") })
-          : numberList(at(times), t("times"), { help: t("delaysHelp") })),
+        choice(at("clock"), t("clock"), [["times", t("fixedTimes")], ["delayMinutesAfterWakeup", t("afterWakeup")], ["delayMinutesAfterWorkStart", t("afterWork")]],
+          times, (key) => swap(timeKeys, key, key === "times" ? ["10:00"] : [30]), times !== "times" && t("botAsks")),
+        times === "times" ? textList(at("times"), t("times"), { help: t("timesHelp") })
+          : numberList(at(times), t(times), { help: t("delaysHelp") })),
       choice(at("weekdays"), t("weekdays"), [["none", t("everyDay")], ["days", t("chosenDays")], ["work", t("workingDays")]], filter, (key) => {
         set(at("weekdays"), key === "none" ? undefined : key === "work" ? "workingDays" : WIZARD_DATA.weekdays.slice(0, 5));
         if (key === "none") set(at("countOnlyMatchingDays"), undefined);
-      }),
+      }, filter === "work" && t("botAsks")),
       filter === "days" && weekdayBoxes(selected, (list) => { set(at("weekdays"), list.map((day) => WIZARD_DATA.weekdays[day])); draw(); }),
       filter !== "none" && days === "surveyDays" && check(at("countOnlyMatchingDays"), t("countMatching"), { help: t("countMatchingHelp") }),
       number(at("randomTimeShiftMinutes"), t("shift"), { help: t("shiftHelp") }));
@@ -1543,16 +1563,16 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         change: (on) => set(["withinCodes"], on ? ["", ""] : undefined) }),
       config.withinCodes && codeFields(["withinCodes"], [0, 1], (value) => `w = ${value}`),
       h("h3", {}, t("numbers")), h("p", { class: "help" }, t("numbersHelp")),
-      choice(["numbers"], t("numbers"), [["random", t("randomNumbers")], ["next", t("consecutive")]], consecutive ? "next" : "random", (value) => {
+      choice(["numbers"], t("numbering"), [["random", t("randomNumbers")], ["next", t("consecutive")]], consecutive ? "next" : "random", (value) => {
         set(["participantNumberStart"], value === "next" ? 1 : undefined);
         set(["participantNumberDigits"], undefined);
       }),
-      h("div", { class: "row" },
+      h("div", { class: "row three" },
         consecutive && number(["participantNumberStart"], t("firstNumber"), { read: (value) => readNumber(value) ?? "" }),
         number(["participantNumberDigits"], t("digits"), { placeholder: String(consecutive ? "-" : WIZARD_DATA.defaults.participantNumberDigits) }),
         text(["participantNumberPrefix"], t("prefix"), { short: true })),
       h("h3", {}, t("template")),
-      text(["urlTemplate"], t("template"), { help: t("templateHelp"), type: "url", placeholder: "https://...", extra: chips(usesDraws()) }),
+      text(["urlTemplate"], t("linkColumn"), { help: t("templateHelp"), type: "url", placeholder: "https://...", extra: chips(usesDraws()) }),
     ];
   }
 
@@ -1650,7 +1670,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     const names = t("dayNames").split(",");
     let lastDay = null;
     return [
-      h("div", { class: "row" },
+      h("div", { class: "row three" },
         h("div", { class: "field" }, h("label", { htmlFor: "example-subscribed" }, t("subscribed")), subscribed),
         uses((schedule) => schedule.delayMinutesAfterWakeup) && clock("wakeup", "wakeup"),
         uses((schedule) => schedule.delayMinutesAfterWorkStart) && clock("workStart", "workStart")),
