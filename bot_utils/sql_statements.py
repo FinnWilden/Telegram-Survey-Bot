@@ -148,13 +148,6 @@ CREATE TABLE IF NOT EXISTS offsets (
 );
 """
 
-CREATE_TABLE_CONDITIONS = """
-CREATE TABLE IF NOT EXISTS conditions (
-    chat_id INTEGER PRIMARY KEY,
-    condition INTEGER NOT NULL
-);
-"""
-
 CREATE_TABLE_PARTICIPANTS = """
 CREATE TABLE IF NOT EXISTS participants (
     chat_id INTEGER PRIMARY KEY,
@@ -515,36 +508,6 @@ SELECT_OFFSET = """
 SELECT offset
 FROM offsets
 WHERE chat_id=?
-"""
-
-
-# ============================================================
-# CONDITIONS
-# ============================================================
-
-INSERT_CONDITION = """
-INSERT INTO conditions (chat_id, condition)
-VALUES (?, ?)
-"""
-
-SELECT_CONDITION = """
-SELECT condition
-FROM conditions
-WHERE chat_id=?
-"""
-
-SELECT_CONDITIONS = """
-SELECT condition
-FROM conditions
-"""
-
-DELETE_CONDITION = """
-DELETE FROM conditions
-WHERE chat_id=?
-"""
-
-DELETE_ALL_CONDITIONS = """
-DELETE FROM conditions
 """
 
 

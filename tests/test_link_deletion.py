@@ -264,19 +264,15 @@ async def test_setup_messages_of_every_question_are_deleted_after_the_last_answe
     tmp_path, config_dict, monkeypatch, clock
 ):
     study = make_study(tmp_path, config_dict, monkeypatch, deleteSubscriptionSetupMessages=True,
-                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE,
-                                                  "url": ["https://a.example/{participant}",
-                                                          "https://b.example/{participant}"]}},
-                       useTimeZoneCalculation=True, participantsEnterCondition=True)
+                       survey_settings={"daily": {"schedule": WAKEUP_SCHEDULE}}, useTimeZoneCalculation=True)
     context = study.context()
     await bot.subscribe(study.update(101), context)
     await bot.subscribe_timezone(study.update(101, datetime.now().strftime("%Y.%m.%d-%H:%M"), 900), context)
+    assert deleted(study) == []  # the question for the wake-up time is still open
+
     await bot.subscribe_wakeup_time(study.update(101, "07:00", message_id=901), context)
-    assert deleted(study) == []  # the condition question is still open
 
-    await bot.subscribe_condition(study.update(101, "0", message_id=902), context)
-
-    assert sorted(deleted(study)) == [(101, 1), (101, 2), (101, 3), (101, 900), (101, 901), (101, 902)]
+    assert sorted(deleted(study)) == [(101, 1), (101, 2), (101, 900), (101, 901)]
 
 
 @pytest.mark.asyncio

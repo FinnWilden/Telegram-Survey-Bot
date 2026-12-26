@@ -107,7 +107,6 @@ def asks_wakeup_time(mock_config_handler, config_dict):
 def mock_db_handler():
     db = Mock()
     db.is_already_subscribed.return_value = False
-    db.get_used_condition.return_value = 1
     db.get_condition.return_value = 1
     db.add_start_prompts.side_effect = lambda chat_id, names, condition: [
         prompt_of(chat_id, name, "START", condition, 10000001 + index) for index, name in enumerate(names)]
@@ -119,7 +118,6 @@ def mock_db_handler():
 @pytest.fixture
 def mock_schedule_util():
     scheduler = Mock()
-    scheduler.assign_condition.return_value = True
     return scheduler
 
 
@@ -300,23 +298,21 @@ async def test_all_questions_are_asked_before_anything_is_planned(
     config_dict,
 ):
     mock_config_handler.config = handler_config(
-        config_dict, surveys=WAKEUP_SURVEYS, participantsEnterCondition=True, useTimeZoneCalculation=True)
+        config_dict, surveys=WAKEUP_SURVEYS, useTimeZoneCalculation=True)
 
     assert await bot.subscribe(update, context) == bot.TIMEZONE_STATE
     update.message.text = datetime.now().strftime("%Y.%m.%d-%H:%M")
     assert await bot.subscribe_timezone(update, context) == bot.TIME_STATE
-    update.message.text = "06:30"
-    assert await bot.subscribe_wakeup_time(update, context) == bot.CONDITION_STATE
     mock_schedule_util.add_new_subscriber.assert_not_called()
 
-    update.message.text = "2"
-    assert await bot.subscribe_condition(update, context) == ConversationHandler.END
+    update.message.text = "06:30"
+    assert await bot.subscribe_wakeup_time(update, context) == ConversationHandler.END
 
-    mock_db_handler.register_participant.assert_called_once_with(123, 2, "06:30", None, None)
+    mock_db_handler.register_participant.assert_called_once_with(123, 1, "06:30", None, None)
     chat_id, condition, _, wakeup_time, *_ = mock_schedule_util.add_new_subscriber.call_args.args
-    assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 2, "06:30")
+    assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 1, "06:30")
     assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
-        "Timezone? (YYYY.MM.DD-HH:MM)", "Wakeup time? (HH:MM)", "Condition? (0-2)", "start message"]
+        "Timezone? (YYYY.MM.DD-HH:MM)", "Wakeup time? (HH:MM)", "start message"]
 
 
 @pytest.mark.asyncio

@@ -194,8 +194,6 @@ are only in the file when a study uses them:
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
 | `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
-| `participantsEnterCondition` | `false` | Participants enter their condition themselves |
-| `uniqueConditions` | `false` | Every condition is given to one participant only |
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
 | `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
 | `maxSendDelayMinutes` | `15` | See [Late survey links](#late-survey-links) |
@@ -205,8 +203,8 @@ are only in the file when a study uses them:
   `randomTimeShiftMinutes`) work the same way: without them, the feature is off.
 * The bot does not start when the config contains an unknown setting. It names the setting and
   suggests the right name, so a typo never silently leads to the default value.
-* `uniqueConditions` and `participantsEnterCondition` need at least one survey with a list of
-  urls, one per condition. Otherwise there is only one condition, and the bot does not start.
+* `uniqueConditions` and `participantsEnterCondition` no longer exist. The bot says what to use instead,
+  see [Conditions](#conditions).
 * Older configs still work: the settings `useParticipantNumbers`, `linkDeletionSettings`,
   `surveysPerDay`, `delayMinutesBetweenSurveys`, `deleteTimer`, `useDayCalculation` and
   `useTimeCalculation` are no longer needed, but are read as before.
@@ -417,7 +415,10 @@ conditions:
 Configs without this block can still have conditions through lists of urls. These work as before:
 every subscription draws a condition at random, and conditions are numbered from 0. Adding
 the block to a running study keeps the conditions of the participants who already subscribed.
-`conditions` cannot be combined with `uniqueConditions` or `participantsEnterCondition`.
+
+Up to `v3.0.0`, participants could enter their condition themselves (`participantsEnterCondition`),
+or every condition was given to one person only (`uniqueConditions`). The bot now always assigns
+the conditions; use `blockSize` for equal groups and `maxParticipants` for a limited number of places.
 
 ---
 

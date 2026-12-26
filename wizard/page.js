@@ -18,8 +18,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     loaded: ["%file% was opened. Comments in the file are not kept when you save it.", "%file% wurde geöffnet. Kommentare in der Datei bleiben beim Speichern nicht erhalten."],
     noteUnknown: ["The setting '%setting%' does not exist and was left out.", "Die Einstellung '%setting%' gibt es nicht. Sie wurde weggelassen."],
     noteType: ["'%setting%' could not be read and was left out.", "'%setting%' konnte nicht gelesen werden und wurde weggelassen."],
-    kept: ["This config assigns conditions with '%setting%'. The wizard keeps this setting, but you cannot change it here.",
-      "Diese Config teilt Bedingungen mit '%setting%' zu. Der Assistent behält die Einstellung, du kannst sie hier aber nicht ändern."],
+    noteRemoved: ["The setting '%setting%' no longer exists and was left out. The bot always assigns the conditions itself; see 'Groups and numbers'.",
+      "Die Einstellung '%setting%' gibt es nicht mehr. Sie wurde weggelassen. Der Bot teilt die Bedingungen immer selbst zu; siehe 'Gruppen und Nummern'."],
 
     language: ["Language of the bot", "Sprache des Bots"],
     languageHelp: ["For all texts you do not write yourself, and for the operator console.", "Für alle Texte, die du nicht selbst schreibst, und für die Bedienung des Bots."],
@@ -139,7 +139,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     subscribe_max_participants: ["Study is full", "Studie ist voll"], subscribe_wakeup_time: ["Question: wake-up time", "Frage: Aufwachzeit"],
     subscribe_working_days: ["Question: working days", "Frage: Arbeitstage"], working_days_done: ["Button: done", "Knopf: fertig"],
     working_days_missing: ["No working day chosen", "Kein Arbeitstag gewählt"], weekday_names: ["Buttons for the 7 weekdays", "Knöpfe für die 7 Wochentage"],
-    subscribe_work_start: ["Question: start of work", "Frage: Arbeitsbeginn"], subscribe_condition: ["Question: condition", "Frage: Bedingung"],
+    subscribe_work_start: ["Question: start of work", "Frage: Arbeitsbeginn"],
     subscribe_timezone: ["Question: local time", "Frage: Ortszeit"], unsubscribe: ["After /unsubscribe", "Nach /unsubscribe"],
     survey_reply: ["Answer to /survey", "Antwort auf /survey"], survey_not_subscribed: ["/survey without a subscription", "/survey ohne Anmeldung"],
     unknown_message: ["Answer to other messages", "Antwort auf andere Nachrichten"], reminderYes: ["Reminder: yes", "Erinnerung: ja"], reminderNo: ["Reminder: no", "Erinnerung: nein"],
@@ -487,7 +487,6 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     if (conditions?.blockSize && !blocks.includes(conditions.blockSize)) blocks.push(conditions.blockSize);
     const consecutive = config.participantNumberStart !== undefined;
     return [
-      WIZARD_DATA.formerConditionSettings.filter((name) => config[name]).map((name) => h("p", { class: "notice" }, t("kept", { setting: name }))),
       check(["conditions"], t("conditions"), { help: t("conditionsHelp"), checked: Boolean(conditions),
         change: (on) => set(["conditions"], on ? { count: 2, blockSize: 4 } : undefined) }),
       conditions && h("div", { class: "nested" },
@@ -530,7 +529,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     const help = WIZARD_DATA.help[config.language ?? "en"];
     return [
       h("p", { class: "help" }, t("textsHelp")),
-      Object.keys(WIZARD_DATA.texts.en).filter((name) => name !== "subscribe_condition" || config.participantsEnterCondition).map((name) =>
+      Object.keys(WIZARD_DATA.texts.en).map((name) =>
         text(["texts", name], TEXT_LABELS[name]?.[german ? 1 : 0] ?? name, { long: true, placeholder: defaults[name] })),
       text(["help", "help_text"], t("helpText"), { long: true, placeholder: help.help_text }),
       text(["help", "surveyCommandHelp"], t("surveyCommandHelp"), { long: true, placeholder: help.surveyCommandHelp }),
@@ -693,7 +692,6 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     api_token: 0, language: 0, subscription_start_date: 0, subscription_deadline: 0, maxParticipants: 0, useTimeZoneCalculation: 0, surveys: 1,
     conditions: 2, withinCodes: 2, participantNumberStart: 2, participantNumberDigits: 2, participantNumberPrefix: 2, urlTemplate: 2, texts: 3,
   };
-  WIZARD_DATA.formerConditionSettings.forEach((name) => { STEP_OF[name] = 2; });
   const stepOf = (path) => (path.length === 0 ? 0 : path[0] === "help" && path[1] !== "helpEnabled" ? 3 : STEP_OF[path[0]] ?? 4);
 
   function goTo(target, path = null) {
@@ -816,7 +814,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     }
     config = result.config;
     begin([{ key: "loaded", values: { file: file.name } }, ...result.notes.map((note) =>
-      ({ key: note.kind === "type" ? "noteType" : "noteUnknown", values: note }))]);
+      ({ key: { type: "noteType", removed: "noteRemoved", unknown: "noteUnknown" }[note.kind], values: note }))]);
   }
 
   $("load").addEventListener("click", () => { if (!changed || confirm(t("reallyLoad"))) $("file").click(); });

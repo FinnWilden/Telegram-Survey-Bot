@@ -12,7 +12,7 @@ Eleven example configurations for trying out the bot with real people before a s
 | [1-first-steps.yml](1-first-steps.yml) | Subscribing with a wake-up time, two start surveys, a daily survey three times, an end survey with a reminder, participant numbers, all commands, the operator console and export files, error messages of a broken config, restart | 15 min + 1 h | 1–5 |
 | [2-several-surveys-a-day.yml](2-several-surveys-a-day.yml) | Several surveys a day: the same link several times (variant A) and different links (variant B), two surveys at the same time, random send times, reminders for a start and a daily survey, two end surveys | 20 min + 1 h | 1–5 |
 | [3-deleting-links.yml](3-deleting-links.yml) | Deleting links after a fixed time, at the next link of the same survey, before every new link, at the end of the subscription period and after a restart; deleting the subscription questions; the warning "Survey links overlap" | 20 min | 1–5 |
-| [4-conditions.yml](4-conditions.yml) | One link per condition, participants entering their condition, conditions given out once each (limited places) | 2 × 15 min | 2–3 |
+| [4-conditions.yml](4-conditions.yml) | One link per condition, conditions assigned by the bot, limited places, unsubscribing and coming back | 15 min | 3 |
 | [5-time-zones-and-fixed-dates.yml](5-time-zones-and-fixed-dates.yml) | Participants in another time zone, fixed dates and fixed times, no participant numbers, /help and /survey switched off | 25 min + 1 h | 2 or more |
 | [6-connection-problems.yml](6-connection-problems.yml) | Internet outage, restart while a link is due, links that are too late (`maxSendDelayMinutes`), unsubscribing before a reminder | 30 min + 1 h | 1–5 |
 | [7-data-export.yml](7-data-export.yml) | A different prompt ID in every link, the files for the data analysis (`--export`, `/export`, daily), unsubscribing without losing data | 20 min + 1 h | 2 or more |
@@ -25,7 +25,7 @@ Start with field test 1. The others can be run in any order.
 
 ## What You Need
 
-- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files. Field tests 7 to 11 need a version newer than v3.0.0.
+- **A version of the bot that knows the `surveys` section:** release v3.0.0 or newer, or the source code from the main branch. Older versions do not start with these files. Field tests 4 and 7 to 11 need a version newer than v3.0.0.
 - **A Telegram bot for testing** and its token from @BotFather (see [Create and Configure Telegram Bot](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot)). Use a separate test bot, not the bot of your real study.
 - **Testers** with Telegram on their phone, and a computer that runs the bot and stays awake during the test. In field test 6, you switch its internet connection off for a few minutes.
 - **Survey links (optional).** The files contain example.com links, which open a placeholder page. That is enough to see which link arrived and which participant number it carries.

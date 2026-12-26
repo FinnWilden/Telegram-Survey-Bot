@@ -164,7 +164,9 @@ const ConfigWizard = {
         }
         const result = {};
         for (const [key, value] of Object.entries(block)) {
-          if (!names.includes(key)) notes.push({ kind: "unknown", setting: where + key });
+          if (!names.includes(key)) {
+            notes.push({ kind: data.removedSettings.includes(where + key) ? "removed" : "unknown", setting: where + key });
+          }
           else if (value !== null) result[key] = value;
         }
         return result;
@@ -475,7 +477,7 @@ const ConfigWizard = {
       if ("adminIds" in exports && !(Array.isArray(exports.adminIds)
         && exports.adminIds.every((id) => accepts("analysisExport.adminIds", id)))) add("E223", "analysisExport.adminIds");
       checkReports(config.problemReports, add);
-      const conditions = checkConditions(config, add);
+      checkConditions(config, add);
       if (wrong("urlTemplate")) add("E216", "urlTemplate");
       for (const { survey, section, path } of allSurveys(config)) {
         checkSurvey(config, survey, section, (code, where = "", values = {}) =>
@@ -485,7 +487,7 @@ const ConfigWizard = {
 
       // like ConfigValidator; after an error above, only the general settings
       const complete = !problems.some((problem) => problem.code !== "E203");
-      checkGeneral(config, conditions, add);
+      checkGeneral(config, add);
       if (complete) {
         checkSurveys(config, add);
         checkUrls(config, add);
@@ -506,7 +508,6 @@ const ConfigWizard = {
       } else if (reports.allowScreenshots && !("groupId" in reports)) add("E405", "problemReports.allowScreenshots");
     }
 
-    /** @returns whether the study has the block 'conditions', without errors */
     function checkConditions(config, add) {
       const codes = (setting, list, count, first) => {
         const numbers = Array.from({ length: count }, (_, index) => index + first).join(", ");
@@ -516,17 +517,16 @@ const ConfigWizard = {
         else if (new Set(given).size < given.length) add("E235", setting, { setting });
       };
       if ("withinCodes" in config) codes("withinCodes", config.withinCodes, 2, 0);
-      if (config.conditions === undefined) return false;
+      if (config.conditions === undefined) return;
       const { count, blockSize } = config.conditions;
       if (!accepts("conditions.count", count)) {
         add("E231", "conditions.count");
-        return false;
+        return;
       }
       if (blockSize !== undefined && !(accepts("conditions.blockSize", blockSize, { minimum: count }) && blockSize % count === 0)) {
         add("E232", "conditions.blockSize", { count, example: 2 * count });
       }
       if ("codes" in config.conditions) codes("conditions.codes", config.conditions.codes, count, 1);
-      return true;
     }
 
     /** Like _SurveyParser */
@@ -652,7 +652,7 @@ const ConfigWizard = {
       }
     }
 
-    function checkGeneral(config, conditions, add) {
+    function checkGeneral(config, add) {
       for (const name of data.switches) {
         if (typeof (config[name] ?? false) !== "boolean") add("E204", name, { setting: name, default: "false" });
       }
@@ -661,9 +661,6 @@ const ConfigWizard = {
       if (accepts("subscription_start_date", start) && accepts("subscription_deadline", end) && minutes(start) > minutes(end)) {
         add("E401", "subscription_deadline");
       }
-      const former = data.formerConditionSettings.filter((name) => config[name] === true);
-      if (former.length > 1) add("E402", former[1]);
-      if (conditions) former.forEach((name) => add("E403", name, { setting: name }));
       if (config.problemReports !== undefined && config.help?.helpEnabled === false) add("E404", "problemReports");
       for (const name of ["maxParticipants", "maxSendDelayMinutes", "participantNumberStart", "participantNumberPrefix", "randomisationSeed"]) {
         if (config[name] !== undefined && !accepts(name, config[name])) add(data.rules[name].code, name);
@@ -695,8 +692,6 @@ const ConfigWizard = {
         const { count } = config.conditions;
         lists.filter((entry) => entry.urls.length !== count).forEach(({ survey, path, urls: { length } }) =>
           add("E421", [...path, "url"], { name: survey.name, given: length, count }));
-      } else if (surveys.length && !lists.length) {
-        data.formerConditionSettings.filter((name) => config[name]).forEach((name) => add("E422", name, { setting: name }));
       } else if (new Set(lists.map((entry) => entry.urls.length)).size > 1) {
         add("E423", "surveys", { details: lists.map((entry) => `'${entry.survey.name}': ${entry.urls.length}`).join(", ") });
       }

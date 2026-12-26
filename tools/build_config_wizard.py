@@ -48,9 +48,6 @@ from bot_utils.weekdays import FULL_NAMES, WEEKDAYS  # noqa: E402
 SOURCE = ROOT / "wizard"
 PAGE = ROOT / "config" / "config-wizard.html"
 
-# Other ways to assign conditions, which the wizard keeps in a config but does not offer
-FORMER_CONDITION_SETTINGS = ("uniqueConditions", "participantsEnterCondition")
-
 # These settings are at the top of a config.yml, the others in the order of the class Config
 FIRST = ("api_token", "language")
 
@@ -106,7 +103,7 @@ def wizard_data() -> dict:
         },
         "oldSettings": old,
         "switches": [name for name in SWITCHES if name != "useParticipantNumbers"],
-        "formerConditionSettings": [name for name in FORMER_CONDITION_SETTINGS if name in known[""]],
+        "removedSettings": settings.REMOVED_SETTINGS,
         "weekdays": WEEKDAYS,
         "weekdayNames": FULL_NAMES,
         "defaults": {

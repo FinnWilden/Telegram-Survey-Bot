@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from datetime import datetime, time, timedelta
-from random import choice, uniform
+from random import uniform
 from collections.abc import Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -227,9 +227,6 @@ class ScheduleUtil:
         """
         time_offset = self.db_handler.get_time_offset(chat_id)
 
-        if self.config.uniqueConditions:
-            condition = self.db_handler.get_used_condition(chat_id)
-
         now = datetime.now()
         for survey in self.config.surveys.scheduled():
             date_times = self.survey_date_times(survey, wakeup_time, time_offset, work_start, working_days)
@@ -260,23 +257,3 @@ class ScheduleUtil:
             raise BotScheduleError("Wakeup time is required when useTimeCalculation is enabled.")
         return TimeUtil.survey_date_times(
             survey.schedule, wakeup_time, offset, work_start=work_start, working_days=working_days)
-
-    def assign_condition(self, chat_id: int) -> bool:
-        """
-        Assigns a condition to a subscriber.
-
-        :param chat_id: The chat id of the subscriber
-        :return: False when every condition is taken
-        """
-        if self.db_handler.has_used_condition(chat_id):  # the bot was stopped during the subscription
-            return True
-        used_conditions = set(self.db_handler.get_used_conditions())
-        all_conditions = range(self.config.condition_count)
-        free_conditions = [condition for condition in all_conditions if condition not in used_conditions]
-
-        if not free_conditions:
-            return False
-
-        condition = choice(free_conditions)
-        self.db_handler.set_condition(chat_id, condition)
-        return True

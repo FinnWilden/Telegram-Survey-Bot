@@ -31,7 +31,7 @@ def test_initializes_database_tables(db_handler):
         )
         table_names = {row["name"] for row in cursor.fetchall()}
 
-    assert {"prompts", "subscriptions", "messages", "offsets", "conditions"} <= table_names
+    assert {"prompts", "subscriptions", "messages", "offsets", "condition_assignments"} <= table_names
     assert "subscribers" not in table_names  # the table of older versions
 
 
@@ -130,48 +130,24 @@ def test_query_survey_dates(db_handler):
 def test_unsubscribe_all(db_handler):
     add_dates(db_handler, 123, [datetime(2026, 5, 15, 9, 0)], condition=2)
     add_dates(db_handler, 456, [datetime(2026, 5, 15, 9, 0)], condition=2)
-    db_handler.set_condition(456, 2)
 
     db_handler.unsubscribe_all()
 
     assert db_handler.is_already_subscribed(123) is False
     assert db_handler.is_already_subscribed(456) is False
     assert db_handler.query_survey_dates() == []
-    assert db_handler.get_used_conditions() == []
 
 
-def test_set_and_get_used_condition(db_handler):
-    db_handler.set_condition(chat_id=123, condition=2)
-
-    assert db_handler.get_used_condition(123) == 2
-
-
-def test_get_used_condition_raises_for_unknown_chat_id(db_handler):
-    with pytest.raises(LookupError):
-        db_handler.get_used_condition(999)
-
-
-def test_get_used_conditions(db_handler):
-    db_handler.set_condition(chat_id=111, condition=0)
-    db_handler.set_condition(chat_id=222, condition=2)
-
-    assert sorted(db_handler.get_used_conditions()) == [0, 2]
-
-
-def test_unsubscribe_ends_the_subscription_and_frees_the_condition(db_handler):
+def test_unsubscribe_ends_the_subscription(db_handler):
     chat_id = 123
 
     add_dates(db_handler, chat_id, [datetime(2026, 5, 15, 9, 0)], condition=2)
     db_handler.insert_message_id(chat_id, 555, "DAILY:daily")
-    db_handler.set_condition(chat_id, 2)
 
     db_handler.unsubscribe(chat_id)
 
     assert db_handler.is_already_subscribed(chat_id) is False
     assert db_handler.get_tracked_messages([chat_id], "DAILY:daily") == []
-
-    with pytest.raises(LookupError):
-        db_handler.get_used_condition(chat_id)
 
 
 def test_subscribers_table_from_before_named_surveys_is_migrated(tmp_path, monkeypatch):

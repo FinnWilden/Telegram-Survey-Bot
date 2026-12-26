@@ -172,7 +172,6 @@ NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the
 
 TIMEZONE_STATE = 0
 TIME_STATE = 1
-CONDITION_STATE = 2
 WORKING_DAYS_STATE = 3
 WORK_START_STATE = 4
 WORKING_DAYS_DATA = "WORKDAY_"  # start of the data of the buttons for the working days
@@ -291,10 +290,6 @@ def init_handlers(app: Application) -> None:
         if config_handler.config.useTimeZoneCalculation:
             regex_str = r"^\d{4}\.(0?[1-9]|1[012])\.(0?[1-9]|[12][0-9]|3[01])\-(0\d|1\d|2\d|\d):[0-5]\d$"
             states[TIMEZONE_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_timezone)]
-
-        if config_handler.config.participantsEnterCondition:
-            regex_str = "^(%s)$" % "|".join(str(number) for number in range(config_handler.get_condition_count()))
-            states[CONDITION_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_condition)]
 
         if config_handler.config.asks_wakeup_time:
             states[TIME_STATE] = [MessageHandler(filters.Regex(TIME_REGEX), subscribe_wakeup_time)]
@@ -853,15 +848,6 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         await reject_because_study_is_full(context, chat_id)
         return ConversationHandler.END
 
-    if config_handler.config.uniqueConditions and not schedule_util.assign_condition(chat_id):
-        await subscribe_rejected(
-            context,
-            chat_id,
-            SUBSCRIPTION_CONDITIONS_FULL,
-            config_handler.config.texts.subscribe_max_participants,
-        )
-        return ConversationHandler.END
-
     logging.info(SUBSCRIPTION_HANDLE.format(chat_id))
 
     context.user_data[SUBSCRIPTION_ANSWERS] = {}
@@ -897,7 +883,6 @@ def next_question(answers: dict[int, object]) -> int | None:
         (TIME_STATE, config.asks_wakeup_time),
         (WORKING_DAYS_STATE, config.surveys.uses_working_days),
         (WORK_START_STATE, config.surveys.uses_work_start),
-        (CONDITION_STATE, config.participantsEnterCondition),
     )
     return next((state for state, needed in questions if needed and state not in answers), None)
 
@@ -923,8 +908,6 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
         TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)"),
         WORKING_DAYS_STATE: (SUBSCRIPTION_WORKING_DAYS, texts.subscribe_working_days),
         WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)"),
-        CONDITION_STATE: (SUBSCRIPTION_CONDITION,
-                          f"{texts.subscribe_condition} (0-{config_handler.get_condition_count() - 1})"),
     }[state]
     context.user_data["subscribe_state"] = state
     buttons = working_days_markup(context) if state == WORKING_DAYS_STATE else None
@@ -1101,18 +1084,6 @@ async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYP
     return await subscribe(update, context)
 
 
-async def subscribe_condition(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """
-    Handles the condition number entered by the user.
-    """
-    chat_id = update.effective_chat.id
-    remember_subscribe_answer(update)
-    condition = int(update.message.text)
-    logging.info(SUBSCRIPTION_GOT_CONDITION.format(chat_id, condition))
-    context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[CONDITION_STATE] = condition
-    return await continue_subscription(context, chat_id)
-
-
 async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
     """
     Subscribes a participant who has answered all questions: plans all surveys and sends the links
@@ -1129,14 +1100,7 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
 
     config = config_handler.config
     assign_number(chat_id)
-    if config.conditions is not None:
-        condition = draw_condition(chat_id)
-    elif config.uniqueConditions:
-        condition = db_handler.get_used_condition(chat_id)
-    elif CONDITION_STATE in answers:
-        condition = answers[CONDITION_STATE]
-    else:
-        condition = config_handler.get_condition()
+    condition = config_handler.get_condition() if config.conditions is None else draw_condition(chat_id)
     wakeup_time: time | None = answers.get(TIME_STATE)
 
     work_start: time | None = answers.get(WORK_START_STATE)
@@ -1179,8 +1143,7 @@ async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.D
     Fallback handler for invalid subscription conversation input: asks the question again.
     """
     remember_subscribe_answer(update)
-    state = context.user_data.get("subscribe_state", CONDITION_STATE)
-    return await ask_question(context, update.effective_chat.id, state)
+    return await ask_question(context, update.effective_chat.id, context.user_data["subscribe_state"])
 
 
 async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

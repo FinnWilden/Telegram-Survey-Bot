@@ -60,14 +60,6 @@ def test_validate_config_raises_exception_for_invalid_config(config_dict):
     assert codes(validation_errors(config)) == [("E401", "subscription_deadline")]
 
 
-def test_unique_conditions_and_participants_enter_condition_is_invalid(config_dict):
-    config = Config(**config_dict(uniqueConditions=True, participantsEnterCondition=True))
-
-    errors = ConfigValidator.validate_general_settings(config)
-
-    assert codes(errors) == [("E402", "participantsEnterCondition")]
-
-
 def test_maximum_send_delay_is_optional(config_dict):
     assert Config(**config_dict()).maxSendDelayMinutes == 15
 
@@ -421,16 +413,6 @@ def test_single_urls_can_be_mixed_with_url_lists(config_dict):
 
     assert ConfigValidator.validate_urls(config) == []
     assert config.surveys.condition_count == 2
-
-
-@pytest.mark.parametrize("name", ["uniqueConditions", "participantsEnterCondition"])
-def test_condition_settings_need_several_conditions(config_dict, name):
-    [error] = validation_errors(Config(**config_dict(surveys=surveys(), **{name: True})))
-    assert error.startswith(f"'{name}: true' needs several conditions, but every survey has only one url.")
-
-    # one survey with a url per condition is enough
-    start = [survey_entry("start", "start", url=["https://example.com/a", "https://example.com/b"])]
-    ConfigValidator.validate_config(Config(**config_dict(surveys=surveys(start=start), **{name: True})))
 
 
 # ---------------------------------------------------------------------------

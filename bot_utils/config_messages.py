@@ -63,6 +63,7 @@ def _message(en: tuple[str, str], de: tuple[str, str], causes_en: tuple[str, ...
     return {"en": MessageText(*en, causes_en), "de": MessageText(*de, causes_de)}
 
 
+# A code never gets a new meaning: E402, E403 and E422 were used for settings that no longer exist.
 MESSAGES: dict[str, dict[str, MessageText]] = {
     # -- the file and the bot token -------------------------------------------------------------
     "E101": _message(
@@ -242,6 +243,22 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Remove it from the block '%block%'; the block is no longer needed."),
         ("'%setting%' steht zweimal in der Config.",
          "Entferne die Einstellung aus dem Block '%block%'; der Block wird nicht mehr gebraucht."),
+    ),
+    "E209": _message(
+        ("the setting '%setting%' no longer exists.",
+         "Delete this line. The bot now always assigns the conditions itself. For groups of the same size, add the block "
+         "'conditions', e.g. conditions: {count: 2, blockSize: 4}. 'maxParticipants' limits the number of participants. "
+         "More in the wiki: " + WIKI + "Configure#conditions"),
+        ("Die Einstellung '%setting%' gibt es nicht mehr.",
+         "Lösche diese Zeile. Der Bot teilt die Bedingungen jetzt immer selbst zu. Für gleich große Gruppen ergänze den "
+         "Block 'conditions', z. B. conditions: {count: 2, blockSize: 4}. 'maxParticipants' begrenzt die Zahl der "
+         "Teilnehmenden. Mehr im Wiki: " + WIKI + "Configure#conditions"),
+        ("Up to v3.0.0, participants could enter their condition themselves ('participantsEnterCondition'), or every "
+         "condition was given to one person only ('uniqueConditions').",
+         "Your study needs one of these: then keep using v3.0.0. Never change the version during a study."),
+        ("Bis v3.0.0 konnten Teilnehmende ihre Bedingung selbst eingeben ('participantsEnterCondition'), oder jede "
+         "Bedingung wurde nur an eine Person vergeben ('uniqueConditions').",
+         "Deine Studie braucht eines davon: Dann verwende weiter v3.0.0. Wechsle die Version nie während einer Studie."),
     ),
     "E210": _message(
         ("'language' must be \"en\" or \"de\".", "It is the language of the texts you do not write yourself."),
@@ -685,18 +702,6 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
         ("Der Beginn der Anmeldung liegt nach ihrem Ende.",
          "Korrigiere 'subscription_start_date' oder 'subscription_deadline'."),
     ),
-    "E402": _message(
-        ("You cannot use 'uniqueConditions' and 'participantsEnterCondition' at the same time.",
-         "Remove one of the two settings."),
-        ("'uniqueConditions' und 'participantsEnterCondition' passen nicht zusammen.",
-         "Entferne eine der beiden Einstellungen."),
-    ),
-    "E403": _message(
-        ("'conditions' and '%setting%' cannot be used together.",
-         "With 'conditions', the bot assigns the conditions; remove one of the two settings."),
-        ("'conditions' und '%setting%' passen nicht zusammen.",
-         "Mit 'conditions' teilt der Bot die Bedingungen zu; entferne eine der beiden Einstellungen."),
-    ),
     "E404": _message(
         ("'problemReports' needs the command /help, which shows the button for reporting a problem.",
          "Remove 'help.helpEnabled: false' or 'problemReports'."),
@@ -736,12 +741,6 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Give it one url for all conditions or a list with %count% urls, one per condition."),
         ("Die Umfrage '%name%' hat %given% Links, aber 'conditions.count' ist %count%.",
          "Gib ihr einen Link für alle Bedingungen oder eine Liste mit %count% Links, einen pro Bedingung."),
-    ),
-    "E422": _message(
-        ("'%setting%: true' needs several conditions, but every survey has only one url.",
-         "Give at least one survey a list with one url per condition, or remove the setting."),
-        ("'%setting%: true' braucht mehrere Bedingungen, aber jede Umfrage hat nur einen Link.",
-         "Gib mindestens einer Umfrage eine Liste mit einem Link pro Bedingung, oder entferne die Einstellung."),
     ),
     "E423": _message(
         ("The surveys have different numbers of urls (%details%).",

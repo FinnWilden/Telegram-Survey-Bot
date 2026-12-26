@@ -170,6 +170,9 @@ OLD_TEXT_SETTINGS = (
     "endSurveyReminderNo",
 )
 
+# Other ways to assign conditions, which only existed up to v3.0.0
+REMOVED_SETTINGS = ("uniqueConditions", "participantsEnterCondition", "texts.subscribe_condition")
+
 TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 # A day or a range of days in 'surveyDays', e.g. "8" or "1-7" (word processors turn "-" into "–")
@@ -919,7 +922,6 @@ class Texts:
     working_days_missing: str
     weekday_names: str
     subscribe_work_start: str
-    subscribe_condition: str
     subscribe_timezone: str
     unsubscribe: str
     survey_reply: str
@@ -1000,13 +1002,11 @@ class Config:
     texts: Texts | dict | None = None
     help: Help | dict | None = None
     useTimeZoneCalculation: bool = False
-    participantsEnterCondition: bool = False
-    uniqueConditions: bool = False
     # Before any survey link is sent, delete all survey links of that participant that are
     # still shown, so only the newest link is ever visible. Start links sent together at the
     # subscription all stay. Each survey also has its own 'linkDeletion' settings.
     deleteOldLinksBeforeNewLink: bool | None = None       # None: false
-    # Delete the subscription questions (wake-up time, condition, time zone) and the answers
+    # Delete the subscription questions (wake-up time, working days, time zone) and the answers
     # once the subscription is complete.
     deleteSubscriptionSetupMessages: bool | None = None   # None: false
     # Without the switch, the placeholder '{participant}' in the urls decides. Older configs have it.
@@ -1243,6 +1243,9 @@ def find_unknown_settings(data: dict) -> dict[str, str | None]:
             continue
         for key in values:
             if key in names:
+                continue
+            if f"{where}{key}" in REMOVED_SETTINGS:  # not a typo, see E209
+                result[f"{where}{key}"] = None
                 continue
             # the right name in the wrong place, or a similar name in the same place
             suggestions = [other + key for other, others in KNOWN_SETTINGS.items() if key in others]
