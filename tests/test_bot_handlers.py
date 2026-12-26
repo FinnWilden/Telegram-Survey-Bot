@@ -107,6 +107,7 @@ def asks_wakeup_time(mock_config_handler, config_dict):
 @pytest.fixture
 def mock_db_handler():
     db = Mock()
+    db.remove_tracked_message.return_value = None   # the questions of reminders are not remembered
     db.is_already_subscribed.return_value = False
     db.get_condition.return_value = 1
     db.add_start_prompts.side_effect = lambda chat_id, names, condition: [

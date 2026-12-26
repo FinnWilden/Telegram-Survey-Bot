@@ -117,6 +117,7 @@ EMERGENCY_UNKNOWN_SURVEYS = (
 EMERGENCY_NO_TERMINAL = "No terminal to answer in (e.g. bot running as a background service). Answering '{}' automatically."
 EMERGENCY_DATES_IGNORE = "Ignore {} survey dates"
 EMERGENCY_DATES_IGNORE_DELETE = "Unsubscribed all participants and cancelled {} survey dates"
+LINKS_DELETED = "Deleted {} survey link(s) from the chat: {}"
 LINKS_TOO_OLD_TO_DELETE = (
     "{} message(s) could not be deleted because they were sent more than 48 hours ago. "
     "Telegram only allows bots to delete messages within 48 hours, so participants still see them."
