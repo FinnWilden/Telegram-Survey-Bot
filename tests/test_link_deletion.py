@@ -379,9 +379,9 @@ def test_startup_schedules_the_regular_check_and_plans_old_question_deletions(
 
 
 @pytest.mark.parametrize("settings, expected", [
-    ({"daily": {"deleteDelayMinutes": 2880}}, "daily survey 'daily'"),
-    ({"end": {"deleteDelayMinutes": 5000}}, "end survey 'end'"),
-    ({"start": {"deleteDelayMinutes": 3000}}, "start survey 'start'"),
+    ({"daily": {"deleteDelayMinutes": 2880}}, "Survey 'daily' in 'surveys.daily'"),
+    ({"end": {"deleteDelayMinutes": 5000}}, "Survey 'end' in 'surveys.end'"),
+    ({"start": {"deleteDelayMinutes": 3000}}, "Survey 'start' in 'surveys.start'"),
 ])
 def test_startup_warns_about_delays_beyond_telegrams_limit(
     tmp_path, config_dict, monkeypatch, caplog, settings, expected

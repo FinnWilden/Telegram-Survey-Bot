@@ -19,7 +19,7 @@ along with Telegram Survey Bot. If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
-import asyncio, json, logging, os, shutil, sqlite3, sys, warnings
+import asyncio, logging, os, shutil, sqlite3, sys, warnings
 from asyncio import AbstractEventLoop
 from datetime import datetime, time, timedelta
 from pathlib import Path
@@ -28,8 +28,6 @@ from collections.abc import Awaitable, Callable
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.jobstores.base import JobLookupError
 from apscheduler.schedulers.background import BackgroundScheduler
-
-import yaml
 
 from rich.console import Console
 from rich.highlighter import NullHighlighter
@@ -61,22 +59,20 @@ from telegram.ext import (
 from bot_utils.analysis_export import AnalysisExporter, ExportError, daily_folder
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.bot_utils import KeyboardBuilder
-from bot_utils.config import PROMPT_PLACEHOLDER, Survey
-from bot_utils.config_handler import ConfigHandler
-from bot_utils.config_validator import ConfigValidationException
+from bot_utils.config import Survey
+from bot_utils.config_handler import ConfigFileException, ConfigHandler
+from bot_utils.config_warnings import find_warnings
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
 from bot_utils.default_texts import COMMAND_DESCRIPTIONS
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
-from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.message_types import START
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.problem_reports import ProblemReports
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
-from bot_utils.schedule_check import ends_too_early, largest_safe_shift, shift_overtakes
 from bot_utils.schedule_util import ScheduleUtil, reminder_deadline, start_links_job_id, survey_deadline
 from bot_utils.startup_errors import (
     ConnectionReporter,
@@ -84,13 +80,13 @@ from bot_utils.startup_errors import (
     StartupError,
     check_api_token,
     config_file_not_found,
-    config_incomplete,
-    config_syntax_error,
+    invalid_config,
     invalid_token_error,
     report,
+    report_problems,
     wait_before_window_closes,
 )
-from bot_utils.time_util import TimeUtil
+from bot_utils.time_util import TELEGRAM_DELETE_LIMIT, TimeUtil
 from bot_utils.weekdays import format_weekdays, split_weekday_names
 from bot_utils.logging_strings import *
 
@@ -162,7 +158,6 @@ ANALYSIS_JOB_ID = "analysis-export"
 PROBLEM_JOB_ID = "problem-reports"
 PROBLEM_RETRY_SECONDS = 60       # reports that did not reach the group of the study team
 BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID}  # kept when a new survey is started
-TELEGRAM_DELETE_LIMIT = timedelta(hours=48)
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
 # Survey link types of older versions, before survey links were stored as "<type>:<survey name>";
@@ -475,10 +470,7 @@ def schedule_notifications() -> None:
         # subscription questions remembered by older versions get the deadline as deletion time
         db_handler.schedule_deletion_for_type(SurveyType.SUBSCRIBE, config_handler.config.subscription_deadline)
 
-    warn_about_telegram_delete_limit()
-    warn_about_link_overlaps()
-    warn_about_schedules()
-    warn_about_missing_prompt_ids()
+    warn_about_config()
 
     # readable copies of the operator console in the export folder, written at startup and every minute
     global overview_exporter
@@ -638,60 +630,13 @@ def remove_survey_jobs() -> int:
     return removed
 
 
-def warn_about_link_overlaps() -> None:
+def warn_about_config() -> None:
     """
-    Warn when the deletion settings leave a survey link in the chat after the next one arrived.
+    Show what is allowed in the config but probably not intended.
     """
-    try:
-        overlaps = find_link_overlaps(config_handler.config)
-    except (ValueError, TypeError) as err:  # only a hint; an unusual schedule must not stop the bot
-        logging.debug("Could not check the link deletion settings for overlapping links: %s", err)
-        return
-    if overlaps:
-        logging.warning(LINKS_OVERLAP.format("; ".join(overlap.describe() for overlap in overlaps)))
-
-
-def warn_about_schedules() -> None:
-    """
-    Warn when the dates of the surveys can come in a wrong order.
-    """
-    surveys = config_handler.config.surveys
-    try:
-        for survey in surveys.scheduled():
-            gap = shift_overtakes(survey.schedule)
-            if gap is not None:
-                logging.warning(TIME_SHIFT_TOO_LARGE.format(
-                    survey.describe(), survey.schedule.randomTimeShiftMinutes, gap, largest_safe_shift(gap)))
-        for end, daily in ends_too_early(surveys):
-            logging.warning(END_BEFORE_LAST_DAILY.format(end.describe(), daily.describe(), f"'{daily.name}'"))
-    except (ValueError, TypeError, OverflowError) as err:  # only a hint, like in warn_about_link_overlaps
-        logging.debug("Could not check the order of the survey dates: %s", err)
-
-
-def warn_about_missing_prompt_ids() -> None:
-    """
-    Warn when only some of the daily and end surveys have the prompt ID in their link. Start surveys
-    are left out: everyone gets them once, so the participant number is enough.
-    """
-    surveys = [*config_handler.config.surveys.scheduled(), *config_handler.config.surveys.alternative]
-    without = [survey for survey in surveys if any(PROMPT_PLACEHOLDER not in url for url in survey.url)]
-    if without and any(PROMPT_PLACEHOLDER in url for survey in surveys for url in survey.url):
-        logging.warning(PROMPT_ID_MISSING.format(", ".join(f"'{survey.name}'" for survey in without)))
-
-
-def warn_about_telegram_delete_limit() -> None:
-    """
-    Warn about deletion settings that cannot work because of Telegram's 48-hour limit.
-    """
-    limit_minutes = int(TELEGRAM_DELETE_LIMIT.total_seconds() // 60)
-    for survey in config_handler.config.surveys.all():
-        deletion = survey.linkDeletion
-        if deletion.deleteDelayMinutes >= limit_minutes:
-            logging.warning(LINK_DELETE_DELAY_TOO_LONG.format(survey.describe(), limit_minutes))
-
-    deadline = config_handler.config.subscription_deadline
-    if delete_at_subscription_deadline() and deadline - datetime.now() > TELEGRAM_DELETE_LIMIT:
-        logging.warning(LINK_DELETE_DEADLINE_FAR.format(deadline.strftime("%Y-%m-%d %H:%M")))
+    report_problems(
+        find_warnings(config_handler.config, config_handler.lines), config_handler.config_file,
+        config_handler.config.language, config_handler.lines)
 
 
 def delete_at_subscription_deadline() -> bool:
@@ -1778,28 +1723,26 @@ def load_config(needs_token: bool = True) -> Path:
         config_path = _get_config_path() or ConfigHandler.find_config_file()
         config_handler = ConfigHandler(config_file=config_path)
         if needs_token:
-            config_handler.config.api_token = check_api_token(config_handler.config.api_token, config_path)
+            config_handler.config.api_token = check_api_token(
+                config_handler.config.api_token, config_path, config_handler.config.language)
         return config_path
 
     except StartupError as err:
         report(err)
 
-    except ConfigValidationException as err:
-        logging.error("The bot could not be started because the config file %s contains errors:", config_path)
-        for message in err.message_list:
-            logging.error("  - %s", message)
+    except ConfigFileException as err:
+        report_problems(err.message_list, err.config_file, err.language, err.lines)
+        if needs_token:
+            try:
+                check_api_token(err.api_token, err.config_file, err.language)
+            except StartupError as token_error:
+                report(token_error)
 
     except FileNotFoundError as err:
         report(config_file_not_found(err))
 
-    except (yaml.YAMLError, json.JSONDecodeError) as err:
-        report(config_syntax_error(err, config_path))
-
-    except TypeError as err:
-        report(config_incomplete(err, config_path))
-
-    except (ValueError, KeyError) as err:
-        logging.error("The config file %s contains an invalid value: %s", config_path, err)
+    except (TypeError, ValueError, KeyError) as err:
+        report(invalid_config(err, config_path))
 
     raise SystemExit(1)
 
@@ -1858,8 +1801,6 @@ def main() -> None:
     db_handler = DbHandler()
     db_handler.assign_missing_participant_numbers(**config_handler.config.number_settings)
     complete_link_codes(config_handler.config, db_handler)
-    if config_handler.config.randomisationSeed is not None:
-        logging.warning(RANDOMISATION_SEED)
     schedule_util = ScheduleUtil(scheduler, config_handler.config, db_handler)
 
     try:
@@ -1873,7 +1814,7 @@ def main() -> None:
     except KeyboardInterrupt:
         logging.info("Shutdown requested by user...")
     except InvalidToken:
-        report(invalid_token_error(config_path))
+        report(invalid_token_error(config_path, config_handler.config.language))
         raise SystemExit(1)
 
 

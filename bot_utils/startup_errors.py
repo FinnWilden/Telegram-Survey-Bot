@@ -36,19 +36,15 @@ from pathlib import Path
 import yaml
 from telegram.error import InvalidToken, NetworkError
 
+from bot_utils.config_lines import ConfigLines
+from bot_utils.config_messages import MESSAGES, WORDS, ConfigProblem, fill
+from bot_utils.default_texts import DEFAULT_LANGUAGE
+
 
 PLACEHOLDER_TOKEN = "YOUR_TELEGRAM_BOT_TOKEN"
 
 # "<bot id>:<secret>", e.g. 123456789:AAH... (the secret uses letters, digits, '_' and '-')
 TOKEN_PATTERN = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
-
-WIKI_CONFIGURE = "https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure"
-WIKI_CREATE_BOT = "https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Create-and-Configure-Telegram-Bot"
-
-HOW_TO_GET_TOKEN = (
-    "In Telegram, open @BotFather, send /mybots, choose your bot and press 'API Token'. "
-    "Copy the token into 'api_token' (keep the quotes) and save the file. Guide: " + WIKI_CREATE_BOT
-)
 
 
 class StartupError(Exception):
@@ -56,21 +52,35 @@ class StartupError(Exception):
     A problem that stops the bot from starting, described for the person running it.
     """
 
-    def __init__(self, title: str, causes: list[str] | None = None, fix: str | None = None) -> None:
+    def __init__(self, title: str, causes: list[str] | None = None, fix: str | None = None,
+                 code: str | None = None, language: str = DEFAULT_LANGUAGE) -> None:
         super().__init__(title)
         self.title = title
         self.causes = causes or []
         self.fix = fix
+        self.code = code
+        self.language = language
+
+    @classmethod
+    def from_code(cls, code: str, language: str = DEFAULT_LANGUAGE, **values: object) -> StartupError:
+        """
+        :param code: of the message, see config_messages.py
+        :param values: for its text
+        """
+        text = MESSAGES[code][language]
+        return cls(fill(text.problem, values), [fill(cause, values) for cause in text.causes],
+                   fill(text.fix, values), code, language)
 
     def describe(self) -> str:
-        lines = [self.title]
+        words = WORDS[self.language]
+        lines = [f"{self.code}: {self.title}" if self.code else self.title]
         if self.causes:
             lines.append("")
-            lines.append("Possible causes:")
+            lines.append(words["causes"])
             lines.extend("  - " + cause for cause in self.causes)
         if self.fix:
             lines.append("")
-            lines.append("How to fix it: " + self.fix)
+            lines.append(f"{words['fix']} {self.fix}")
         return "\n".join(lines)
 
 
@@ -78,7 +88,23 @@ def report(error: StartupError) -> None:
     """
     Log a startup error as one readable message, without a traceback.
     """
-    logging.getLogger("bot").error("The bot could not be started.\n\n%s\n", error.describe())
+    logging.getLogger("bot").error("%s\n\n%s\n", WORDS[error.language]["not_started"], error.describe())
+
+
+def report_problems(problems: list[ConfigProblem], config_file: Path, language: str, lines: ConfigLines) -> None:
+    """
+    Log all errors, or all warnings, about the config file as one readable message.
+    """
+    if not problems:
+        return
+    words = WORDS[language]
+    warnings = all(problem.is_warning for problem in problems)
+    text = [fill(words["contains_warnings" if warnings else "contains_errors"], {"file": config_file})]
+    for problem in sorted(problems, key=lambda item: lines.find(item.path) or 0):   # as in the file
+        line = lines.find(problem.path)
+        where = f" ({fill(words['line'], {'line': line})})" if line else ""
+        text.append(f"  - {problem.code}{where}: {problem.describe(language)}")
+    logging.getLogger("bot").log(logging.WARNING if warnings else logging.ERROR, "%s", "\n".join(text))
 
 
 def wait_before_window_closes() -> None:
@@ -108,59 +134,25 @@ def _count_console_processes() -> int:
 # -----------------------------------------------------------------------------
 
 
-def check_api_token(token: object, config_file: Path) -> str:
+def check_api_token(token: object, config_file: Path, language: str = DEFAULT_LANGUAGE) -> str:
     """
     Check the token before contacting Telegram and return it without surrounding spaces.
 
     :raises StartupError: when the token is missing, still the placeholder or malformed
     """
     if not isinstance(token, str) or not token.strip():
-        raise StartupError(
-            f"No Telegram bot token is set in 'api_token' of {config_file}.",
-            fix=HOW_TO_GET_TOKEN,
-        )
+        raise StartupError.from_code("E111", language, file=config_file)
 
     token = token.strip()
     if token == PLACEHOLDER_TOKEN:
-        raise StartupError(
-            f"The Telegram bot token in {config_file} is still the placeholder '{PLACEHOLDER_TOKEN}'.",
-            causes=[
-                "The token was not entered yet.",
-                "The token was entered, but the file was not saved.",
-                f"The token was entered in a different file than {config_file}. Without a file name, "
-                "the bot uses config/config.yml; another file must be given when starting, "
-                "e.g. 'python bot.py config/test.yml'.",
-            ],
-            fix=HOW_TO_GET_TOKEN,
-        )
-
+        raise StartupError.from_code("E112", language, file=config_file, placeholder=PLACEHOLDER_TOKEN)
     if not TOKEN_PATTERN.match(token):
-        raise StartupError(
-            f"The value of 'api_token' in {config_file} does not look like a Telegram bot token.",
-            causes=[
-                "A bot token looks like 123456789:AAH4x... (digits, a colon, then letters, digits, '_' or '-').",
-                "Only part of the token was copied, or extra characters such as spaces, line breaks, "
-                "a second pair of quotes or the word 'bot' in front were copied with it.",
-            ],
-            fix=HOW_TO_GET_TOKEN,
-        )
-
+        raise StartupError.from_code("E113", language, file=config_file)
     return token
 
 
-def invalid_token_error(config_file: Path) -> StartupError:
-    return StartupError(
-        "Telegram rejected the bot token. The bot could not log in.",
-        causes=[
-            f"The token in {config_file} was changed but the file was not saved.",
-            "The token was copied incompletely or with a typo.",
-            "A new token was created in @BotFather (/revoke). Old tokens stop working immediately; "
-            "tokens do not expire on their own.",
-            "The bot was deleted in @BotFather.",
-            f"The bot was started with a different config file than the one you edited (used: {config_file}).",
-        ],
-        fix=HOW_TO_GET_TOKEN,
-    )
+def invalid_token_error(config_file: Path, language: str = DEFAULT_LANGUAGE) -> StartupError:
+    return StartupError.from_code("E114", language, file=config_file)
 
 
 def network_error(error: NetworkError) -> StartupError:
@@ -216,118 +208,38 @@ class ConnectionReporter:
 
 
 def config_file_not_found(error: FileNotFoundError) -> StartupError:
-    if error.filename:
-        title = f"The config file '{error.filename}' was not found."
-    else:
-        title = "No config file was found in the 'config' folder (expected config/config.yml)."
-    return StartupError(
-        title,
-        causes=[
-            "The file name or folder was misspelled when starting the bot.",
-            "The bot was started from a different folder. Start it from the folder that contains "
-            "the 'config' folder.",
-            "The file was renamed, moved or saved with a different extension (e.g. config.yml.txt).",
-        ],
-        fix="Start the bot without a file name to use config/config.yml, or give the correct path, "
-            "e.g. 'python bot.py config/test.yml'.",
-    )
+    return StartupError.from_code("E101", file=error.filename or "config/config.yml")
 
 
-def _position_text(line: int | None, column: int | None) -> str:
-    if line is None:
-        return ""
-    return f" (line {line}, column {column})" if column is not None else f" (line {line})"
-
-
-def config_syntax_error(error: yaml.YAMLError | json.JSONDecodeError, config_file: Path) -> StartupError:
+def config_syntax_error(error: yaml.YAMLError | json.JSONDecodeError, config_file: Path,
+                        language: str = DEFAULT_LANGUAGE) -> StartupError:
+    line = column = None
     if isinstance(error, json.JSONDecodeError):
-        position = _position_text(error.lineno, error.colno)
-        detail = error.msg
+        line, column, detail = error.lineno, error.colno, error.msg
     else:
         mark = getattr(error, "problem_mark", None)
-        position = _position_text(mark.line + 1, mark.column + 1) if mark is not None else ""
+        if mark is not None:
+            line, column = mark.line + 1, mark.column + 1
         detail = getattr(error, "problem", None) or str(error)
 
-    return StartupError(
-        f"The config file {config_file} could not be read because of a formatting error{position}.",
-        causes=[
-            "The indentation is wrong. Settings that belong together must start at exactly the same "
-            "position; use spaces, not tabs.",
-            "A text with special characters such as ':' or '#' is not in quotes.",
-            "A quote, bracket or comma is missing or one too many.",
-            f"Technical detail: {detail}",
-        ],
-        fix="Open the file, look at the line mentioned above and the line before it, and compare it with "
-            "the example in the wiki: " + WIKI_CONFIGURE,
-    )
+    words = WORDS[language]
+    position = "" if line is None else (
+        f" ({fill(words['line'], {'line': line})}, {fill(words['column'], {'column': column})})")
+    return StartupError.from_code("E102", language, file=config_file, position=position, detail=detail)
 
 
-def config_incomplete(error: TypeError, config_file: Path) -> StartupError:
-    message = str(error)
-    missing = re.findall(r"'(\w+)'", message) if "missing" in message else []
-
-    if missing:
-        title = f"The config file {config_file} is missing the setting(s): {', '.join(missing)}."
-        causes = [
-            "The setting was deleted or its name was changed.",
-            "The setting is indented under the wrong section.",
-            "The config file is from an older version of the bot.",
-        ]
-    else:
-        title = f"The config file {config_file} contains an invalid setting."
-        causes = [f"Technical detail: {message}"]
-
-    return StartupError(
-        title,
-        causes=causes,
-        fix="Compare your file with the config.yml that comes with the bot or with the wiki: " + WIKI_CONFIGURE,
-    )
-
-
-def unknown_settings(config_file: Path, settings: dict[str, str | None]) -> StartupError:
+def invalid_config(error: Exception, config_file: Path, language: str = DEFAULT_LANGUAGE) -> StartupError:
     """
-    The config contains settings that do not exist (see config.find_unknown_settings).
-
-    :param settings: unknown setting -> the setting that was probably meant, or None
+    For everything the checks of the config did not expect.
     """
-    shown = ", ".join(
-        f"'{name}'" + (f" (did you mean '{suggestion}'?)" if suggestion else "")
-        for name, suggestion in settings.items()
-    )
-    return StartupError(
-        f"The config file {config_file} contains {'an unknown setting' if len(settings) == 1 else 'unknown settings'}: "
-        + shown + ".",
-        causes=[
-            "The name of the setting is misspelled (names are case-sensitive).",
-            "The setting is indented under the wrong section.",
-            "The setting belongs to a newer version of the bot than the one you are running.",
-        ],
-        fix="Correct the name, or remove the setting to use its default value. The wiki lists all settings: "
-            + WIKI_CONFIGURE,
-    )
+    return StartupError.from_code("E109", language, file=config_file, detail=error)
 
 
-def old_config_format(config_file: Path, old_settings: list[str]) -> StartupError:
+def old_config_format(config_file: Path, old_settings: list[str], language: str = DEFAULT_LANGUAGE) -> StartupError:
     """
     The config still uses the format from before the 'surveys' section existed.
     """
-    return StartupError(
-        f"The config file {config_file} still uses the old format. These settings no longer exist: "
-        + ", ".join(old_settings) + ".",
-        causes=[
-            "The config file was written for an older version of the bot. Since this version, every start, "
-            "daily and end survey is defined in the section 'surveys', each with its own name, url, message, "
-            "schedule, link deletion and reminder.",
-            "'urls', 'daily_dates', 'daily_times', 'end_dates', 'end_times', 'useDayCalculation', "
-            "'useTimeCalculation' and their settings moved into the 'schedule' of each daily and end survey; "
-            "the link deletion settings per survey type moved into each survey's 'linkDeletion'; "
-            "'texts.subscribe', 'texts.daily_reminder' and 'texts.end_reminder' became each survey's "
-            "'message'; the end survey reminder became each survey's 'reminder'; 'surveyCommandEnabled' "
-            "became 'surveyCommand: true' at one daily survey.",
-        ],
-        fix="Rewrite the settings in the new 'surveys' section, as in the config/config.yml that comes with "
-            "the bot or in the wiki: " + WIKI_CONFIGURE,
-    )
+    return StartupError.from_code("E106", language, file=config_file, settings=", ".join(old_settings))
 
 
 # -----------------------------------------------------------------------------

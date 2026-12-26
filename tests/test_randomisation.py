@@ -10,6 +10,7 @@ from telegram.error import Forbidden, NetworkError
 import bot
 from bot_utils.analysis_export import CODEBOOK_FILE, PARTICIPANTS_FILE, PROMPTS_FILE, AnalysisExporter
 from bot_utils.config import Config
+from bot_utils.config_messages import ConfigProblem
 from bot_utils.config_validator import ConfigValidationException, ConfigValidator
 from bot_utils.db_handler import DbHandler
 from bot_utils.link_codes import complete_link_codes
@@ -89,20 +90,17 @@ def test_only_the_seed_makes_draws_predictable():
     ({1: 0.3, 2: 0}, [1, 2], [0.3, 0.0]), ({"2": 0.6, "1": 0.3}, [1, 2], [0.3, 0.6]), ({0: 0.1, 1: 0.2}, [0, 1], [0.1, 0.2]),
 ])
 def test_probabilities_for_all_or_for_each_condition(value, numbers, expected):
-    assert read_probabilities(value, numbers) == (expected, None)
+    assert read_probabilities(value, numbers) == (expected, None, {})
 
 
-@pytest.mark.parametrize("value, problem", [
-    (50, "must be a number from 0 to 1"), (-0.1, "must be a number"), ("0,5", "written with a point"),
-    (True, "must be a number"), (None, "must be a number"), ({1: 0.3, 2: "0.6"}, "must be a number"),
-    ([0.3], "has 1 values, but the study has 2 conditions"),
-    ({1: 0.3}, "has no value for condition 2. Every condition needs one."),
-    ({1: 0.3, 2: 0.6, 3: 0.9}, "contains the condition 3, but the conditions of this study are 1, 2"),
+@pytest.mark.parametrize("value, code, values", [
+    (50, "E330", {}), (-0.1, "E330", {}), ("0,5", "E330", {}), (True, "E330", {}), (None, "E330", {}),
+    ({1: 0.3, 2: "0.6"}, "E330", {}), ([0.3], "E329", {"given": 1, "count": 2}),
+    ({1: 0.3}, "E327", {"conditions": "2"}), ({1: 0.3, 2: 0.6, 3: 0.9}, "E328", {"conditions": "3", "numbers": "1, 2"}),
 ])
-def test_wrong_probabilities_are_explained(value, problem):
-    probabilities, message = read_probabilities(value, [1, 2])
-    assert probabilities == []
-    assert problem in message
+def test_wrong_probabilities_are_explained(value, code, values):
+    assert read_probabilities(value, [1, 2]) == ([], code, values)
+    assert "randomisation.probability" in ConfigProblem(code, **values)
 
 
 @pytest.mark.parametrize("probability, text", [(0.3, "0.3"), (1.0, "1"), (0.0, "0"), (1 / 3, "0.3333333333")])

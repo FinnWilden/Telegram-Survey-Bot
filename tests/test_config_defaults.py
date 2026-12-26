@@ -25,7 +25,6 @@ from bot_utils.default_texts import (
     DEFAULT_TEXTS,
     LANGUAGES,
 )
-from bot_utils.startup_errors import StartupError
 
 MINIMAL_CONFIG = """
 api_token: "dummy-token"
@@ -208,7 +207,7 @@ def test_time_model_follows_from_the_settings_of_the_schedule(load, days, use_da
     ({"times": ["09:00"]}, "'schedule' does not say on which days the survey is sent."),
     ({"surveyDays": [1]}, "'schedule' does not say at which times the survey is sent."),
     ({"surveyDays": [1], "surveysPerDay": 2, "delayMinutesBetweenSurveys": 60},
-     "'schedule.delayMinutesAfterWakeup' is missing."),
+     "'schedule.delayMinutesAfterWakeup' must contain whole numbers greater than 0"),
 ])
 def test_unclear_schedule_is_reported(load, schedule, expected):
     errors = errors_of(load, surveys=surveys_with(schedule=schedule))
@@ -239,7 +238,7 @@ def test_delays_after_the_wakeup_time(load, settings, delays):
     ({"delayMinutesAfterWakeup": [30, 0]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
     ({"delayMinutesAfterWakeup": [30, "60"]}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers"),
     ({"delayMinutesAfterWakeup": [30, 30]}, "'schedule.delayMinutesAfterWakeup' contains 30 more than once."),
-    ({"delayMinutesAfterWakeup": "30"}, "'schedule.delayMinutesAfterWakeup' must be a whole number greater than 0."),
+    ({"delayMinutesAfterWakeup": "30"}, "'schedule.delayMinutesAfterWakeup' must contain whole numbers greater than 0"),
     ({"delayMinutesAfterWakeup": [30, 60], "surveysPerDay": 2},
      "'schedule.surveysPerDay' cannot be used when 'delayMinutesAfterWakeup' is a list."),
 ])
@@ -314,14 +313,15 @@ def test_links_are_deleted_after_a_delay_only_if_there_is_one(load, settings, mi
 @pytest.mark.parametrize("delay", [-5, "60", 1.5, None, True])
 def test_invalid_deletion_delay_is_reported(load, delay):
     assert errors_of(load, surveys=surveys_with(linkDeletion={"deleteDelayMinutes": delay})) == [
-        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteDelayMinutes' must be a whole number at least 0. "
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteDelayMinutes' must be a whole number of at least 0. "
         "It says how many minutes after sending the link is deleted."
     ]
 
 
 def test_old_deletion_switch_must_be_true_or_false(load):
     assert errors_of(load, surveys=surveys_with(linkDeletion={"deleteTimer": "yes", "deleteDelayMinutes": 60})) == [
-        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteTimer' must be true or false."
+        "Survey 'daily' in 'surveys.daily': 'linkDeletion.deleteTimer' must be true or false. "
+        "Remove the line to use the default value (false)."
     ]
 
 
@@ -340,7 +340,7 @@ def test_reminder_block_switches_the_reminder_on(load):
 
 def test_reminder_needs_its_delay(load):
     assert errors_of(load, surveys=surveys_with(reminder={"message": "Done?"})) == [
-        "Survey 'daily' in 'surveys.daily': 'reminder.delayHours' is missing. "
+        "Survey 'daily' in 'surveys.daily': 'reminder.delayHours' must be a whole number greater than 0. "
         "It says how many hours after the link the reminder is sent."
     ]
 
@@ -400,11 +400,11 @@ def test_former_block_can_stay_next_to_the_other_setting(load):
 ])
 def test_misspelled_settings_are_reported(load, settings, unknown, suggestion):
     assert find_unknown_settings(settings) == {unknown: suggestion}
-    with pytest.raises(StartupError) as exc_info:
-        load(**settings)
+    [error] = errors_of(load, **settings)
 
-    assert f"unknown setting: '{unknown}'" in exc_info.value.title
-    assert (f"did you mean '{suggestion}'?" in exc_info.value.title) is (suggestion is not None)
+    assert f"nknown setting '{unknown}'" in error
+    assert (f"did you mean '{suggestion}'?" in error) is (suggestion is not None)
+    assert error.code == ("E202" if suggestion is None else "E201")
 
 
 def test_all_settings_of_the_full_config_are_known(config_dict):

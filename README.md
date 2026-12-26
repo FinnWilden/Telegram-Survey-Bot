@@ -38,6 +38,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * SQLite-based lightweight persistence
 * Logging and emergency restart handling
 * Fully configurable through a single PyYaml configuration file; additional features are off until you use them
+* [Config wizard](#config-wizard): one HTML page that creates and checks `config.yml`, without the internet
+* All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
 * The commands appear in the Telegram menu
@@ -92,6 +94,7 @@ The current test suite includes:
 * Scheduling logic
 * Telegram bot handlers using mocks
 * Keyboard generation
+* The config wizard, whose results are compared with those of the bot (needs Node.js, otherwise skipped)
 
 This helps detect regressions early and improves long-term maintainability and reliability.
 
@@ -208,6 +211,31 @@ are only in the file when a study uses them:
   `surveysPerDay`, `delayMinutesBetweenSurveys`, `deleteTimer`, `useDayCalculation` and
   `useTimeCalculation` are no longer needed, but are read as before.
 * The default texts are in `bot_utils/default_texts.py`, the default values in `bot_utils/config.py`.
+
+## Config wizard
+
+Open `config/config-wizard.html` in a browser (double-click). The page is available in English and
+German. It guides you through all settings, opens an existing `config.yml`, checks everything like
+the bot, shows an example schedule and example links, and saves a new `config.yml`.
+
+The page is one file that works without the internet. Its content security policy forbids all
+connections, so the bot token cannot leave it. Comments of an opened file are not kept.
+
+For developers: the page is built from `wizard/` and from the rules, messages and texts of the bot
+with `python tools/build_config_wizard.py`. Run this again after changing any of them.
+
+## Errors and hints
+
+When the config contains errors, the bot does not start and lists all of them, sorted by line, in
+the language of the config:
+
+```text
+- E353 (line 21): Survey 'daily' in 'surveys.daily': 'schedule.times' contains '25:00', which is not a time ...
+```
+
+Codes with `E` are errors, codes with `W` are only hints; the bot runs anyway. All messages are in
+`bot_utils/config_messages.py`. [docs/Error-Messages.md](docs/Error-Messages.md) explains every code
+and is generated with `python tools/build_error_messages.py`.
 
 ---
 

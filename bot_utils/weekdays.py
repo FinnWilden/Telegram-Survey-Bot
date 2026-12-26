@@ -29,7 +29,7 @@ from collections.abc import Iterable
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 # Names that the config understands, also shortened to at least two letters: "Mo", "Mon", "Monday"
-_FULL_NAMES = (
+FULL_NAMES = (
     ("monday", "montag"),
     ("tuesday", "dienstag"),
     ("wednesday", "mittwoch"),
@@ -45,7 +45,7 @@ WORKING_DAYS = "workingDays"   # value of 'weekdays': the days the participant c
 def _weekday(name: str) -> int:
     name = name.strip().rstrip(".").lower()
     if len(name) >= 2:
-        for number, full_names in enumerate(_FULL_NAMES):
+        for number, full_names in enumerate(FULL_NAMES):
             if any(full_name.startswith(name) for full_name in full_names):
                 return number
     raise ValueError(name)

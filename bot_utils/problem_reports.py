@@ -48,6 +48,8 @@ from telegram.ext import (
     filters,
 )
 
+from bot_utils.config_messages import ConfigProblem
+from bot_utils.config_rules import RULES
 from bot_utils.logging_strings import (
     PROBLEM_ANSWER_PASSED_ON,
     PROBLEM_BOT_IN_GROUP,
@@ -86,7 +88,7 @@ class ProblemReportSettings:
     allowScreenshots: bool = False   # pictures are passed on to the group, but not stored
 
 
-def parse_problem_reports(value: object, errors: list[str]) -> ProblemReportSettings | None:
+def parse_problem_reports(value: object, errors: list[ConfigProblem]) -> ProblemReportSettings | None:
     """
     Read the setting 'problemReports': true, or a block with the settings above.
 
@@ -97,20 +99,18 @@ def parse_problem_reports(value: object, errors: list[str]) -> ProblemReportSett
     if value is True:
         return ProblemReportSettings()
     if not isinstance(value, dict):
-        errors.append("'problemReports' must be true, or a block with the setting 'groupId', indented below it.")
+        errors.append(ConfigProblem("E224", "problemReports"))
         return None
 
     group_id = value.get("groupId")
-    if group_id is not None and (not isinstance(group_id, int) or isinstance(group_id, bool) or group_id >= 0):
-        errors.append("'problemReports.groupId' must be the ID of a Telegram group, a negative number such as "
-                      "-1001234567890. To find it, write problemReports: true, start the bot and add it to the "
-                      "group: the log then shows the ID.")
+    if group_id is not None and not RULES["problemReports.groupId"].accepts(group_id):
+        errors.append(ConfigProblem("E225", "problemReports.groupId"))
     screenshots = value.get("allowScreenshots", False)
     if not isinstance(screenshots, bool):
-        errors.append("'problemReports.allowScreenshots' must be true or false.")
+        errors.append(ConfigProblem("E204", "problemReports.allowScreenshots",
+                                    setting="problemReports.allowScreenshots", default="false"))
     elif screenshots and group_id is None:
-        errors.append("'problemReports.allowScreenshots' needs 'problemReports.groupId', because screenshots are only "
-                      "passed on to the group and not stored.")
+        errors.append(ConfigProblem("E405", "problemReports.allowScreenshots"))
     return ProblemReportSettings(groupId=group_id, allowScreenshots=screenshots is True)
 
 

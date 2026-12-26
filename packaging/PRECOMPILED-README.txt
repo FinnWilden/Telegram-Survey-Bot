@@ -10,9 +10,12 @@ First-time setup
 
 1. Keep the whole extracted folder together; do not move the executable out
    of its folder.
-2. Edit config/config.yml, or prepare a different YAML/JSON config file and
-   pass its path when starting the bot. The selected file must contain your
-   bot token and study settings; the packaged file has only a placeholder
+2. Open config/config-wizard.html in your browser. The page guides you through
+   the settings and saves a config.yml; replace the one in the config folder
+   with it. It works without the internet and never sends your bot token.
+   Or edit config/config.yml by hand, or prepare a different YAML/JSON config
+   file and pass its path when starting the bot. The selected file must contain
+   your bot token and study settings; the packaged file has only a placeholder
    token, example URLs and the settings every study needs. All other settings
    are optional; the project wiki explains them and their default values:
    https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure

@@ -2,6 +2,7 @@
 # have a default value, e.g. language: "de" for German texts and a German operator console, reminders, deleting links,
 # times after the wake-up time, conditions, one url for all surveys or time zones. The wiki explains all of them:
 # https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Configure
+# config-wizard.html (open it in a browser) can create this file for you.
 
 api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # from @BotFather in Telegram
 

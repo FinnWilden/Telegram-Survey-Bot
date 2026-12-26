@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Survey bot config wizard</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1 id="title">Config wizard</h1>
+    <div class="actions">
+      <button type="button" id="load"></button>
+      <button type="button" id="new"></button>
+      <input type="file" id="file" accept=".yml,.yaml,.json,.txt" hidden>
+      <button type="button" id="switch-language"></button>
+    </div>
+  </div>
+  <p id="privacy"></p>
+  <nav id="steps"></nav>
+</header>
+<main id="main"></main>
+<footer>
+  <div class="bar">
+    <button type="button" id="status" aria-live="polite"></button>
+    <div class="actions">
+      <button type="button" id="back"></button>
+      <button type="button" id="next" class="primary"></button>
+    </div>
+  </div>
+</footer>
+<noscript>This page needs JavaScript. / Diese Seite braucht JavaScript.</noscript>
+{{scripts}}
+</body>
+</html>

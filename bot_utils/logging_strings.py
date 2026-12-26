@@ -39,14 +39,6 @@ SUBSCRIPTION_WORK_START = "Start of work"
 SUBSCRIPTION_GOT_WORKING_DAYS = "Got working days for {}: {}"
 SUBSCRIPTION_GOT_WORK_START = "Got start of work for {}: {}"
 SU_NO_DATES = "No dates of {} for {}, because none of its days is on a matching weekday"
-TIME_SHIFT_TOO_LARGE = (
-    "'randomTimeShiftMinutes' of {} is {}, but its dates are partly only {} minutes apart. A link can therefore "
-    "come before the one of an earlier date. With at most {}, this cannot happen."
-)
-END_BEFORE_LAST_DAILY = (
-    "{} can come before the last link of {}: {} counts only matching days, which makes the study longer. "
-    "Use the same 'weekdays' and 'countOnlyMatchingDays: true' for both, or a later day."
-)
 SUBSCRIPTION_TIMEZONE_DELTA = "Got timezone delta for {}: {}"
 SUBSCRIPTION_WAKEUP_TIME = "Got wakeup time for {}: {}"
 SUBSCRIPTION_GOT_CONDITION = "Got condition for {}: {}"
@@ -57,10 +49,6 @@ UNKNOWN_MESSAGE_NOT_ANSWERED = "Could not answer {}: {}"
 SEND_SURVEY = "Send {} to {}"
 WITHIN_DRAWN = "Randomisation of {} for {}: w={} (p={})"
 LINK_WITHHELD = "No link of {} for {}, because w=0"
-RANDOMISATION_SEED = (
-    "'randomisationSeed' is set, so the random draws can be predicted. Remove it before a real study; "
-    "it is only meant for tests."
-)
 SEND_REMINDER = "Send reminder of {} to {}"
 REMINDER_NOT_NEEDED = "No reminder of {} for {} participant(s): unsubscribed after the link was sent"
 SURVEY_NOT_IN_CONFIG = "Planned date {} of survey '{}' is skipped, because the config has no survey with this name."
@@ -83,17 +71,6 @@ DB_SURVEY_ARCHIVED = "Saved the database of the closed survey as {}"
 NEW_SURVEY_STARTED = (
     "New survey started: the previous survey was saved as {} (overview files: {}). "
     "Removed {} planned survey date(s) and reminder(s); participants can subscribe again."
-)
-LINKS_OVERLAP = (
-    "Survey links overlap: with the current 'linkDeletion' settings of the surveys, some links are still "
-    "shown when the next link arrives ({}). If every link should disappear before the next one is sent, set "
-    "'deleteOldLinksBeforeNewLink: true'. If the overlap is intended, ignore this "
-    "warning. (Calculated for a participant who subscribes at the wake-up time they enter; random time "
-    "shifts are not included.)"
-)
-PROMPT_ID_MISSING = (
-    "Some survey links contain {{prompt}}, but not those of {}. The answers to these surveys can only be connected "
-    "with the delivery protocol by participant number and time. If this is intended, ignore this warning."
 )
 REMINDER_ANSWER_OUTDATED = (
     "{} answered 'No' to the reminder {}, which no longer belongs to a running survey "
@@ -129,14 +106,6 @@ EMERGENCY_DATES_IGNORE_DELETE = "Unsubscribed all participants and cancelled {} 
 LINKS_TOO_OLD_TO_DELETE = (
     "{} message(s) could not be deleted because they were sent more than 48 hours ago. "
     "Telegram only allows bots to delete messages within 48 hours, so participants still see them."
-)
-LINK_DELETE_DELAY_TOO_LONG = (
-    "'linkDeletion.deleteDelayMinutes' of the {0} is {1} minutes (48 hours) or more. Telegram only allows "
-    "bots to delete messages within 48 hours, so these links will not be deleted."
-)
-LINK_DELETE_DEADLINE_FAR = (
-    "Start links sent more than 48 hours before the subscription deadline ({}) cannot be deleted at the "
-    "deadline, because Telegram only allows bots to delete messages within 48 hours."
 )
 
 PROBLEM_REPORT_ARRIVED = "Problem report no. {} arrived from {}"
