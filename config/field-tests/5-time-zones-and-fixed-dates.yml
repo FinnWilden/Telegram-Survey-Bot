@@ -14,13 +14,14 @@
 #        "final"      days after subscribing, at a fixed time
 #    - links without a participant number, sent exactly as written
 #      (the urls do not contain {participant})
-#    - no answer to /help ("helpEnabled: false") and to /survey (no survey has
-#      "surveyCommand: true")
+#    - /help and /survey switched off ("helpEnabled: false"; no survey has
+#      "surveyCommand: true"): the bot answers them like any other message it
+#      does not understand
 #
-#  TIME NEEDED:  about 25 minutes, plus a check about 1 hour later
+#  TIME NEEDED:  about 25 minutes
 #  TESTERS:      at least 2 people with Telegram on their phone
-#  WHEN:         not between 00:00 and 01:00 (tester B would be on the previous
-#                day, see STEP 3)
+#  WHEN:         not within half an hour before or after midnight (tester A and
+#                tester B could be on different days, see STEP 3)
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
 #  settings, so you can see how to use them in your own study. Settings that are
@@ -48,11 +49,11 @@
 #     Three places below are marked with "STEP 1c". Decide when the testers
 #     will subscribe (e.g. 10:00) and enter:
 #       - the date of the test day in "fixedTime" (format "YYYY-MM-DD"),
-#       - in "fixedTime": a time about 15 minutes after the subscription
-#         (e.g. "10:15"),
-#       - in "final": a time about 20 minutes after the subscription
-#         (e.g. "10:20").
-#     Write times in quotes and with a colon: "10:15", not 10.15.
+#       - in "fixedTime": a time about 10 minutes after the subscription
+#         (e.g. "10:10"),
+#       - in "final": a time about 12 minutes after the subscription
+#         (e.g. "10:12").
+#     Write times in quotes and with a colon: "10:10", not 10.10.
 #
 #  d) Enter your survey links (optional).
 #     Replace the example.com links under "surveys" with links of your survey
@@ -90,52 +91,57 @@
 # -----------------------------------------------------------------------------
 #
 #  All testers are probably in the same time zone as the bot. So tester B
-#  PRETENDS to live one hour behind, e.g. in London while the bot runs in
-#  Berlin: tester B always types the current time MINUS one hour. Tester A
-#  types the real time. With more testers, split them into A and B.
+#  PRETENDS that their clock is 10 minutes behind: tester B always types the
+#  current time MINUS 10 minutes. Tester A types the real time. With more
+#  testers, split them into A and B.
+#  Real time zones differ by 15 minutes or more, mostly by whole hours, e.g.
+#  1 hour between Berlin and London. The bot calculates both in the same way;
+#  with 10 minutes, the test is over sooner.
 #
 #  Every tester:
 #  [ ]  1. Sends /help.
-#          -> No answer: helpEnabled is false.
+#          -> "Sorry, I cannot do anything with this message. ...", because
+#             helpEnabled is false.
 #  [ ]  2. Sends /subscribe.
 #          -> The bot asks for the current date and time (YYYY.MM.DD-HH:MM).
 #  [ ]  3. Types something wrong, e.g. "10:00" without the date.
 #          -> The bot asks again.
 #  [ ]  4. Types the date and time, e.g. at 10:00 on 9 December 2026:
 #            tester A:  2026.12.09-10:00   (the real time)
-#            tester B:  2026.12.09-09:00   (one hour behind)
+#            tester B:  2026.12.09-09:50   (10 minutes behind)
 #          -> The bot asks for the wake-up time (HH:MM).
 #          Send it within the same minute: the bot compares it with its own
 #          clock when it receives the message.
 #  [ ]  5. Types the wake-up time, as the current time on THEIR clock:
 #            tester A:  10:00
-#            tester B:  09:00
+#            tester B:  09:50
 #  [ ]  6. Sends /survey.
-#          -> No answer: no survey has "surveyCommand: true".
+#          -> "Sorry, I cannot do anything with this message. ...", because no
+#             survey has "surveyCommand: true".
 #
 #  What should happen (real time = the clock of the computer running the bot;
-#  example: subscription at 10:00, "fixedTime" at "10:15", "final" at "10:20"):
+#  example: subscription at 10:00, "fixedTime" at "10:10", "final" at "10:12"):
 #
 #                               tester A         tester B
 #    "start" link               10:00            10:00   (right after subscribing)
 #    "wakeUp" link              10:03            10:03   (3 minutes after each
 #                                                         one's wake-up time)
-#    "fixedTime" link           10:15            11:15   (10:15 on B's clock)
-#    "final" link               10:20            11:20   (10:20 on B's clock)
+#    "fixedTime" link           10:10            10:20   (10:10 on B's clock)
+#    "final" link               10:12            10:22   (10:12 on B's clock)
 #
 #  [ ]  7. Tester A and tester B get the "wakeUp" link at the same moment,
 #          although they entered different wake-up times.
-#  [ ]  8. Tester B gets the "fixedTime" and "final" links exactly one hour
-#          after tester A.
+#  [ ]  8. Tester B gets the "fixedTime" and "final" links 10 minutes after
+#          tester A.
 #  [ ]  9. The links contain no participant number, e.g.
 #          https://example.com/final (exactly as written below).
 #
 #  On the computer running the bot:
-#  [ ] Press p in the operator console: the column "Versatz" (offset) shows
-#      +0:00 h for tester A and -1:00 h for tester B. The column "No." is
-#      missing because there are no participant numbers.
+#  [ ] Press p in the operator console: the column "Offset" shows +0:00 h for
+#      tester A and -0:10 h for tester B. The column "No." is missing because
+#      there are no participant numbers.
 #  [ ] export/participants.csv has the offset in the column
-#      "time_offset_minutes": 0 for A, -60 for B.
+#      "time_offset_minutes": 0 for A, -10 for B.
 #  [ ] With --debug at the end of the start command, the log shows every
 #      planned survey date of every tester.
 #
@@ -223,8 +229,8 @@ surveys:
       message: "This survey comes at the same clock time for everyone."
       schedule:
         dates: ["2026-12-09"]           # STEP 1c: the date of the test day
-        times: ["10:15"]                # STEP 1c: about 15 minutes after subscribing
-                                        # (several times a day: ["10:15", "10:45"])
+        times: ["10:10"]                # STEP 1c: about 10 minutes after subscribing
+                                        # (several times a day: ["10:10", "10:45"])
 
   end:
     # Days after subscribing + fixed time.
@@ -233,7 +239,7 @@ surveys:
       message: "You made it! Here is the final survey."
       schedule:
         surveyDays: [0]
-        times: ["10:20"]                # STEP 1c: about 20 minutes after subscribing
+        times: ["10:12"]                # STEP 1c: about 12 minutes after subscribing
 
 # Only the texts that differ from the default texts of the bot.
 texts:
@@ -242,4 +248,4 @@ texts:
   subscribe_timezone: "Please enter the current date and time on YOUR clock. Format"
 
 help:
-  helpEnabled: false     # the bot does not answer /help (default: true)
+  helpEnabled: false     # switches /help off (default: true)
