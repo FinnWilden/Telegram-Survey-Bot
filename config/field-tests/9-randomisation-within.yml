@@ -133,6 +133,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
+
 # {within} is the result of the draw (w), here written as a code.
 urlTemplate: "https://example.com/?q={survey}&r={participant}&w={within}"
 
