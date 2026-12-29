@@ -30,7 +30,8 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Randomisation within the person at every survey date, for micro-randomised trials (MRT)
 * One url template for all surveys, with placeholders for survey, participant, condition and prompt
 * A prompt ID for every single link, and a delivery protocol of what happened to it
-* [Files for the data analysis](#files-for-the-data-analysis) without Telegram IDs, including a codebook
+* [Files for the data analysis](#files-for-the-data-analysis) without Telegram IDs, including a codebook: CSV or Excel,
+  with a double-click, every day, or in Telegram
 * Optional timezone support
 * Optional reminder for every survey ("Did you fill it in?" with Yes/No; "No" sends the link again)
 * Automatic deletion of expired survey links, optionally so that only the newest link is visible (`deleteOldLinksBeforeNewLink`)
@@ -42,9 +43,11 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
+* Messages without a link, e.g. a tip that is itself the intervention (`url: false`)
 * Participants can change their wake-up time, working days, start of work and time zone during the study
 * Dates without surveys, e.g. public holidays, with a message to the participants (`excludedDates`)
 * Status updates in a Telegram group of the study team: summaries, problems at once, and the command `/status`
+* The group can unsubscribe single participants and request the study data, both only if you allow it
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
@@ -59,27 +62,37 @@ Detailed setup instructions, configuration examples, and user guides are availab
 ➡ **Wiki:**
 https://github.com/FinnWilden/Telegram-Survey-Bot/wiki
 
-The Wiki includes:
+➡ **The same pages with a menu that always stays visible:**
+https://finnwilden.github.io/Telegram-Survey-Bot/wiki/
+
+Are you new here? Begin with the
+[Quick Start](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Quick-Start): a small test study on your phone in
+about 20 minutes. The page [Features](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Features) shows what the bot
+can do, with an example to try for almost every feature.
+
+The Wiki also includes:
 
 * Installation instructions
 * Bot setup with Telegram BotFather
 * Configuration explanations
 * Running studies
+* Data analysis in R, SPSS and Excel
+* Common problems and all error messages
+
+The [field tests](config/field-tests) are short example studies with a checklist, for trying out the bot with
+real Telegram before a study.
+
+For developers: the website is made from the wiki with `tools/build_wiki_website.py` and the layout in `website/`.
+GitHub publishes it again after every change of the wiki (`.github/workflows/website.yml`). To change a page, edit the
+wiki.
 
 ---
 
 # Project Status
 
-Recent improvements include:
-
-* Python modernization and refactoring
-* Type hint updates
-* Improved SQLite handling
-* Automated unit testing
-* GitHub Actions continuous integration
-* Improved scheduling reliability
-* Code cleanup and restructuring
-* Expanded documentation
+This README describes the newest state of the branch `main`. The
+[latest release](https://github.com/FinnWilden/Telegram-Survey-Bot/releases/latest) can lack features that were
+added after it; the Wiki marks them. The [release notes](docs/release-notes) say what changed in each version.
 
 ---
 
@@ -115,7 +128,7 @@ single key presses (no Enter needed):
 | Key | View |
 |-----|------|
 | `d` | **Dashboard**: participant totals split into active, finished and unsubscribed, first and latest registration, and counts of sent messages (start, daily and end links, also per survey, and other messages); with participant numbers also how many numbers are assigned |
-| `p` | **Participants**: one row per participant with Telegram chat ID, participant number (when enabled), first and latest registration, status (active, finished = registered but all survey dates are over, or unsubscribed), the answers given during subscription (condition, wake-up time, time offset to the server), number of messages received and the latest delivery |
+| `p` | **Participants**: one row per participant with Telegram chat ID, participant number (when enabled), first and latest registration, status (active, finished = registered but all survey dates are over, or unsubscribed), the condition, the answers given during subscription (wake-up time, working days, start of work, time offset to the server), number of messages received and the latest delivery |
 | `v` | **Delivery history**: the 100 most recent messages sent by the bot with time, chat ID and message type, e.g. "Daily link (morning)" |
 | `n` / `b` | Next / previous page in the participant and delivery views |
 | `u` | **New survey**: after a confirmation with `y`, closes the running survey and starts a new one with the same config (see below) |
@@ -222,8 +235,9 @@ are only in the file when a study uses them:
 ## Config wizard
 
 Open `config/config-wizard.html` in a browser (double-click), or use the same page online:
-https://finnwilden.github.io/Telegram-Survey-Bot/. It is available in English and German. It guides you through all settings, opens an existing `config.yml`, checks everything like
-the bot, shows an example schedule and example links, and saves a new `config.yml`.
+https://finnwilden.github.io/Telegram-Survey-Bot/. It is available in English and German.
+It guides you through all settings, opens an existing `config.yml`, checks everything like the bot,
+shows an example schedule and example links, and saves a new `config.yml`.
 
 The page is one file that works without the internet. Its content security policy forbids all
 connections, so the bot token cannot leave it, also on the website. Comments of an opened file are
@@ -232,7 +246,7 @@ version it came with.
 
 For developers: the page is built from `wizard/` and from the rules, messages and texts of the bot
 with `python tools/build_config_wizard.py`. Run this again after changing any of them. After a merge
-into `main`, GitHub publishes the page (`.github/workflows/config-wizard-website.yml`).
+into `main`, GitHub publishes the page (`.github/workflows/website.yml`).
 
 ## Errors and hints
 
@@ -339,7 +353,8 @@ days of each participant:
   on which the work started, e.g. in a night shift.
 * `randomTimeShiftMinutes` must be small enough that surveys cannot change their order or day; otherwise the
   bot explains which value is possible. Schedules without `weekdays` and start of work only get a warning.
-* Holidays, vacation and sick days are not considered.
+* The bot does not know public holidays; list them in [`excludedDates`](#dates-without-surveys). Vacation and sick
+  days of single people are not considered.
 
 ---
 
@@ -363,6 +378,32 @@ excludedDates:
   `delayMinutesAfterWorkStart`, a survey after midnight belongs to the day on which the shift started.
 * You can add or remove dates while the study is running: change the config and restart the bot.
 * In the files for the data analysis, the status of these links is `skipped`.
+
+---
+
+# Commands
+
+Participants use these commands in the private chat with the bot. The menu of the chat only shows those that work
+in the study:
+
+| Command | Effect | Available |
+|---------|--------|-----------|
+| `/start` | Welcome text | always |
+| `/subscribe` | Take part in the study; the bot asks what the surveys need, e.g. the wake-up time | always |
+| `/unsubscribe` | Leave the study | always |
+| `/help` | List of the commands | unless `helpEnabled: false` |
+| `/survey` | Link of the daily survey with `surveyCommand: true` | with such a survey |
+| `/problem` | Report a technical problem | `problemReports` |
+| `/wakeup`, `/workingdays`, `/workstart`, `/timezone` | Change an answer of the subscription | `participantChanges` |
+| `/export` | Files for the data analysis, only for the people in `adminIds` | `analysisExport.adminIds` |
+
+The study team uses these in its Telegram group, see [Status updates](#status-updates-for-the-study-team):
+
+| Command | Effect | Available |
+|---------|--------|-----------|
+| `/status` | Current state of the study | `studyGroup` |
+| `/unsubscribe 48291`, `/allow 48291` | End the participation of one person, or allow it again | `unsubscribeParticipants: true` |
+| `/export` | Files for the data analysis | `dataExport: true` |
 
 ---
 
@@ -545,8 +586,7 @@ surveys:
   must contain `{participant}`**, anywhere in the url. The bot refuses to start otherwise
   and names the url, also when the placeholder is misspelled, e.g. `{particpant}`. Keep the
   quotes around urls in YAML.
-* Participants who subscribed before the placeholder was added get their number
-  with their next link.
+* Participants who subscribed with an older version of the bot get their number when the new version starts.
 * Without the placeholder, the urls are sent exactly as written. Participants get a number
   nevertheless, because the files for the data analysis need it.
 
@@ -596,7 +636,8 @@ problemReports:
   answer has to be a new report.
 * **Set up the group:** start the bot without `groupId` and add it to the group. The log shows the ID of the group;
   write it into the config as `groupId` and restart the bot.
-* The commands of the bot do not work in groups: the bot answers that people should write to it in a private chat.
+* The commands for participants do not work in groups: the bot answers that people should write to it in a private
+  chat. Only the [commands for the study team](#commands) work there.
 * If the group cannot be reached, reports are stored and sent later. With `problemReports: true`, they are only
   stored, and the log says that one arrived.
 * `--export` writes all reports and answers to `problem_reports.csv`. The log never contains what people wrote.
@@ -618,7 +659,7 @@ studyGroup:
   statusMinutes: 30           # at least this long between two summaries
   subscriptions: true         # in the summary: how many people subscribed and unsubscribed
   surveys: true               # in the summary: sent links and reminders
-  changes: true               # in the summary: changed wake-up times and time zones
+  changes: true               # in the summary: what participants changed, e.g. wake-up times
   errors: true                # at once: links that did not arrive and other problems
   startAndStop: true          # at once: the bot was started or stopped
   unsubscribeParticipants: false   # the group can unsubscribe single participants
@@ -760,6 +801,8 @@ Contributions are especially welcome regarding:
 
 * [python-telegram-bot](https://github.com/python-telegram-bot/python-telegram-bot)
 * [APScheduler](https://github.com/agronholm/apscheduler)
+* [PyYAML](https://pypi.org/project/PyYAML/)
+* [Rich](https://github.com/Textualize/rich) (operator console)
 * SQLite
 * pytest
 * GitHub Actions

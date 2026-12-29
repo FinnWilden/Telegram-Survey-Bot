@@ -1,0 +1,200 @@
+# =============================================================================
+#  FIELD TEST 13: THE TELEGRAM GROUP OF THE STUDY TEAM
+#  The bot tells a group how the study is going. The group can also unsubscribe single
+#  participants and request the study data.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - messages of the bot in a group: started, stopped, summaries and problems
+#    - the commands /status, /unsubscribe, /allow and /export in the group
+#    - what a participant gets when the study team ends the participation
+#    - the study data as a ZIP file and an Excel file
+#
+#  TIME NEEDED:  about 20 minutes
+#  TESTERS:      at least 1 person with Telegram on their phone; alone, you are also the study team
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\13-study-group.yml config\local-13-study-group.yml
+#       macOS / Linux:         cp config/field-tests/13-study-group.yml config/local-13-study-group.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-13-study-group.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-13-study-group.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-13-study-group.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-13-study-group.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-13-study-group.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  First, prepare the group (computer running the bot and one phone). If you still have the group
+#  of field test 11 and its ID, go on with step 2:
+#  [ ]  1. Create a new group in Telegram and add the bot to it, while the bot is running.
+#          -> The log says: "The bot is in the group '...' now. Its ID for 'groupId' in the
+#             config is -...".
+#  [ ]  2. Stop the bot. At the end of your copy, remove the # in front of the five lines from
+#          "studyGroup:" on, and enter the ID from the log. Start the bot again.
+#          -> In the group: "The bot was started.", followed by "Participants: 0 active, ...".
+#  [ ]  3. In the group, open the menu next to the text field.
+#          -> /status, /unsubscribe, /allow and /export. (Close the chat and open it again if the
+#             menu is missing.)
+#
+#  A participant, in the private chat with the bot:
+#  [ ]  4. Sends /subscribe and enters the CURRENT time as the wake-up time, e.g. 10:00.
+#          -> The "s01" link comes right away.
+#
+#  The study team, in the group:
+#  [ ]  5. About 2 or 3 minutes later, without doing anything: a summary, e.g.
+#             Status at 10:03 (since 10:00)
+#             Subscribed: 1 person, 1 active now
+#             's01' sent to 1 person, no errors
+#  [ ]  6. Sends /status.
+#          -> The participants, what was sent today, and below "Still planned for today" the
+#             surveys "s02", "s03" and "s04" with their times.
+#  [ ]  7. Sends /export.
+#          -> A file named study-data_<date>_<time>.zip. Unpack it on a computer and open
+#             study_data.xlsx: one sheet per table. No Telegram ID and no name.
+#
+#  Then, a problem. 6 minutes after the wake-up time (10:06), "s02" arrives. After that:
+#  [ ]  8. The participant blocks the bot (private chat with the bot: tap its name, then the menu
+#          with the three dots, "Stop bot" or "Block").
+#  [ ]  9. 10 minutes after the wake-up time (10:10): "s03" cannot be delivered.
+#          -> In the group, within a minute: "Not delivered", with the participant number and
+#             "the person blocked the bot".
+#  [ ] 10. The participant opens the private chat again and taps "Restart" or "Unblock".
+#
+#  Now the study team ends the participation. You find the number in the message of step 9:
+#  [ ] 11. In the group, send /unsubscribe and the number, e.g. /unsubscribe 48291
+#          -> The bot asks whether you are sure. Tap "Unsubscribe".
+#          -> The bot confirms it. The participant gets: "The study team has ended your
+#             participation ...".
+#  [ ] 12. The participant sends /subscribe. -> The same text again.
+#  [ ] 13. In the group, send /allow and the number. -> The bot confirms it.
+#          The participant sends /subscribe. -> The bot asks for the wake-up time: the person
+#          can take part again. Do NOT answer this time, because an answer would start all
+#          surveys from the beginning. The bot waits for the time and writes nothing until then,
+#          also not in the group, because nothing happens in the study.
+#  [ ] 14. 16 minutes after the wake-up time of step 4 (10:16): "s04" does NOT arrive, because
+#          the study team ended this participation. This silence is right.
+#  [ ] 15. Stop the bot with Ctrl + C. -> In the group: "The bot was stopped. ...".
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Only problems: add the lines  subscriptions: false,  surveys: false  and  startAndStop: false
+#     to the block studyGroup (each on its own line), restart the bot and subscribe again.
+#     [ ] No summary comes. /status still works.
+#
+#  b) Interruption: disconnect the computer from the internet for 6 minutes.
+#     [ ] As soon as the connection is back, the group learns from when to when it was missing.
+#
+#  c) Mistakes: write groupId: 12345 (without the minus sign), start the bot and read the error
+#     message.
+#     [ ] "'studyGroup.groupId' must be the ID of a Telegram group, a negative number ..."
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# Testers can report what does not work with /problem or the button below /help. The reports go
+# to the same group as soon as there is one.
+problemReports: true
+
+# Also one Excel file with all tables, see step 7.
+analysisExport:
+  excel: true
+
+# The names are neutral, because participants can see them in the links.
+surveys:
+
+  start:
+    - name: "s01"
+      url: "https://example.com/s01?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "s02"
+      url: "https://example.com/s02?id={participant}"
+      message: "FIRST: here is the first survey of today."
+      schedule:
+        surveyDays: [0]                  # 0 = the day of the subscription
+        delayMinutesAfterWakeup: 6
+
+    - name: "s03"
+      url: "https://example.com/s03?id={participant}"
+      message: "SECOND: here is the second survey of today."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 10
+
+  end:
+    - name: "s04"
+      url: "https://example.com/s04?id={participant}"
+      message: "FINAL: this was the last survey."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 16
+
+texts:
+  welcome: "Welcome to field test 13! Send /subscribe to take part."
+
+# STEP 3, number 2: remove the # in front of these five lines and enter the ID of your group.
+#studyGroup:
+#  groupId: -1001234567890           # from the log, with the minus sign
+#  statusMinutes: 2                  # in a real study rather 15 or 30 (default: 30)
+#  unsubscribeParticipants: true     # /unsubscribe and /allow in the group; default: false
+#  dataExport: true                  # /export in the group; default: false

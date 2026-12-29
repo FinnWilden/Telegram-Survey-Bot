@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#ffffff, #0c1512);
+  --panel: light-dark(#f1f6f4, #15221e);
+  --ink: light-dark(#10211c, #e8f1ee);
+  --soft: light-dark(#50625c, #a3b6af);
+  --line: light-dark(#c3d1cc, #34463f);
+  --brand: #00463c;
+  --on-brand: #ffffff;
+  --accent: light-dark(#00695a, #7fd8c3);
+  --string: light-dark(#8a4b00, #f0c36a);
+  --header: 52px;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--header) + 16px); }
+body {
+  margin: 0; background: var(--ground); color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+header {
+  position: sticky; top: 0; z-index: 2; height: var(--header); padding: 0 20px;
+  display: flex; align-items: center; gap: 16px; background: var(--brand); color: var(--on-brand);
+}
+header a { color: inherit; text-decoration: none; }
+header a:hover { text-decoration: underline; }
+header .name { font-weight: 600; font-size: 18px; }
+header .right { margin-left: auto; }
+header :focus-visible { outline-color: var(--on-brand); }
+#menu-button {
+  display: none; font: inherit; color: inherit; min-height: 40px; padding: 4px 14px; cursor: pointer;
+  background: transparent; border: 1px solid rgb(255 255 255 / .5); border-radius: 6px;
+}
+.skip { position: absolute; left: -9999px; z-index: 3; padding: 8px 16px; background: var(--ground); }
+.skip:focus { left: 8px; top: 8px; }
+
+.columns { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+nav {
+  position: sticky; top: var(--header); height: calc(100vh - var(--header)); overflow-y: auto;
+  overscroll-behavior: contain; padding: 16px 12px 32px; background: var(--panel); border-right: 1px solid var(--line);
+  font-size: 15px; line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+nav h2 { margin: 20px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav a { display: block; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+nav a:hover { background: light-dark(#dfeae6, #20312b); }
+nav a[aria-current=page] { font-weight: 600; color: var(--accent); }
+#sections { margin: 2px 0 8px 8px; border-left: 1px solid var(--line); padding-left: 6px; font-size: 14px; }
+#sections a { padding: 4px 8px; }
+#sections .depth-1 a { padding-left: 22px; color: var(--soft); }
+#sections a[aria-current] { background: var(--brand); color: var(--on-brand); }
+
+main { max-width: 1000px; padding: 28px 40px 64px; overflow-wrap: break-word; }
+h1, h2, h3, h4 { line-height: 1.25; text-wrap: balance; }
+main h1 { font-size: 30px; margin: 40px 0 12px; }
+main > h1:first-child { margin-top: 0; }
+main h2 { font-size: 24px; margin: 44px 0 10px; }
+main h3 { font-size: 19px; margin: 32px 0 8px; }
+main p, main li { max-width: 80ch; }
+main li { margin: 4px 0; }
+main img { max-width: 100%; height: auto; }
+blockquote { margin: 16px 0; padding: 2px 16px; border-left: 4px solid var(--accent); background: var(--panel); }
+code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; font-size: 14px; }
+code { background: var(--panel); border-radius: 4px; padding: 2px 5px; }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+.table { overflow-x: auto; margin: 16px 0; }
+table { border-collapse: collapse; font-size: 15px; line-height: 1.45; }
+th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; min-width: 90px; overflow-wrap: normal; }
+th { background: var(--panel); }
+footer { margin-top: 56px; border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
+
+/* colors in the examples */
+pre .c, pre .c1 { color: var(--soft); }
+pre .nt { color: var(--accent); }
+pre .s, pre .s1, pre .s2, pre .l, pre .m, pre .mi, pre .kc { color: var(--string); }
+
+@media (max-width: 900px) {
+  #menu-button { display: block; }
+  .columns { display: block; }
+  nav { display: none; position: fixed; inset: var(--header) 0 0; height: auto; z-index: 1; border: 0; }
+  nav.open { display: block; }
+  nav a { padding: 10px 8px; }
+  #sections a { padding: 8px; }
+  main { padding: 20px 16px 48px; }
+}
+@media print { header, nav { display: none; } .columns { display: block; } }

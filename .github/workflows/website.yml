@@ -1,0 +1,73 @@
+name: Website
+
+# Publishes two things on GitHub Pages:
+# - config/config-wizard.html at https://finnwilden.github.io/Telegram-Survey-Bot/. The page is a
+#   single file; its content security policy forbids all connections, so the bot token stays in the
+#   browser, just like when the file is opened from the computer.
+# - the wiki with a menu that always stays visible at https://finnwilden.github.io/Telegram-Survey-Bot/wiki/
+
+on:
+  gollum:                 # a page of the wiki was changed
+  push:
+    branches: [main]
+    paths:
+      - "config/config-wizard.html"
+      - "website/**"
+      - "tools/build_wiki_website.py"
+      - "requirements.txt"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # GitHub Pages is not switched on in copies (forks) of this repository
+    if: github.repository == 'FinnWilden/Telegram-Survey-Bot'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Check out the wiki
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build the website
+        run: |
+          mkdir public
+          cp config/config-wizard.html public/index.html
+          python tools/build_wiki_website.py wiki public/wiki
+
+      - name: Prepare GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload the pages
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+      - name: Publish the pages
+        id: deployment
+        uses: actions/deploy-pages@v5

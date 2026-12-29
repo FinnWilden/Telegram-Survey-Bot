@@ -217,7 +217,7 @@ Possible causes:
 
 'urlTemplate' must be a link in quotes.
 
-**How to fix it:** It is used for every survey without its own 'url', e.g. urlTemplate: "<https://www.surveysite.com/?q={survey}&r={participant}".>
+**How to fix it:** It is used for every survey without its own 'url', e.g. urlTemplate: `"https://www.surveysite.com/?q={survey}&r={participant}"`.
 
 ### E217
 
@@ -381,13 +381,13 @@ Must consist of settings such as 'name', 'url' and 'message'.
 
 'url' is missing. It is the link to the survey.
 
-**How to fix it:** For example: url: "<https://...".> Instead, you can write one 'urlTemplate' for all surveys. For a message without a link, write url: false.
+**How to fix it:** For example: url: `"https://..."`. Instead, you can write one 'urlTemplate' for all surveys. For a message without a link, write url: false.
 
 ### E313
 
 'url' must be a link in quotes, or a list with one link per condition.
 
-**How to fix it:** For example: url: "<https://...".>
+**How to fix it:** For example: url: `"https://..."`.
 
 ### E314
 

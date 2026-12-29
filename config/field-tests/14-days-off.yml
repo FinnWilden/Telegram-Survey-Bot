@@ -1,0 +1,186 @@
+# =============================================================================
+#  FIELD TEST 14: CHANGED WORKING DAYS, MESSAGES WITHOUT A LINK, AND DAYS WITHOUT SURVEYS
+#  Participants change their start of work and their working days, and the study team
+#  excludes a date such as a public holiday.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - the commands /workstart and /workingdays
+#    - a message without a link, e.g. a tip or a short exercise
+#    - a date without daily surveys, and the message about it
+#    - how this looks in the files for the data analysis
+#
+#  TIME NEEDED:  about 20 minutes
+#  TESTERS:      at least 1 person with Telegram on their phone
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\14-days-off.yml config\local-14-days-off.yml
+#       macOS / Linux:         cp config/field-tests/14-days-off.yml config/local-14-days-off.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-14-days-off.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-14-days-off.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-14-days-off.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-14-days-off.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-14-days-off.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  First, the start of work. Pretend that you usually begin later:
+#  [ ]  1. Sends /subscribe. Chooses today's weekday and one other day, and taps "Done".
+#  [ ]  2. Enters a time 20 MINUTES FROM NOW as the start of work (at 14:00: 14:20).
+#          -> The "s01" link comes right away.
+#  [ ]  3. Sends /workstart and enters a time 3 MINUTES FROM NOW (at 14:02: 14:05).
+#          -> "Your new start of work has been saved. ..." with the new time.
+#  [ ]  4. 1 minute after the NEW start of work (14:06): "TIP" arrives. It has no button and no
+#          link.
+#
+#  Then, the working days:
+#  [ ]  5. Sends /workingdays. -> The question with the buttons of the weekdays.
+#          The days of step 1 have a check mark. Taps both, so the check marks disappear, chooses
+#          two other days instead and taps "Done".
+#          -> "Your new working days have been saved. They apply from tomorrow on."
+#          For today, the days of step 1 still count: the surveys of today stay planned.
+#
+#  Now, today becomes a day without surveys, although it still counts as a working day. Do this
+#  within 10 minutes after the start of work:
+#  [ ]  6. Stop the bot. In your copy, replace the date below "excludedDates" with TODAY's date
+#          in the same format, e.g. "2026-12-29". Start the bot again and answer y.
+#          -> Within a minute: "Today is a public holiday, so there are no surveys."
+#  [ ]  7. 14 minutes after the start of work (14:19): "SURVEY" does NOT arrive.
+#  [ ]  8. 16 minutes after the start of work (14:21): "FINAL" arrives. Only daily surveys are left
+#          out on an excluded date.
+#
+#  On the computer running the bot:
+#  [ ]  9. The log names the survey that was left out: "No link of daily survey 's03' planned
+#          for ... because of the excluded date ...".
+#  [ ] 10. python bot.py config/local-14-days-off.yml --export analysis
+#          (precompiled: ./Survey-Bot config/local-14-days-off.yml --export analysis)
+#          -> analysis/prompts.csv: "s03" has the status "skipped", the others "sent".
+#          -> analysis/changes.csv has two rows: work_start and working_days.
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) The day before: replace the date with TOMORROW's date and messageDaysBefore: 0 with
+#     messageDaysBefore: 1. Write surveyDays: [0, 1] for "s03" and subscribe again. Choose
+#     tomorrow as a working day, too.
+#     [ ] The message arrives today.
+#
+#  b) Without a message: remove the line that begins with message: and restart the bot.
+#     [ ] The surveys are left out, and nobody gets a message.
+#
+#  c) Mistakes: change ONE thing, start the bot and read the error message.
+#       - dates: ["2026-13-01"]
+#         -> "... is not a date ..."
+#       - surveyCommand: true (add this line to "s02")
+#         -> "... has no link ..."
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# What participants can change while they take part. Each command is off without its line.
+participantChanges:
+  workStart: true                        # /workstart
+  workingDays: true                      # /workingdays
+
+# On these dates, there are no daily surveys. Step 6 puts today's date here.
+excludedDates:
+  dates: ["2027-12-24"]                  # e.g. ["2027-12-24", "2027-12-25"]
+  message: "Today is a public holiday, so there are no surveys."
+  messageDaysBefore: 0                   # 0 = on the same day; default: 1 = the day before
+  messageTime: "00:01"                   # so early that it comes right after the restart
+
+# Testers can report what does not work with /problem or the button below /help.
+problemReports: true
+
+surveys:
+
+  start:
+    - name: "s01"
+      url: "https://example.com/s01?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "s02"
+      url: false                         # only a message, without a link
+      message: "TIP: stand up and stretch for a minute."
+      schedule:
+        surveyDays: [0]                  # 0 = the day of the subscription
+        weekdays: "workingDays"          # only on the days the participant chose
+        delayMinutesAfterWorkStart: 1
+
+    - name: "s03"
+      url: "https://example.com/s03?id={participant}"
+      message: "SURVEY: here is the survey of today."
+      schedule:
+        surveyDays: [0]
+        weekdays: "workingDays"
+        delayMinutesAfterWorkStart: 14
+
+  end:
+    - name: "s04"
+      url: "https://example.com/s04?id={participant}"
+      message: "FINAL: this was the last survey."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWorkStart: 16
+
+texts:
+  welcome: "Welcome to field test 14! Send /subscribe to take part."
