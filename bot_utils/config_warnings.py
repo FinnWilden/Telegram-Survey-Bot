@@ -27,6 +27,7 @@ from datetime import datetime
 from bot_utils.config import PROMPT_PLACEHOLDER, Config, survey_path, survey_problem
 from bot_utils.config_lines import ConfigLines
 from bot_utils.config_messages import ConfigProblem
+from bot_utils.excluded_dates import ExcludedDates
 from bot_utils.link_overlap import find_link_overlaps
 from bot_utils.schedule_check import ends_too_early, largest_safe_shift, shift_overtakes
 from bot_utils.time_util import TELEGRAM_DELETE_LIMIT
@@ -39,7 +40,7 @@ def find_warnings(config: Config, lines: ConfigLines | None = None) -> list[Conf
     warnings: list[ConfigProblem] = []
     for path, first, _ in lines.duplicates if lines else []:
         warnings.append(ConfigProblem("W101", path, setting=path[-1], other=first))
-    for check in (_deletion, _overlaps, _schedules, _prompt_ids, _seed, _changes):
+    for check in (_deletion, _overlaps, _schedules, _prompt_ids, _seed, _changes, _excluded_dates):
         try:
             warnings += check(config)
         except (ValueError, TypeError, OverflowError) as err:   # an unusual schedule must not stop the bot
@@ -109,3 +110,16 @@ def _changes(config: Config) -> Iterator[ConfigProblem]:
         yield ConfigProblem("W306", ("participantChanges", "workingDays"))
     if config.participantChanges.workStart and not config.surveys.uses_work_start:
         yield ConfigProblem("W307", ("participantChanges", "workStart"))
+
+
+def _excluded_dates(config: Config) -> Iterator[ConfigProblem]:
+    """
+    When a message is sent that has no text.
+    """
+    settings = config.excludedDates
+    if settings.message or not settings.dates:
+        return
+    if settings.messageDaysBefore != ExcludedDates.messageDaysBefore:
+        yield ConfigProblem("W308", ("excludedDates", "messageDaysBefore"), setting="messageDaysBefore")
+    if settings.messageTime is not None:
+        yield ConfigProblem("W308", ("excludedDates", "messageTime"), setting="messageTime")

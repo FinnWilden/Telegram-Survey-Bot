@@ -370,6 +370,13 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
         ("'studyGroup.statusMinutes' muss eine ganze Zahl über 0 sein.",
          "Zwischen zwei Zusammenfassungen in der Gruppe liegen mindestens so viele Minuten, z. B. 30."),
     ),
+    "E229": _message(
+        ("'excludedDates.dates' must be a list with at least one date.",
+         "For example: dates: [\"2027-12-24\", \"2027-12-25\"]. Remove 'excludedDates' if there are surveys on every date."),
+        ("'excludedDates.dates' muss eine Liste mit mindestens einem Datum sein.",
+         "Zum Beispiel: dates: [\"2027-12-24\", \"2027-12-25\"]. Entferne 'excludedDates', wenn kein Tag ausgeschlossen "
+         "ist."),
+    ),
     "E231": _message(
         ("'conditions.count' must be a whole number of at least 2.",
          "It is the number of conditions (groups) of the study. Remove the block 'conditions' if the study has none."),
@@ -400,6 +407,25 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
     "E235": _message(
         ("'%setting%' contains a code more than once.", "Every value needs its own code."),
         ("'%setting%' enthält einen Code mehrmals.", "Jeder Wert braucht einen eigenen Code."),
+    ),
+
+    "E236": _message(
+        ("'excludedDates.dates' contains '%value%', which is not a date in the format \"YYYY-MM-DD\".",
+         "For example: \"2027-12-24\"."),
+        ("'excludedDates.dates' enthält '%value%'. Das ist kein Datum im Format \"JJJJ-MM-TT\".",
+         "Zum Beispiel: \"2027-12-24\"."),
+    ),
+    "E237": _message(
+        ("'excludedDates.messageDaysBefore' must be a whole number from 0 to 7.",
+         "1 sends the message on the day before, 0 on the excluded date itself."),
+        ("'excludedDates.messageDaysBefore' muss eine ganze Zahl von 0 bis 7 sein.",
+         "1 schickt die Nachricht am Tag davor, 0 am ausgeschlossenen Tag selbst."),
+    ),
+    "E238": _message(
+        ("'excludedDates.messageTime' must be a time in the format \"HH:MM\".",
+         "Write it in quotes, e.g. \"18:00\". Without quotes, 18:00 is read as the number 1080."),
+        ("'excludedDates.messageTime' muss eine Uhrzeit im Format \"HH:MM\" sein.",
+         "Schreibe sie in Anführungszeichen, z. B. \"18:00\". Ohne Anführungszeichen wird 18:00 als Zahl 1080 gelesen."),
     ),
 
     # -- one survey -------------------------------------------------------------------------------
@@ -957,6 +983,14 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
         ("'participantChanges.workStart' hat keine Wirkung, weil keine Umfrage vom Arbeitsbeginn abhängt.",
          "Teilnehmende sehen den Befehl /workstart nicht. Entferne die Einstellung, oder verwende "
          "'delayMinutesAfterWorkStart' in einer Umfrage."),
+    ),
+    "W308": _message(
+        ("'excludedDates.%setting%' has no effect without 'excludedDates.message'.",
+         "Add the text of the message, or remove the setting. Without a message, participants are not told about the "
+         "dates."),
+        ("'excludedDates.%setting%' hat ohne 'excludedDates.message' keine Wirkung.",
+         "Ergänze den Text der Nachricht, oder entferne die Einstellung. Ohne Nachricht erfahren Teilnehmende nichts von "
+         "den Tagen."),
     ),
 }
 

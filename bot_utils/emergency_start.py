@@ -130,7 +130,10 @@ class EmergencyStart:
             if survey is None or self._survey_date_is_open(date, name, now):
                 continue
             date_str = date.strftime(SURVEY_DATE_FORMAT)
-            prompts = self.db_handler.query_open_prompts(date_str, survey.survey_type, name)
+            prompts = self.schedule_util.skip_excluded(
+                self.db_handler.query_open_prompts(date_str, survey.survey_type, name), survey.describe(), date_str)
+            if not prompts:
+                continue
             self.db_handler.set_prompt_state([prompt.id for prompt in prompts], DeliveryState.MISSED)
             missed[f"link of '{name}'"] += len(prompts)
 

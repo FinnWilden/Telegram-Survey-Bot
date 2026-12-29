@@ -44,6 +44,7 @@ console.log(JSON.stringify(input.cases.map((text) => {
   result.again = wizard.read(result.written).config;
   result.texts = result.problems.map((item) => wizard.describe(item, "de"));
   if (!result.problems.some((item) => item.code[0] === "E" && item.code[1] !== "1")) {
+    if (config.excludedDates) result.days = wizard.timeline(config, person).map((event) => `${wizard.formatMoment(event.time).slice(0, 10)} ${event.section}`);
     result.dates = [...config.surveys.daily, ...config.surveys.end].map(
       (survey) => wizard.dateTimes(survey.schedule, person).map(wizard.formatMoment));
     result.links = wizard.allSurveys(config).map(({ survey }) =>
@@ -173,6 +174,14 @@ CONFIGS = [
     base(participantChanges={"workingDays": True, "workStart": True}), base(participantChanges={"workStart": "x"}),
     {**schedule(**DAYS, weekdays="workingDays", times=["10:00"]), "participantChanges": {"workingDays": True, "workStart": True}},
     {**schedule(**DAYS, delayMinutesAfterWorkStart=5), "participantChanges": {"workingDays": True, "workStart": True}},
+    # excluded dates
+    *(base(excludedDates=value) for value in (
+        {}, [], "x", ["2027-05-01"], {"dates": []}, {"dates": "2027-05-01"}, {"dates": ["2027-05-01", "2027-05-01"]},
+        {"dates": ["2027-5-1"], "message": "Holiday"}, {"dates": ["1.5.2027"]}, {"dates": ["2027-02-30", 5]}, {"message": "Holiday"},
+        {"dates": ["2027-05-01"], "message": 5, "messageDaysBefore": 8, "messageTime": "25:00"},
+        {"dates": ["2027-05-01"], "message": "Holiday", "messageDaysBefore": 0, "messageTime": "07:30"},
+        {"dates": ["2027-05-01"], "messageDaysBefore": 2, "messageTime": "07:30"}, {"dates": ["2027-05-01"], "messageDaysBefore": 1},
+        {"dates": ["2027-05-01"], "message": " ", "messageDaysBefore": 0}, {"dates": ["2027-05-01"], "messageDaysBefore": "1"})),
     base(analysisExport={"dailyTime": "03:00", "separator": ",", "adminIds": [5]}),
     base(analysisExport={"dailyTime": "3", "separator": "|", "adminIds": [-5]}), base(analysisExport={"adminIds": 5}),
     # conditions
@@ -357,6 +366,15 @@ def test_example_dates_and_links_are_those_of_the_bot(results, tmp_path, index):
         [handler.get_url(survey, condition, "P7", 12345678, *((1, 0.5) if survey.randomisation else ()))
          for condition in range(config.condition_count)]
         for survey in config.surveys.all()]
+
+
+@needs_node
+def test_the_example_leaves_out_daily_surveys_on_excluded_dates():
+    config = {**schedule(surveyDays="1-3", times=["10:00"]), "excludedDates": {"dates": ["2027-03-05", "2027-03-07"]}}
+    config["surveys"]["end"] = [{**config["surveys"]["daily"][0], "name": "end", "schedule": {"surveyDays": [4], "times": ["10:00"]}}]
+    [result] = run_wizard([yaml.safe_dump(config)])   # the example person subscribes on 2027-03-03
+    assert not result["problems"]
+    assert result["days"] == ["2027-03-03 start", "2027-03-04 daily", "2027-03-06 daily", "2027-03-07 end"]
 
 
 @needs_node

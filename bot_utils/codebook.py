@@ -62,10 +62,10 @@ STATUS_VALUES = {
                    "wurde aus der Config entfernt"),
     "failed": text("refused by Telegram, e.g. because the participant blocked the bot",
                    "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
-    "skipped": text("was already over when the participant subscribed or changed the time zone, or was on a day that is no "
-                    "longer a working day after a change",
-                    "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei, oder lag auf einem Tag, der nach "
-                    "einer Änderung kein Arbeitstag mehr ist"),
+    "skipped": text("was already over when the participant subscribed or changed the time zone, or was on an "
+                    "excluded date or on a day that is no longer a working day after a change",
+                    "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei, oder lag auf einem "
+                    "ausgeschlossenen Tag oder einem Tag, der nach einer Änderung kein Arbeitstag mehr ist"),
     "cancelled": text("the participant unsubscribed or was unsubscribed before", "die Person war vorher schon abgemeldet"),
     "withheld": text("nothing was sent on purpose, because w = 0 was drawn (mode send_or_skip)",
                      "absichtlich nichts verschickt, weil w = 0 gezogen wurde (Modus send_or_skip)"),

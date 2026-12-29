@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from random import uniform
 from collections.abc import Callable
 
@@ -40,7 +40,9 @@ from bot_utils.participant_changes import (
     move_to_working_days,
     replan_days,
 )
-from bot_utils.prompts import Prompt
+from bot_utils.excluded_dates import MAX_DAYS_APART, find_excluded
+from bot_utils.message_types import excluded_date_type
+from bot_utils.prompts import Clock, Prompt
 from bot_utils.time_util import SAME_TIME_ZONE_SECONDS, TimeUtil
 from bot_utils.weekdays import format_weekdays
 from bot_utils.logging_strings import *
@@ -334,12 +336,10 @@ class ScheduleUtil:
         offset = self.db_handler.get_time_offset(chat_id)
         first = (now + timedelta(seconds=offset)).date() + timedelta(days=1)
         schedule = survey.schedule
-        wakeup_time = self.db_handler.get_wakeup_time(chat_id)
-        work_start = self.db_handler.get_work_start(chat_id)
-        day_start = work_start if schedule.uses_work_start else wakeup_time if schedule.useTimeCalculation else None
+        clock = Clock(offset, self.db_handler.get_wakeup_time(chat_id), self.db_handler.get_work_start(chat_id))
 
         def coming(state: DeliveryState) -> dict:
-            return {prompt: day_of(prompt, day_start, offset)
+            return {prompt: day_of(prompt, clock.day_start(schedule), offset)
                     for prompt in self.db_handler.query_coming_prompts(chat_id, now, state) if prompt.survey == survey.name}
 
         if schedule.countOnlyMatchingDays:
@@ -351,7 +351,45 @@ class ScheduleUtil:
         days = {day.date(): day for day in TimeUtil.survey_days(schedule, subscribed_at, new)}
         return replan_days(
             coming(DeliveryState.OPEN), coming(DeliveryState.SKIPPED), days,
-            lambda day: TimeUtil.survey_times_on(schedule, [days[day]], wakeup_time, offset, work_start), first)
+            lambda day: TimeUtil.survey_times_on(schedule, [days[day]], clock.wakeup_time, offset, clock.work_start), first)
+
+    def skip_excluded(self, prompts: list[Prompt], what: str, date_str: str) -> list[Prompt]:
+        """
+        Leave out the links of daily surveys on an excluded date.
+
+        :param what: the survey and date_str: when it was planned, for the log
+        :return: the prompts whose links are sent
+        """
+        excluded = find_excluded(prompts, self.config, self.db_handler)
+        if not excluded:
+            return prompts
+        self.db_handler.set_prompt_state([prompt.id for prompt in excluded], DeliveryState.SKIPPED)
+        self.logger.info(EXCLUDED_DATE_SKIPPED.format(
+            what, date_str, len(excluded), ", ".join(sorted({day.isoformat() for day in excluded.values()}))))
+        return [prompt for prompt in prompts if prompt not in excluded]
+
+    def due_excluded_date_messages(self, now: datetime) -> dict[date, list[Prompt]]:
+        """
+        Who has to be told now that there are no surveys on an excluded date: everybody who would get a
+        daily survey on it and does not know it yet.
+
+        :return: excluded date -> one prompt per participant
+        """
+        result: dict[date, list[Prompt]] = {}
+        dates = self.config.excludedDates
+        for day in dates.with_message(now):
+            midnight = datetime.combine(day, time())
+            prompts = self.db_handler.query_daily_prompts(
+                midnight - timedelta(days=MAX_DAYS_APART), midnight + timedelta(days=MAX_DAYS_APART + 1), now)
+            excluded = find_excluded(prompts, self.config, self.db_handler)
+            clocks = self.db_handler.get_clocks()
+            told = self.db_handler.get_recipients(excluded_date_type(day))
+            people = {prompt.chat_id: prompt for prompt, excluded_day in excluded.items()
+                      if excluded_day == day and prompt.chat_id not in told
+                      and dates.message_is_due(day, now + timedelta(seconds=clocks.get(prompt.chat_id, Clock()).offset))}
+            if people:
+                result[day] = list(people.values())
+        return result
 
     def change_time_offset(self, chat_id: int, new: int, exec_function: Callable) -> None:
         """

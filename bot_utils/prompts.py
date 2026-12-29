@@ -31,8 +31,13 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import time
+from typing import TYPE_CHECKING
 
 from bot_utils.message_types import DAILY, END, START
+
+if TYPE_CHECKING:
+    from bot_utils.config import SurveySchedule
 
 # Kinds of prompts (column 'type'); links requested with /survey have no planned date
 REQUEST = "REQUEST"
@@ -45,6 +50,24 @@ SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"   # of planned dates
 
 FIRST_PROMPT_ID = 10_000_000
 LAST_PROMPT_ID = 99_999_999
+
+
+@dataclass(frozen=True)
+class Clock:
+    """
+    What is needed to know to which day of a participant a prompt belongs.
+    """
+    offset: int = 0                 # time zone offset in seconds
+    wakeup_time: time | None = None
+    work_start: time | None = None
+
+    def day_start(self, schedule: SurveySchedule) -> time | None:
+        """
+        The wake-up time or start of work, if the survey depends on it.
+        """
+        if schedule.uses_work_start:
+            return self.work_start
+        return self.wakeup_time if schedule.useTimeCalculation else None
 
 
 @dataclass(frozen=True)

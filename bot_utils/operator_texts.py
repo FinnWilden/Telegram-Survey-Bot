@@ -93,6 +93,7 @@ class OperatorTexts:
     end_link: str
     reminder: str
     bot_message: str
+    excluded_date_message: str
 
     # key bar
     key_participants: str
@@ -182,6 +183,7 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         end_link="End link",
         reminder="Reminder",
         bot_message="Bot message",
+        excluded_date_message="Message about an excluded date",
         key_participants="Participants",
         key_messages="Messages sent",
         key_pages="Next/previous page",
@@ -277,6 +279,7 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
         end_link="End-Link",
         reminder="Erinnerung",
         bot_message="Bot-Nachricht",
+        excluded_date_message="Nachricht zu einem ausgeschlossenen Tag",
         key_participants="Teilnehmende",
         key_messages="Versandverlauf",
         key_pages="Seite vor/zurück",
@@ -372,6 +375,7 @@ STUDY_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "today": "Today so far:",
         "nothing_today": "No links sent today so far.",
         "planned_today": "Still planned for today:",
+        "excluded_today": "Today is an excluded date: no daily surveys.",
         "planned": "'{}' to {}, from {} on",
         "next": "Next survey: '{}', {}",
         "command_unsubscribe": "Unsubscribe one participant, with their number",
@@ -433,6 +437,7 @@ STUDY_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "today": "Heute bisher:",
         "nothing_today": "Heute wurden noch keine Links verschickt.",
         "planned_today": "Heute noch geplant:",
+        "excluded_today": "Heute ist ein ausgeschlossener Tag: keine täglichen Umfragen.",
         "planned": "„{}“ an {}, ab {}",
         "next": "Nächste Umfrage: „{}“, {}",
         "command_unsubscribe": "Eine Person abmelden, mit ihrer Teilnehmernummer",

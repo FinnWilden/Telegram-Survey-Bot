@@ -35,7 +35,7 @@ from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.db_migration import SubscribersConversion, has_old_table
 from bot_utils.message_types import DAILY, START
 from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME, WORK_START, WORKING_DAYS, MovedPrompt
-from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, SURVEY_DATE_FORMAT, Prompt
+from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, SURVEY_DATE_FORMAT, Clock, Prompt
 from bot_utils.randomisation import draw_within
 from bot_utils.sql_statements import *
 from bot_utils.weekdays import format_weekdays, parse_weekdays
@@ -1124,13 +1124,41 @@ class DbHandler:
         with self.create_connection() as connection:
             return [dict(row) for row in connection.execute(SELECT_UNDELIVERED, self._period(since, until))]
 
-    def get_coming_surveys(self, now: datetime) -> list[dict]:
+    def query_all_coming_prompts(self, now: datetime) -> list[Prompt]:
         """
-        The planned surveys, one row per survey and day: "survey", "people" and "first" (the earliest time).
+        The planned links of all participants whose date is still to come, the next one first.
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_COMING_SURVEYS, (now.strftime(SURVEY_DATE_FORMAT),)).fetchall()
-        return [{**dict(row), "first": datetime.strptime(row["first"], SURVEY_DATE_FORMAT)} for row in rows]
+            rows = connection.execute(SELECT_ALL_COMING_PROMPTS, (now.strftime(SURVEY_DATE_FORMAT),)).fetchall()
+        return [Prompt.from_row(row) for row in rows]
+
+    def query_daily_prompts(self, start: datetime, end: datetime, now: datetime) -> list[Prompt]:
+        """
+        The planned daily links of a period, also those of today that were already skipped.
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_DAILY_PROMPTS_IN_PERIOD, {
+                name: moment.strftime(SURVEY_DATE_FORMAT) for name, moment in
+                (("start", start), ("end", end), ("now", now))}).fetchall()
+        return [Prompt.from_row(row) for row in rows]
+
+    def get_recipients(self, message_type: str) -> set[int]:
+        """
+        The participants who got a message of this type.
+        """
+        with self.create_connection() as connection:
+            return {row["chat_id"] for row in connection.execute(SELECT_RECIPIENTS, (message_type,))}
+
+    def get_clocks(self) -> dict[int, Clock]:
+        """
+        The time zone offset, wake-up time and start of work of every participant.
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_CLOCKS).fetchall()
+        return {row["chat_id"]: Clock(
+            row["offset"] or 0,
+            *(datetime.strptime(row[name], "%H:%M").time() if row[name] else None for name in ("wakeup_time", "work_start")),
+        ) for row in rows}
 
     def get_outbound_messages(self) -> list[dict]:
         """

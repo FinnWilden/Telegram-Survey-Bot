@@ -32,7 +32,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, fields
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from telegram import (
@@ -60,7 +60,8 @@ from bot_utils.logging_strings import (
     UNSUBSCRIBED_BY_TEAM_NOT_TOLD,
 )
 from bot_utils.operator_texts import STUDY_GROUP_TEXTS
-from bot_utils.participant_changes import CHANGEABLE
+from bot_utils.excluded_dates import find_excluded
+from bot_utils.participant_changes import CHANGEABLE, planned_date
 from bot_utils.prompts import SURVEY_DATE_FORMAT
 from bot_utils.telegram_text import split_text
 
@@ -475,6 +476,23 @@ class StudyGroup:
             return None
         return "\n".join([texts["summary"].format(self._moment(until), self._moment(since)), *lines])
 
+    def coming_surveys(self, now: datetime) -> list[dict]:
+        """
+        The planned surveys without those on excluded dates, one per survey and day: "survey", "people" and
+        "first" (the earliest time).
+        """
+        prompts = self.db_handler.query_all_coming_prompts(now)
+        excluded = find_excluded(prompts, self.config, self.db_handler)
+        people: dict[tuple[str, date], set[int]] = {}
+        first: dict[tuple[str, date], datetime] = {}
+        for prompt in prompts:
+            if prompt not in excluded:
+                planned = planned_date(prompt)
+                key = (prompt.survey, planned.date())
+                people.setdefault(key, set()).add(prompt.chat_id)
+                first.setdefault(key, planned)
+        return [{"survey": key[0], "people": len(people[key]), "first": moment} for key, moment in first.items()]
+
     def describe_links(self, links: list[dict], not_delivered: dict[str, int]) -> list[str]:
         """
         One line per survey: how many links were sent and how many did not arrive.
@@ -527,7 +545,7 @@ class StudyGroup:
         people = self.db_handler.get_dashboard_summary()
         midnight = datetime.combine(now.date(), datetime.min.time())
         today = self.db_handler.get_study_events(midnight - timedelta(seconds=1), now)
-        coming = self.db_handler.get_coming_surveys(now)
+        coming = self.coming_surveys(now)
         lines = [
             texts["state"].format(now.strftime(texts["date_time"])),
             texts["running_since"].format(self._moment(self.started_at)),
@@ -537,6 +555,8 @@ class StudyGroup:
         sent = self.describe_links(today["links"], today["not_delivered"])
         lines += ["", texts["today"], *(f"- {line}" for line in sent)] if sent else ["", texts["nothing_today"]]
 
+        if now.date() in self.config.excludedDates.dates:
+            lines += ["", texts["excluded_today"]]
         planned = [row for row in coming if row["first"].date() == now.date()]
         if planned:
             lines += ["", texts["planned_today"]]

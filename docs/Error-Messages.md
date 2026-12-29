@@ -279,6 +279,12 @@ Possible causes:
 
 **How to fix it:** At least this many minutes are between two summaries in the group, e.g. 30.
 
+### E229
+
+'excludedDates.dates' must be a list with at least one date.
+
+**How to fix it:** For example: dates: \["2027-12-24", "2027-12-25"\]. Remove 'excludedDates' if there are surveys on every date.
+
 ### E231
 
 'conditions.count' must be a whole number of at least 2.
@@ -308,6 +314,24 @@ Possible causes:
 '*setting*' contains a code more than once.
 
 **How to fix it:** Every value needs its own code.
+
+### E236
+
+'excludedDates.dates' contains '*value*', which is not a date in the format "YYYY-MM-DD".
+
+**How to fix it:** For example: "2027-12-24".
+
+### E237
+
+'excludedDates.messageDaysBefore' must be a whole number from 0 to 7.
+
+**How to fix it:** 1 sends the message on the day before, 0 on the excluded date itself.
+
+### E238
+
+'excludedDates.messageTime' must be a time in the format "HH:MM".
+
+**How to fix it:** Write it in quotes, e.g. "18:00". Without quotes, 18:00 is read as the number 1080.
 
 ## The settings of a survey
 
@@ -848,3 +872,9 @@ Some survey links contain {prompt}, but not those of *names*. The answers to the
 'participantChanges.workStart' has no effect, because no survey depends on the start of work.
 
 **How to fix it:** Participants do not see the command /workstart. Remove the setting, or use 'delayMinutesAfterWorkStart' in a survey.
+
+### W308
+
+'excludedDates.*setting*' has no effect without 'excludedDates.message'.
+
+**How to fix it:** Add the text of the message, or remove the setting. Without a message, participants are not told about the dates.

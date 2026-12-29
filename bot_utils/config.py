@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import MISSING, InitVar, asdict, dataclass, field, fields, replace
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from difflib import get_close_matches
 
 from bot_utils.bot_enums import SurveyType
@@ -40,6 +40,7 @@ from bot_utils.default_texts import (
     DEFAULT_REMINDER_MESSAGES,
     DEFAULT_TEXTS,
 )
+from bot_utils.excluded_dates import ExcludedDates, parse_excluded_dates
 from bot_utils.participant_changes import ParticipantChanges
 from bot_utils.problem_reports import ProblemReportSettings, parse_problem_reports
 from bot_utils.randomisation import (
@@ -52,6 +53,7 @@ from bot_utils.randomisation import (
     read_probabilities,
 )
 from bot_utils.study_group import StudyGroupSettings, group_id_of, parse_study_group
+from bot_utils.time_util import parse_date, parse_time
 from bot_utils.weekdays import WORKING_DAYS, parse_weekdays
 
 
@@ -176,7 +178,6 @@ OLD_TEXT_SETTINGS = (
 # Other ways to assign conditions, which only existed up to v3.0.0
 REMOVED_SETTINGS = ("uniqueConditions", "participantsEnterCondition", "texts.subscribe_condition")
 
-TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 # A day or a range of days in 'surveyDays', e.g. "8" or "1-7" (word processors turn "-" into "–")
 DAYS_PATTERN = re.compile(r"^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$")
@@ -214,16 +215,6 @@ def find_misspelled_placeholder(url: str) -> tuple[str, str] | None:
             if written.startswith(word) or get_close_matches(written, [word], cutoff=0.6 if len(word) > 10 else 0.75):
                 return candidate, placeholder
     return None
-
-
-def parse_time(value: object) -> time | None:
-    """
-    A time of the config ("HH:MM" in quotes), or None if the value is no such time.
-    """
-    match = TIME_PATTERN.match(value) if isinstance(value, str) else None
-    if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
-        return None
-    return time(int(match.group(1)), int(match.group(2)))
 
 
 def find_old_format_settings(data: dict) -> list[str]:
@@ -836,16 +827,11 @@ class _SurveyParser:
     def _date_list(self, data: dict) -> list[datetime]:
         dates: list[datetime] = []
         for value in self._list(data, "dates", '["2027-03-25"]'):
-            if isinstance(value, datetime):
-                dates.append(value.replace(hour=0, minute=0, second=0, microsecond=0))
-            elif isinstance(value, date):
-                dates.append(datetime(value.year, value.month, value.day))
-            else:
-                try:
-                    dates.append(datetime.strptime(str(value), "%Y-%m-%d"))
-                except ValueError:
-                    self.error("E352", "schedule.dates", value=value)
-                    return []
+            day = parse_date(value)
+            if day is None:
+                self.error("E352", "schedule.dates", value=value)
+                return []
+            dates.append(day)
         self._no_duplicates("dates", dates, [day.strftime("%Y-%m-%d") for day in dates])
         return dates
 
@@ -1036,6 +1022,7 @@ class Config:
     # None: 5 for random numbers, no leading zeros (0) for consecutive ones
     participantNumberDigits: int | None = None
     maxSendDelayMinutes: int = DEFAULT_MAX_SEND_DELAY_MINUTES
+    excludedDates: ExcludedDates | dict | None = None     # dates without daily surveys, e.g. public holidays
     urlTemplate: str | None = None                        # url of all surveys without their own 'url'
     conditions: Conditions | dict | None = None
     participantNumberStart: int | None = None             # consecutive numbers from this one; None: random numbers
@@ -1084,6 +1071,9 @@ class Config:
 
         if not isinstance(self.problemReports, ProblemReportSettings):
             self.problemReports = parse_problem_reports(self.problemReports, errors, group_id_of(self.studyGroup))
+
+        if not isinstance(self.excludedDates, ExcludedDates):
+            self.excludedDates = parse_excluded_dates(self.excludedDates, errors)
 
         if not isinstance(self.participantChanges, ParticipantChanges):
             self.participantChanges = ParticipantChanges(**_with_defaults(
@@ -1281,6 +1271,7 @@ KNOWN_SETTINGS = {
     "texts.": [setting.name for setting in fields(Texts)],
     "help.": [setting.name for setting in fields(Help)],
     "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
+    "excludedDates.": [setting.name for setting in fields(ExcludedDates)],
     "problemReports.": [setting.name for setting in fields(ProblemReportSettings)],
     "participantChanges.": [setting.name for setting in fields(ParticipantChanges)],
     "studyGroup.": [setting.name for setting in fields(StudyGroupSettings)],
