@@ -38,6 +38,7 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "subscribe_already": "Sorry, you are already subscribed.",
         "subscribe_max_participants": "Sorry, the maximum number of participants has been reached.",
         "subscribe_wakeup_time": "Please tell me your wakeup time in the format",
+        "wakeup_time_example": "If you get up at 7 o'clock, for example, please write 07:00.",
         "subscribe_working_days": "On which days do you usually work? Tap all of these days, then tap Done.",
         "working_days_done": "Done",
         "working_days_missing": "Please choose at least one day.",
@@ -75,6 +76,7 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "subscribe_already": "Du bist bereits angemeldet.",
         "subscribe_max_participants": "Leider sind keine Plätze mehr frei.",
         "subscribe_wakeup_time": "Bitte gib deine Aufwachzeit ein, im Format",
+        "wakeup_time_example": "Wenn du zum Beispiel um 7 Uhr aufstehst, schreibe bitte 07:00.",
         "subscribe_working_days": "An welchen Tagen arbeitest du normalerweise? Tippe alle diese Tage an und dann "
                                   "auf Fertig.",
         "working_days_done": "Fertig",

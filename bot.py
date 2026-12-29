@@ -1001,7 +1001,7 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     log_msg, text = {
         TIMEZONE_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone_confirm}\n{now}"),
         TIMEZONE_INPUT_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} {timezone_format}"),
-        TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)"),
+        TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)\n{texts.wakeup_time_example}".rstrip()),
         WORKING_DAYS_STATE: (SUBSCRIPTION_WORKING_DAYS, texts.subscribe_working_days),
         WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)"),
     }[state]

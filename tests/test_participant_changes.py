@@ -14,7 +14,6 @@ import bot
 from bot_utils.analysis_export import CHANGES_FILE, CODEBOOK_FILE, PARTICIPANTS_FILE, PROMPTS_FILE, AnalysisExporter
 from bot_utils.config import Config, ConfigValidationException, find_unknown_settings
 from bot_utils.config_warnings import find_warnings
-from bot_utils.default_texts import DEFAULT_TEXTS
 from bot_utils.message_types import DAILY, END
 from bot_utils.participant_changes import ParticipantChanges, move_to_time_zone, move_to_wakeup_time
 from bot_utils.prompts import SURVEY_DATE_FORMAT, Prompt
@@ -23,7 +22,8 @@ from test_participant_number_flow import DAILY_URL, END_URL, START_URL
 from test_problem_reports import GROUP, PERSON, ProblemStudy
 
 HOUR = 3600
-WAKEUP_QUESTION = f"{DEFAULT_TEXTS['en']['subscribe_wakeup_time']} (HH:MM)"
+WAKEUP_QUESTION = (
+    "Please tell me your wakeup time in the format (HH:MM)\nIf you get up at 7 o'clock, for example, please write 07:00.")
 ALL_ON = {"wakeupTime": True, "timeZone": True}
 
 
@@ -213,6 +213,20 @@ async def test_change_of_the_wakeup_time(study, caplog):
 
     await study.write("08:30")   # the change is over
     assert study.last.text == study.config_handler.config.texts.unknown_message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language, texts, question", [
+    ("de", {}, "Bitte gib deine Aufwachzeit ein, im Format (HH:MM)\n"
+               "Wenn du zum Beispiel um 7 Uhr aufstehst, schreibe bitte 07:00."),
+    ("en", {"wakeup_time_example": ""}, "Please tell me your wakeup time in the format (HH:MM)"),
+    ("en", {"subscribe_wakeup_time": "Enter the time", "wakeup_time_example": "Like 6:30."},
+     "Enter the time (HH:MM)\nLike 6:30."),
+])
+async def test_the_example_below_the_question_can_be_changed(tmp_path, config_dict, monkeypatch, language, texts, question):
+    study = ChangeStudy(tmp_path, config_dict, monkeypatch, language=language, texts=texts)
+    await study.write("/subscribe")
+    assert study.last.text == question
 
 
 @pytest.mark.asyncio
