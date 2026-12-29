@@ -72,6 +72,11 @@ CONNECTION_LOST = (
 CONNECTION_LOST_AGAIN = "No connection to Telegram since {} again. The bot keeps trying. ({})"
 CONNECTION_STILL_LOST = "Still no connection to Telegram (since {}). The bot keeps trying."
 CONNECTION_BACK = "The connection to Telegram is back after {}."
+SECOND_BOT = (
+    "This bot is running twice: another program uses the same bot token, so messages of participants get lost. "
+    "Stop the other one. It may run in another window, on another computer or on a server. For two studies at the "
+    "same time, every study needs its own bot from @BotFather. (Technical detail: {})"
+)
 ANSWER_NOT_SENT = "An answer to {} could not be sent, because there was no connection to Telegram: {}"
 SEND_MISSED = (
     "The {} planned for {} was not sent to {} participant(s), because it could not be sent within "

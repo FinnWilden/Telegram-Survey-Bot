@@ -285,8 +285,8 @@ surveys:
 
 * Every survey has a unique `name` (letters, digits, `-` and `_`), which appears in
   the log, the operator console and the export files.
-* `url` is one url for all conditions, or a list with one url per condition. `url: false` sends only the message, without a link. Without a `url`, the
-  survey uses the [`urlTemplate`](#placeholders-in-survey-links).
+* `url` is one url for all conditions, or a list with one url per condition. `url: false` sends only the
+  message, without a link. Without a `url`, the survey uses the [`urlTemplate`](#placeholders-in-survey-links).
 * Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
   or `dates`, and `times`, `delayMinutesAfterWakeup` or
   [`delayMinutesAfterWorkStart`](#weekdays-and-working-days).
@@ -391,7 +391,7 @@ maxSendDelayMinutes: 30   # default without this line: 15
 |-------------|----------------|
 | `{participant}` | The [participant's number](#participant-numbers-in-survey-links), the same in all of their links |
 | `{prompt}` | The [prompt ID](#prompt-ids), different in every single link |
-| `{survey}` | The `name` of the survey |
+| `{survey}` | The `name` of the survey. Participants can see it, so use neutral names such as `s01` instead of `control` |
 | `{condition}` | The code of the participant's [condition](#conditions), e.g. `X4` |
 | `{within}` | The code of w, the result of the [randomisation within the person](#randomisation-within-the-person), e.g. `K7` |
 | `{probability}` | The probability of w = 1, e.g. `0.6`. It is not hidden behind a code |

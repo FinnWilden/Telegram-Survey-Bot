@@ -69,7 +69,8 @@
 #          -> The "start" link comes right away.
 #  [ ]  2. 2, 4 and 6 minutes after the wake-up time: mode "choose".
 #          -> Each time, EITHER "ACTIVITY" OR "NO ACTIVITY" arrives. The address contains
-#             the name of the survey (q=activity or q=control).
+#             the name of the survey (q=activity or q=control). In a real study, use neutral
+#             names such as s01 and s02, because participants can see them in the link.
 #  [ ]  3. 3, 5 and 7 minutes after the wake-up time: mode "send_or_skip".
 #          -> Each time, "TIP" arrives, or nothing. Both are right.
 #  [ ]  4. At the same times as "TIP": mode "parameter_only".
