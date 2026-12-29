@@ -34,7 +34,14 @@ from datetime import date, datetime
 from pathlib import Path
 
 from bot_utils.bot_enums import DeliveryState
-from bot_utils.codebook import CONDITION_WORD, PARTICIPANT_COLUMNS, PROBLEM_REPORT_COLUMNS, PROMPT_COLUMNS, Column
+from bot_utils.codebook import (
+    CHANGE_COLUMNS,
+    CONDITION_WORD,
+    PARTICIPANT_COLUMNS,
+    PROBLEM_REPORT_COLUMNS,
+    PROMPT_COLUMNS,
+    Column,
+)
 from bot_utils.config import Config
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
 from bot_utils.message_types import DAILY, END, START
@@ -46,6 +53,7 @@ PARTICIPANTS_FILE = "participants.csv"
 PROMPTS_FILE = "prompts.csv"
 CODEBOOK_FILE = "codebook.csv"
 PROBLEM_REPORTS_FILE = "problem_reports.csv"   # only if participants can report problems
+CHANGES_FILE = "changes.csv"                   # only if participants can change their times
 CODEBOOK_COLUMNS = ["file", "column", "meaning", "format", "values"]
 
 PROMPT_TYPE_NAMES = {START: "start", DAILY: "daily", END: "end", REQUEST: "request"}
@@ -121,13 +129,15 @@ class AnalysisExporter:
         """
         # the files are connected by the participant number, so everybody needs one
         self.db_handler.assign_missing_participant_numbers(**self.config.number_settings)
-        participants, prompts, reports = self.db_handler.get_analysis_data()
+        participants, prompts, reports, changes = self.db_handler.get_analysis_data()
         tables = {
             PARTICIPANTS_FILE: (PARTICIPANT_COLUMNS, [self._participant(row) for row in participants]),
             PROMPTS_FILE: (PROMPT_COLUMNS, [self._prompt(row) for row in prompts]),
         }
         if self.config.problemReports is not None or reports:
             tables[PROBLEM_REPORTS_FILE] = (PROBLEM_REPORT_COLUMNS, [self._problem_report(row) for row in reports])
+        if self.config.participantChanges.wakeupTime or self.config.participantChanges.timeZone or changes:
+            tables[CHANGES_FILE] = (CHANGE_COLUMNS, [self._change(row) for row in changes])
         return {
             **{file: self._csv(columns, rows) for file, (columns, rows) in tables.items()},
             CODEBOOK_FILE: self._codebook({file: columns for file, (columns, _) in tables.items()}),
@@ -205,6 +215,16 @@ class AnalysisExporter:
             "forwarded_at": iso_time(row["forwarded_at"]),
             "answered_at": iso_time(row["answered_at"]),
             "answers": without_formula("\n".join(row["answers"])),
+        }
+
+    @staticmethod
+    def _change(row: dict) -> dict[str, object]:
+        return {
+            "participant": row["participant_number"],
+            "changed_at": iso_time(row["changed_at"]),
+            "setting": row["setting"],
+            "old_value": row["old_value"],
+            "new_value": row["new_value"],
         }
 
     def _codebook(self, tables: dict[str, list[Column]]) -> bytes:

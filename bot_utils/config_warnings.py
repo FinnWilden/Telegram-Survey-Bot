@@ -39,7 +39,7 @@ def find_warnings(config: Config, lines: ConfigLines | None = None) -> list[Conf
     warnings: list[ConfigProblem] = []
     for path, first, _ in lines.duplicates if lines else []:
         warnings.append(ConfigProblem("W101", path, setting=path[-1], other=first))
-    for check in (_deletion, _overlaps, _schedules, _prompt_ids, _seed):
+    for check in (_deletion, _overlaps, _schedules, _prompt_ids, _seed, _changes):
         try:
             warnings += check(config)
         except (ValueError, TypeError, OverflowError) as err:   # an unusual schedule must not stop the bot
@@ -100,3 +100,8 @@ def _prompt_ids(config: Config) -> Iterator[ConfigProblem]:
 def _seed(config: Config) -> Iterator[ConfigProblem]:
     if config.randomisationSeed is not None:
         yield ConfigProblem("W304", "randomisationSeed")
+
+
+def _changes(config: Config) -> Iterator[ConfigProblem]:
+    if config.participantChanges.wakeupTime and not config.asks_wakeup_time:
+        yield ConfigProblem("W305", ("participantChanges", "wakeupTime"))

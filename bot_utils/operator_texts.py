@@ -345,6 +345,8 @@ PROBLEM_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "answer_text_only": "This answer was not passed on. Only text is possible.",
         "unknown_report": "This was not passed on. To answer a person, reply to the message with the report. "
                           "Reports of an earlier study can no longer be answered.",
+        "wakeup_time": "Participant {} has changed their wake-up time.",
+        "time_zone": "Participant {} has changed their time zone.",
     },
     "de": {
         "title": "Technisches Problem Nr. {}",
@@ -363,5 +365,7 @@ PROBLEM_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "answer_text_only": "Diese Antwort wurde nicht weitergeleitet. Es ist nur Text möglich.",
         "unknown_report": "Das wurde nicht weitergeleitet. Um einer Person zu antworten, antworte auf die Nachricht "
                           "mit der Meldung. Meldungen einer früheren Studie können nicht mehr beantwortet werden.",
+        "wakeup_time": "Person {} hat ihre Aufwachzeit geändert.",
+        "time_zone": "Person {} hat ihre Zeitzone geändert.",
     },
 }

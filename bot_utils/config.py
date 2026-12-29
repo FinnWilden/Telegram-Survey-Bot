@@ -20,7 +20,7 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from dataclasses import MISSING, InitVar, dataclass, field, fields, replace
+from dataclasses import MISSING, InitVar, asdict, dataclass, field, fields, replace
 from datetime import date, datetime, time, timedelta
 from difflib import get_close_matches
 
@@ -40,6 +40,7 @@ from bot_utils.default_texts import (
     DEFAULT_REMINDER_MESSAGES,
     DEFAULT_TEXTS,
 )
+from bot_utils.participant_changes import ParticipantChanges
 from bot_utils.problem_reports import ProblemReportSettings, parse_problem_reports
 from bot_utils.randomisation import (
     CHOOSE,
@@ -935,6 +936,9 @@ class Texts:
     timezone_yes: str
     timezone_no: str
     subscribe_timezone: str
+    wakeup_time_changed: str
+    time_zone_changed: str
+    change_cancel: str
     unsubscribe: str
     survey_reply: str
     survey_not_subscribed: str
@@ -1037,6 +1041,7 @@ class Config:
     randomisationSeed: int | None = None                  # for tests: always the same random draws
     analysisExport: AnalysisExport | dict | None = None
     problemReports: ProblemReportSettings | dict | bool | None = None   # None: participants cannot report problems
+    participantChanges: ParticipantChanges | dict | None = None   # commands to change the own times, all off by default
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
     def __post_init__(self, linkDeletionSettings: dict | None) -> None:
@@ -1072,6 +1077,10 @@ class Config:
 
         if not isinstance(self.problemReports, ProblemReportSettings):
             self.problemReports = parse_problem_reports(self.problemReports, errors)
+
+        if not isinstance(self.participantChanges, ParticipantChanges):
+            self.participantChanges = ParticipantChanges(**_with_defaults(
+                "participantChanges", self.participantChanges, asdict(ParticipantChanges()), errors))
 
         if not isinstance(self.conditions, Conditions):
             self.conditions = parse_conditions(self.conditions, errors)
@@ -1189,6 +1198,10 @@ class Config:
         """
         return self.surveys.uses_wakeup_time
 
+    @property
+    def can_change_wakeup_time(self) -> bool:
+        return self.participantChanges.wakeupTime and self.asks_wakeup_time
+
 
 def survey_path(surveys: Surveys, survey: Survey, setting: str = "") -> tuple[str | int, ...]:
     """
@@ -1246,6 +1259,7 @@ KNOWN_SETTINGS = {
     "help.": [setting.name for setting in fields(Help)],
     "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
     "problemReports.": [setting.name for setting in fields(ProblemReportSettings)],
+    "participantChanges.": [setting.name for setting in fields(ParticipantChanges)],
     "conditions.": [setting.name for setting in fields(Conditions)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }

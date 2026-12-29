@@ -30,7 +30,14 @@ from apscheduler.triggers.date import DateTrigger
 
 from bot_utils.config import Config, Survey
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
-from bot_utils.time_util import TimeUtil
+from bot_utils.participant_changes import (
+    TIME_ZONE,
+    WAKEUP_TIME,
+    MovedPrompt,
+    move_to_time_zone,
+    move_to_wakeup_time,
+)
+from bot_utils.time_util import SAME_TIME_ZONE_SECONDS, TimeUtil
 from bot_utils.logging_strings import *
 
 
@@ -236,6 +243,61 @@ class ScheduleUtil:
                 chat_id, survey.survey_type, survey.name, date_times, condition, skip_until=now
             )
             self.add_jobs_from_list([date for date in date_times if date > now], exec_function, survey)
+
+    def change_wakeup_time(self, chat_id: int, new: time, exec_function: Callable) -> bool:
+        """
+        Moves the coming surveys of a participant to a new wake-up time, see move_to_wakeup_time().
+
+        :param exec_function: The execution function (send_notification_broadcast)
+        :return: False if this already was the wake-up time
+        """
+        old = self.db_handler.get_wakeup_time(chat_id)
+        if new == old:
+            return False
+        moved: list[MovedPrompt] = []
+        if old is not None:
+            now = datetime.now()
+            surveys = [survey.name for survey in self.config.surveys.scheduled() if survey.schedule.useTimeCalculation]
+            moved = move_to_wakeup_time(
+                self.db_handler.query_coming_prompts(chat_id, now), surveys, old, new,
+                self.db_handler.get_time_offset(chat_id), now)
+        self.db_handler.change_wakeup_time(
+            chat_id, old, new, moved, self.config.participantChanges.notifies(WAKEUP_TIME))
+        self.logger.info(WAKEUP_TIME_CHANGED.format(
+            chat_id, old.strftime("%H:%M") if old else "-", new.strftime("%H:%M"), len(moved)))
+        self._add_moved_jobs(moved, exec_function)
+        return True
+
+    def change_time_offset(self, chat_id: int, new: int, exec_function: Callable) -> bool:
+        """
+        Moves the coming surveys of a participant to a new time zone, see move_to_time_zone().
+
+        :param new: The new time zone offset in seconds
+        :param exec_function: The execution function (send_notification_broadcast)
+        :return: False if the participant is still in the same time zone
+        """
+        old = self.db_handler.get_time_offset(chat_id)
+        if abs(new - old) <= SAME_TIME_ZONE_SECONDS:
+            return False
+        now = datetime.now()
+        moved = move_to_time_zone(self.db_handler.query_coming_prompts(chat_id, now), old, new, now)
+        self.db_handler.change_time_offset(
+            chat_id, old, new, moved, self.config.participantChanges.notifies(TIME_ZONE))
+        skipped = sum(entry.is_over for entry in moved)
+        self.logger.info(TIME_ZONE_CHANGED.format(
+            chat_id, round(old / 60), round(new / 60), len(moved) - skipped, skipped))
+        self._add_moved_jobs(moved, exec_function)
+        return True
+
+    def _add_moved_jobs(self, moved: list[MovedPrompt], exec_function: Callable) -> None:
+        """
+        The jobs of the old dates stay, because other participants may have them, too. A job that finds
+        nobody does nothing.
+        """
+        for entry in moved:
+            survey = self.config.surveys.get(entry.prompt.survey)
+            if survey is not None and not entry.is_over:
+                self.add_jobs_from_list([entry.date], exec_function, survey)
 
     @staticmethod
     def survey_date_times(survey: Survey,

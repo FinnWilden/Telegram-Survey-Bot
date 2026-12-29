@@ -112,6 +112,13 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     groupIdHelp: ["Empty: reports are only stored. To find the ID, start the bot without it and add the bot to the group; the log shows it.",
       "Leer: Meldungen werden nur gespeichert. Um die ID zu finden, starte den Bot ohne sie und füge ihn der Gruppe hinzu; das Log zeigt sie."],
     screenshots: ["Allow screenshots", "Screenshots erlauben"], screenshotsHelp: ["They can show personal data.", "Sie können persönliche Daten zeigen."],
+    changes: ["Changes during the study", "Änderungen während der Studie"],
+    changeWakeup: ["Participants can change their wake-up time", "Teilnehmende können ihre Aufwachzeit ändern"],
+    changeWakeupHelp: ["With the command /wakeup. The links that depend on it then come earlier or later.", "Mit dem Befehl /wakeup. Die Links, die davon abhängen, kommen dann früher oder später."],
+    changeZone: ["Participants can change their time zone", "Teilnehmende können ihre Zeitzone ändern"],
+    changeZoneHelp: ["With the command /timezone, e.g. on a journey. The links then come at the usual times on the new clock.", "Mit dem Befehl /timezone, z. B. auf einer Reise. Die Links kommen dann zu den gewohnten Zeiten auf der neuen Uhr."],
+    notifyChange: ["Send a message to the group of the study team after every change", "Nach jeder Änderung eine Nachricht an die Gruppe des Studienteams schicken"],
+    notifyChangeHelp: ["It shows the participant number, but not the time. Needs the ID of the group above.", "Sie zeigt die Teilnehmernummer, aber nicht die Uhrzeit. Braucht die ID der Gruppe oben."],
     links: ["Links in the chat", "Links im Chat"],
     deleteOld: ["Delete all older survey links before a new one is sent", "Alle älteren Umfrage-Links löschen, bevor ein neuer gesendet wird"],
     deleteSetup: ["Delete the questions and answers of the subscription afterwards", "Die Fragen und Antworten der Anmeldung danach löschen"],
@@ -149,7 +156,10 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     subscribe_work_start: ["Question: start of work", "Frage: Arbeitsbeginn"],
     subscribe_timezone_confirm: ["Question: same time as the bot?", "Frage: Gleiche Zeit wie der Bot?"],
     timezone_yes: ["Button: same time", "Knopf: gleiche Zeit"], timezone_no: ["Button: other time", "Knopf: andere Zeit"],
-    subscribe_timezone: ["Question: local time", "Frage: Ortszeit"], unsubscribe: ["After /unsubscribe", "Nach /unsubscribe"],
+    subscribe_timezone: ["Question: local time", "Frage: Ortszeit"],
+    wakeup_time_changed: ["After a change of the wake-up time", "Nach dem Ändern der Aufwachzeit"],
+    time_zone_changed: ["After a change of the time zone", "Nach dem Ändern der Zeitzone"],
+    change_cancel: ["Button: cancel a change", "Knopf: Änderung abbrechen"], unsubscribe: ["After /unsubscribe", "Nach /unsubscribe"],
     survey_reply: ["Answer to /survey", "Antwort auf /survey"], survey_not_subscribed: ["/survey without a subscription", "/survey ohne Anmeldung"],
     unknown_message: ["Answer to other messages", "Antwort auf andere Nachrichten"], reminderYes: ["Reminder: yes", "Erinnerung: ja"], reminderNo: ["Reminder: no", "Erinnerung: nein"],
     problem_button: ["Button: report a problem", "Knopf: Problem melden"], problem_ask: ["Question: what is wrong", "Frage: Was funktioniert nicht"],
@@ -553,6 +563,19 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     ];
   }
 
+  /** A command for participants, and whether the study team gets a message when somebody used it. */
+  function changeFields(name, notify, label) {
+    const isOn = config.participantChanges?.[name] === true;
+    return [
+      check(["participantChanges", name], t(label), { help: t(`${label}Help`), change: (on) => {
+        if (!on) set(["participantChanges", notify], undefined);
+        set(["participantChanges", name], on || undefined);
+      } }),
+      (isOn || config.participantChanges?.[notify] !== undefined) && h("div", { class: "nested" },
+        check(["participantChanges", notify], t("notifyChange"), { help: t("notifyChangeHelp") })),
+    ];
+  }
+
   function moreStep() {
     const reports = config.problemReports;
     const separators = [[";", t("semicolon")], [",", t("comma")], ["\t", t("tab")]];
@@ -565,6 +588,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
             if (typeof config.problemReports !== typeof reports) draw(true);
           } }),
         typeof reports === "object" && check(["problemReports", "allowScreenshots"], t("screenshots"), { help: t("screenshotsHelp") })),
+      h("h3", {}, t("changes")),
+      changeFields("wakeupTime", "notifyWakeupTime", "changeWakeup"),
+      changeFields("timeZone", "notifyTimeZone", "changeZone"),
       h("h3", {}, t("links")),
       check(["deleteOldLinksBeforeNewLink"], t("deleteOld")),
       check(["deleteSubscriptionSetupMessages"], t("deleteSetup")),

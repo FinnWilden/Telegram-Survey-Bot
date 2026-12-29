@@ -61,6 +61,7 @@ FILE_COMMENTS = {
         "surveys": "start: sent right after the subscription; daily and end: according to their schedule",
         "conditions": "The bot assigns the participants to the conditions.",
         "problemReports": "Participants can report technical problems.",
+        "participantChanges": "Participants can change their own times during the study.",
         "randomisationSeed": "Only for tests! Remove this line for a real study.",
     },
     "de": {
@@ -72,6 +73,7 @@ FILE_COMMENTS = {
         "surveys": "start: direkt nach der Anmeldung; daily (täglich) und end (Ende): nach ihrem Zeitplan",
         "conditions": "Der Bot teilt die Teilnehmenden den Bedingungen zu.",
         "problemReports": "Teilnehmende können technische Probleme melden.",
+        "participantChanges": "Teilnehmende können ihre eigenen Zeiten während der Studie ändern.",
         "randomisationSeed": "Nur für Tests! Entferne diese Zeile für eine echte Studie.",
     },
 }
