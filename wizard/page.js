@@ -6,6 +6,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
   // Every text of the page: [English, German]
   const TEXT = {
     title: ["Config wizard for the survey bot", "Config-Assistent für den Umfrage-Bot"],
+    website: ["This website fits the newest version of the bot. Newer versions than v3.0.0 also contain this page, exactly for your version: config/config-wizard.html in the folder of the bot.",
+      "Diese Webseite passt zur neuesten Version des Bots. Neuere Versionen als v3.0.0 enthalten diese Seite auch selbst, genau für deine Version: config/config-wizard.html im Ordner des Bots."],
     privacy: ["Creates the file config.yml. Everything stays in this page: it works without the internet and never sends your bot token anywhere.",
       "Erstellt die Datei config.yml. Alles bleibt auf dieser Seite: Sie funktioniert ohne Internet und sendet deinen Bot-Token nirgendwohin."],
     load: ["Open config.yml", "config.yml öffnen"], new: ["Start again", "Neu beginnen"], switchLanguage: ["Deutsch", "English"],
@@ -870,6 +872,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     document.title = t("title");
     $("title").textContent = t("title");
     $("privacy").textContent = t("privacy");
+    $("website").textContent = t("website");
+    $("website").hidden = !location.protocol.startsWith("http");   // opened from the computer: "file:"
     for (const [id, key] of [["load", "load"], ["new", "new"], ["switch-language", "switchLanguage"], ["back", "back"]]) $(id).textContent = t(key);
     $("back").disabled = step === 0;
     $("next").textContent = t(step === STEPS.length - 1 ? "download" : "next");
