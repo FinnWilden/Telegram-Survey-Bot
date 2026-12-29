@@ -20,7 +20,7 @@ Twelve example configurations for trying out the bot with real people before a s
 | [9-randomisation-within.yml](9-randomisation-within.yml) | Micro-randomised trials: at every date, the bot draws which survey is sent, whether a link is sent, or which version the link opens | 15 min | 1 |
 | [10-working-days.yml](10-working-days.yml) | Surveys only on certain weekdays or on the participant's own working days, some minutes after the start of work | 10 min | 1 |
 | [11-problem-reports.yml](11-problem-reports.yml) | Participants report technical problems with a button; the reports go to a Telegram group, and answers in the group go back to them | 15 min | 1 |
-| [12-changing-times.yml](12-changing-times.yml) | Participants change their wake-up time (`/wakeup`) and time zone (`/timezone`) during the study; the study team gets a message in a Telegram group | 20 min | 1 |
+| [12-changing-times.yml](12-changing-times.yml) | Participants change their wake-up time (`/wakeup`) and time zone (`/timezone`) during the study | 20 min | 1 |
 
 Start with field test 1. The others can be run in any order. More testers than the minimum are always fine; field tests 4 and 8 have limited places and refuse some of them on purpose.
 

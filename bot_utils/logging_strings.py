@@ -128,7 +128,6 @@ TIME_ZONE_CHANGED = (
     "{} changed the time zone from {:+d} to {:+d} minutes: moved {} planned survey link(s), skipped {} whose time is "
     "already over there"
 )
-CHANGE_REPORTED = "Informed the group of the study team that {} changed the {}"
 
 PROBLEM_REPORT_ARRIVED = "Problem report no. {} arrived from {}"
 PROBLEM_REPORT_STORED_ONLY = (

@@ -156,11 +156,7 @@ CONFIGS = [
     base(problemReports={"allowScreenshots": "x"}), base(problemReports=True, help={"helpEnabled": False}),
     *(base(participantChanges=value) for value in (
         None, {}, {"wakeupTime": True}, {"timeZone": True}, {"wakeupTime": False, "timeZone": False},
-        {"timeZone": "x"}, {"timeZone": True, "notifyTimeZone": True}, {"notifyWakeupTime": True},
-        {"wakeupTime": "x", "notifyWakeupTime": True})),
-    base(problemReports=True, participantChanges={"timeZone": True, "notifyTimeZone": True}),
-    base(problemReports={"groupId": -5}, participantChanges={
-        "wakeupTime": True, "notifyWakeupTime": True, "timeZone": True, "notifyTimeZone": True}),
+        {"timeZone": "x"}, {"wakeupTime": True, "timeZone": True}, {"wakeupTime": "x", "timeZone": True})),
     {**schedule(**DAYS, delayMinutesAfterWakeup=[30]), "participantChanges": {"wakeupTime": True}},
     base(analysisExport={"dailyTime": "03:00", "separator": ",", "adminIds": [5]}),
     base(analysisExport={"dailyTime": "3", "separator": "|", "adminIds": [-5]}), base(analysisExport={"adminIds": 5}),

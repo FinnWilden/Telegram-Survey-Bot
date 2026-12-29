@@ -1402,15 +1402,13 @@ async def complete_change(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> N
 
     if setting == WAKEUP_TIME:
         wakeup_time: time = answers[TIME_STATE]
-        is_new = schedule_util.change_wakeup_time(chat_id, wakeup_time, send_notification_broadcast)
+        schedule_util.change_wakeup_time(chat_id, wakeup_time, send_notification_broadcast)
         text = f"{texts.wakeup_time_changed}\n{wakeup_time.strftime('%H:%M')}"
     else:
-        is_new = schedule_util.change_time_offset(chat_id, answers[TIMEZONE_STATE], send_notification_broadcast)
+        schedule_util.change_time_offset(chat_id, answers[TIMEZONE_STATE], send_notification_broadcast)
         local_time = TimeUtil.participant_now(db_handler.get_time_offset(chat_id))
         text = f"{texts.time_zone_changed}\n{TimeUtil.format_local_time(local_time)}"
     await send_tracked_message(context.bot, chat_id, text)
-    if is_new and problem_reports is not None:
-        await problem_reports.forward_open_reports(context.bot)
 
 
 async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

@@ -156,8 +156,7 @@ CREATE TABLE IF NOT EXISTS participant_changes (
     changed_at TEXT NOT NULL,
     setting TEXT NOT NULL,       -- 'wakeup_time' or 'time_zone'
     old_value TEXT,              -- wake-up time "HH:MM", or minutes the participant's clock is ahead
-    new_value TEXT NOT NULL,
-    to_report INTEGER NOT NULL   -- 1 until the group of the study team has been informed
+    new_value TEXT NOT NULL
 );
 """
 
@@ -560,8 +559,8 @@ WHERE chat_id=?
 # ============================================================
 
 INSERT_PARTICIPANT_CHANGE = """
-INSERT INTO participant_changes (chat_id, changed_at, setting, old_value, new_value, to_report)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO participant_changes (chat_id, changed_at, setting, old_value, new_value)
+VALUES (?, ?, ?, ?, ?)
 """
 
 SELECT_PARTICIPANT_CHANGES = """
@@ -569,12 +568,6 @@ SELECT participant_changes.*, participant_numbers.code AS participant_number
 FROM participant_changes
 LEFT JOIN participant_numbers ON participant_numbers.chat_id=participant_changes.chat_id
 ORDER BY participant_changes.id
-"""
-
-SET_PARTICIPANT_CHANGE_REPORTED = """
-UPDATE participant_changes
-SET to_report=0
-WHERE id=?
 """
 
 SELECT_WAKEUP_TIME = """

@@ -42,16 +42,10 @@ TIMEZONE_COMMAND = "timezone"
 @dataclass
 class ParticipantChanges:
     """
-    What participants can change while they take part. The 'notify' settings send a message to the
-    group of the study team (problemReports.groupId) after every change.
+    What participants can change while they take part.
     """
     wakeupTime: bool = False
-    notifyWakeupTime: bool = False
     timeZone: bool = False
-    notifyTimeZone: bool = False
-
-    def notifies(self, setting: str) -> bool:
-        return self.notifyWakeupTime if setting == WAKEUP_TIME else self.notifyTimeZone
 
 
 @dataclass(frozen=True)

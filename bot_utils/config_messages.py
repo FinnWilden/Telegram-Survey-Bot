@@ -728,18 +728,6 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Screenshots werden nur an die Gruppe weitergegeben und nicht gespeichert. Ergänze die Gruppe, oder entferne "
          "die Einstellung."),
     ),
-    "E406": _message(
-        ("'participantChanges.%setting%' needs 'participantChanges.%needed%: true'.",
-         "Without it, participants cannot change this. Add it, or remove '%setting%'."),
-        ("'participantChanges.%setting%' braucht 'participantChanges.%needed%: true'.",
-         "Ohne diese Einstellung können Teilnehmende das nicht ändern. Ergänze sie, oder entferne '%setting%'."),
-    ),
-    "E407": _message(
-        ("'participantChanges.%setting%' needs 'problemReports.groupId'.",
-         "The bot sends the message to this Telegram group. Add the group, or remove '%setting%'."),
-        ("'participantChanges.%setting%' braucht 'problemReports.groupId'.",
-         "An diese Telegram-Gruppe schickt der Bot die Nachricht. Ergänze die Gruppe, oder entferne '%setting%'."),
-    ),
     "E411": _message(
         ("'surveys.start' needs at least one survey.", "Its link is sent right after subscribing."),
         ("'surveys.start' braucht mindestens eine Umfrage.", "Ihr Link wird direkt nach der Anmeldung gesendet."),
