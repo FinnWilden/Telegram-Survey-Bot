@@ -182,9 +182,12 @@ const ConfigWizard = {
           config[name] = config[name].trim().replace("T", " ").replace(/^(\S+ \d{1,2}:\d{2}):\d{2}.*$/, "$1");
         }
       }
-      for (const block of ["texts", "help", "analysisExport", "conditions"]) {
+      for (const block of ["texts", "help", "analysisExport", "participantChanges", "conditions"]) {
         if (block in config) {
           config[block] = known(config[block], data.settings[`${block}.`], `${block}.`);
+          if (block === "participantChanges") {
+            for (const [name, value] of Object.entries(config[block])) if (value === false) delete config[block][name];
+          }
           if (!Object.keys(config[block]).length) delete config[block];
         }
       }
@@ -482,6 +485,11 @@ const ConfigWizard = {
       if ("adminIds" in exports && !(Array.isArray(exports.adminIds)
         && exports.adminIds.every((id) => accepts("analysisExport.adminIds", id)))) add("E223", "analysisExport.adminIds");
       checkReports(config.problemReports, add);
+      for (const name of data.settings["participantChanges."]) {
+        if (typeof (config.participantChanges?.[name] ?? false) !== "boolean") {
+          add("E204", ["participantChanges", name], { setting: `participantChanges.${name}`, default: "false" });
+        }
+      }
       checkConditions(config, add);
       if (wrong("urlTemplate")) add("E216", "urlTemplate");
       for (const { survey, section, path } of allSurveys(config)) {
@@ -670,6 +678,12 @@ const ConfigWizard = {
         add("E401", "subscription_deadline");
       }
       if (config.problemReports !== undefined && config.help?.helpEnabled === false) add("E404", "problemReports");
+      const changes = config.participantChanges ?? {};
+      for (const [needed, setting] of [["wakeupTime", "notifyWakeupTime"], ["timeZone", "notifyTimeZone"]]) {
+        if (changes[setting] !== true) continue;
+        if (changes[needed] !== true) add("E406", ["participantChanges", setting], { setting, needed });
+        else if (config.problemReports?.groupId === undefined) add("E407", ["participantChanges", setting], { setting });
+      }
       for (const name of ["maxParticipants", "maxSendDelayMinutes", "participantNumberStart", "participantNumberPrefix", "randomisationSeed"]) {
         if (config[name] !== undefined && !accepts(name, config[name])) add(data.rules[name].code, name);
       }
@@ -844,6 +858,9 @@ const ConfigWizard = {
         add("W303", "surveys", { names: without.map(({ survey }) => `'${survey.name}'`).join(", ") });
       }
       if (config.randomisationSeed !== undefined) add("W304", "randomisationSeed");
+      if (config.participantChanges?.wakeupTime && !scheduled(config).some(({ survey }) => "delayMinutesAfterWakeup" in survey.schedule)) {
+        add("W305", "participantChanges.wakeupTime");
+      }
     }
 
     /** The message for a problem, like ConfigProblem.describe */

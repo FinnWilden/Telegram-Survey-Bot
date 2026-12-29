@@ -39,6 +39,10 @@ TIME = text(
     "Datum und Uhrzeit mit Zeitzone (ISO 8601), z. B. 2027-03-02T10:00:00+01:00",
 )
 
+CHANGE_FORMAT = text(
+    "wake-up time as HH:MM; time zone as minutes the participant's clock is ahead of the computer's (negative: behind)",
+    "Aufwachzeit als HH:MM; Zeitzone als Minuten, die die Uhr der Person der des Computers voraus ist (negativ: hinterher)",
+)
 PARTICIPANT_NUMBER = text(
     "Participant number, also in the survey links instead of {participant}. Key to connect the files.",
     "Teilnehmernummer, steht auch in den Umfrage-Links anstelle von {participant}. Schlüssel zum Verbinden der Dateien.",
@@ -58,7 +62,8 @@ STATUS_VALUES = {
                    "wurde aus der Config entfernt"),
     "failed": text("refused by Telegram, e.g. because the participant blocked the bot",
                    "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
-    "skipped": text("was already over when the participant subscribed", "war bei der Anmeldung schon vorbei"),
+    "skipped": text("was already over when the participant subscribed or changed the time zone",
+                    "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei"),
     "cancelled": text("the participant unsubscribed before", "die Person hat sich vorher abgemeldet"),
     "withheld": text("nothing was sent on purpose, because w = 0 was drawn (mode send_or_skip)",
                      "absichtlich nichts verschickt, weil w = 0 gezogen wurde (Modus send_or_skip)"),
@@ -103,8 +108,10 @@ PARTICIPANT_COLUMNS = [
         "When the condition was assigned; empty without the block conditions in the config",
         "Wann die Bedingung zugeteilt wurde; leer ohne den Block conditions in der Config")),
     Column("wakeup_time", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
-        "Usual wake-up time the participant entered; empty if the study does not ask for it",
-        "Übliche Aufwachzeit laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
+        "Usual wake-up time the participant entered, the latest one if it was changed (see changes.csv); empty if the "
+        "study does not ask for it",
+        "Übliche Aufwachzeit laut Angabe der Person, nach einer Änderung die neueste (siehe changes.csv); leer, wenn "
+        "die Studie nicht danach fragt")),
     Column("working_days", text("weekdays, separated by commas", "Wochentage auf Englisch, durch Kommas getrennt"), text(
         "Days on which the participant usually works, e.g. Mon,Tue,Fri; empty if the study does not ask for them",
         "Tage, an denen die Person normalerweise arbeitet, z. B. Mon,Tue,Fri; leer, wenn die Studie nicht danach "
@@ -114,9 +121,11 @@ PARTICIPANT_COLUMNS = [
         "Üblicher Arbeitsbeginn laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
     Column("time_offset_minutes", NUMBER, text(
         "Participant's clock minus the clock of the computer running the bot, in minutes. Add it to a time "
-        "of prompts.csv to get the participant's local time. Empty if the study does not ask for it.",
+        "of prompts.csv to get the participant's local time. If the participant changed the time zone, this is the "
+        "latest value; changes.csv has the earlier ones. Empty if the study does not ask for it.",
         "Uhr der Person minus Uhr des Computers, auf dem der Bot läuft, in Minuten. Zu einer Zeit aus prompts.csv "
-        "addiert ergibt sich die Ortszeit der Person. Leer, wenn die Studie nicht danach fragt.")),
+        "addiert ergibt sich die Ortszeit der Person. Hat die Person die Zeitzone geändert, ist das der neueste Wert; "
+        "die früheren stehen in changes.csv. Leer, wenn die Studie nicht danach fragt.")),
     Column("prompts_sent", NUMBER, text("Number of prompts whose link was sent",
                                         "Anzahl der Prompts, deren Link verschickt wurde")),
     Column("prompts_not_sent", NUMBER, text(
@@ -233,4 +242,16 @@ PROBLEM_REPORT_COLUMNS = [
                                      "Wann die erste Antwort des Studienteams weitergeleitet wurde; leer ohne Antwort")),
     Column("answers", TEXT, text("All answers of the study team, one below the other",
                                  "Alle Antworten des Studienteams untereinander")),
+]
+
+CHANGE_COLUMNS = [
+    Column("participant", PARTICIPANT_FORMAT, PARTICIPANT_NUMBER),
+    Column("changed_at", TIME, text(
+        "When the participant changed it. Links that were still to come at this moment have the new date in prompts.csv.",
+        "Wann die Person es geändert hat. Links, die da noch ausstanden, haben in prompts.csv den neuen Termin.")),
+    Column("setting", TEXT, text("What the participant changed", "Was die Person geändert hat"), {
+        "wakeup_time": text("wake-up time (command /wakeup)", "Aufwachzeit (Befehl /wakeup)"),
+        "time_zone": text("time zone (command /timezone)", "Zeitzone (Befehl /timezone)")}),
+    Column("old_value", CHANGE_FORMAT, text("The value before", "Der Wert davor")),
+    Column("new_value", CHANGE_FORMAT, text("The value afterwards", "Der Wert danach")),
 ]

@@ -1,0 +1,186 @@
+# =============================================================================
+#  FIELD TEST 12: PARTICIPANTS CHANGE THEIR WAKE-UP TIME AND TIME ZONE
+#  Participants use /wakeup and /timezone during the study. The links that are still to
+#  come move, and the study team can get a message about it.
+# =============================================================================
+#
+#  WHAT YOU WILL SEE
+#    - the commands /wakeup and /timezone, in the menu and in the answer to /help
+#    - links that come earlier than planned, because the wake-up time or time zone changed
+#    - a message in a group of the study team (optional)
+#    - the changes as a file: changes.csv
+#
+#  TIME NEEDED:  about 20 minutes
+#  TESTERS:      at least 1 person with Telegram on their phone
+#
+#  Lines starting with # are comments; the bot ignores them. They explain the
+#  settings, so you can see how to use them in your own study. Settings that are
+#  not in this file have their default value; the wiki page "Configure" lists them.
+#
+# -----------------------------------------------------------------------------
+#  STEP 1: PREPARE THE CONFIG FILE
+# -----------------------------------------------------------------------------
+#
+#  a) Make a copy and work only in the copy.
+#     Files named config/local-....yml are ignored by Git, so your bot token
+#     never ends up on GitHub.
+#       Windows (PowerShell):  Copy-Item config\field-tests\12-changing-times.yml config\local-12-changing-times.yml
+#       macOS / Linux:         cp config/field-tests/12-changing-times.yml config/local-12-changing-times.yml
+#     Precompiled version: download this file from GitHub (folder config/field-tests)
+#     and save it as local-12-changing-times.yml in the config folder next to the bot.
+#
+#  b) Enter your bot token (required).
+#     Replace YOUR_TELEGRAM_BOT_TOKEN below with the token of your bot. You get
+#     it in Telegram from @BotFather (/newbot creates a bot, /token shows the
+#     token of an existing one). Use a test bot, not the bot of your real study.
+#
+#  c) Enter your survey links (optional).
+#     Replace the example.com links with links of your survey tool.
+#     Keep {participant} in every link. example.com links are fine for this test.
+#
+#  d) Check the subscription period (subscription_start_date and
+#     subscription_deadline below). It must include the day of your test.
+#
+#  e) Get a message in a Telegram group after every change (optional).
+#     Field test 11 shows how to find the ID of a group. In the settings below, remove the
+#     line  problemReports: true  and the # in front of the lines marked with "STEP 1e",
+#     and enter the ID.
+#
+# -----------------------------------------------------------------------------
+#  STEP 2: START THE BOT
+# -----------------------------------------------------------------------------
+#
+#  This file needs a version newer than release v3.0.0.
+#
+#  Open a terminal in the folder of the bot and start it with your copy:
+#    Source code, Windows:        .\.venv\Scripts\Activate.ps1
+#                                 python bot.py config\local-12-changing-times.yml
+#    Source code, macOS / Linux:  source .venv/bin/activate
+#                                 python3 bot.py config/local-12-changing-times.yml
+#    Precompiled, Windows:        .\Survey-Bot.exe config\local-12-changing-times.yml
+#    Precompiled, macOS / Linux:  ./Survey-Bot config/local-12-changing-times.yml
+#
+#  Keep the window open and the computer awake during the test. Ctrl + C stops
+#  the bot. Start with an empty database: once the bot runs, press u and then y.
+#  If the bot asks at startup whether to reschedule survey dates of an earlier
+#  test, answer n to both questions first.
+#
+# -----------------------------------------------------------------------------
+#  STEP 3: WHAT TO DO, AND WHAT SHOULD HAPPEN
+# -----------------------------------------------------------------------------
+#
+#  First, the wake-up time. Pretend that you subscribe in the evening and sleep until later:
+#  [ ]  1. Sends /subscribe and enters a time 20 MINUTES FROM NOW as the wake-up time
+#          (at 14:00: 14:20). -> The "start" link comes right away.
+#  [ ]  2. Sends /help. -> The answer lists /wakeup and /timezone. Both are in the menu next to
+#          the text field, too.
+#  [ ]  3. Sends /wakeup. -> The bot asks for the wake-up time. Below, there is the button "Cancel".
+#          Taps "Cancel". -> The question disappears.
+#  [ ]  4. Sends /wakeup again and enters a time 5 MINUTES FROM NOW (at 14:03: 14:08).
+#          -> "Your new wake-up time has been saved. ..." with the new time. "Cancel" disappears.
+#          With a group (step 1e): "Participant ... has changed their wake-up time."
+#  [ ]  5. 1 minute after the NEW wake-up time (14:09): "MORNING" arrives.
+#
+#  Then, the time zone. The next link is planned for 18 minutes after the wake-up time (14:26).
+#  Pretend that you travel to a place where the clocks are 10 minutes ahead:
+#  [ ]  6. Within 5 minutes after "MORNING", sends /timezone.
+#          -> The bot shows its own date and time with "Yes", "No" and "Cancel".
+#          Taps "No" and enters today's date and a time 10 MINUTES AHEAD of the clock
+#          (at 14:11 on December 29: 29.12.2026 14:21).
+#          -> "Your date and time have been saved. ..." with this time.
+#          With a group: "Participant ... has changed their time zone."
+#  [ ]  7. 8 minutes after the wake-up time (14:16): "NOON" arrives, 10 minutes earlier than
+#          planned. On the clock of the place you travelled to, it is 14:26.
+#  [ ]  8. 11 minutes after the wake-up time (14:19): "FINAL" arrives.
+#  [ ]  9. Sends /timezone and taps "Yes". You are back home.
+#          -> "Your date and time have been saved. ..." with the correct time.
+#
+#  On the computer running the bot:
+#  [ ] 10. The log has a line for each of the three changes, e.g. "... changed the wake-up time
+#          from 14:20 to 14:08: moved 3 planned survey link(s)".
+#  [ ] 11. python bot.py config/local-12-changing-times.yml --export analysis
+#          (precompiled: ./Survey-Bot config/local-12-changing-times.yml --export analysis)
+#          -> analysis/changes.csv has three rows: one wakeup_time and two time_zone (10 and 0).
+#
+#  If something does not happen as described, note the step and keep the file of
+#  this run in the "log" folder. Every start of the bot creates a new file there.
+#
+# -----------------------------------------------------------------------------
+#  STEP 4: TRY IT YOURSELF (optional)
+# -----------------------------------------------------------------------------
+#
+#  a) Too late for today: subscribe again (/unsubscribe, /subscribe) and enter a time 1 minute
+#     from now. After "MORNING", send /wakeup and enter a time 10 minutes from now.
+#     [ ] "MORNING" does not come a second time, and "NOON" stays at its time: the new wake-up
+#         time counts from tomorrow.
+#
+#  b) Switch one command off: write timeZone: false, restart the bot and send /timezone.
+#     [ ] The bot answers that it does not understand the message.
+#
+#  c) Mistakes: change ONE thing, start the bot and read the error message.
+#       - notifyWakeupTime: true without a group
+#         -> "'participantChanges.notifyWakeupTime' needs 'problemReports.groupId'."
+#       - timezone: true instead of timeZone: true
+#         -> "... unknown setting ... (did you mean ...?)"
+#
+# -----------------------------------------------------------------------------
+#  STEP 5: AFTER THE TEST
+# -----------------------------------------------------------------------------
+#
+#  Press u in the running bot and confirm with y. The bot saves the test data
+#  (db/userIdDb_closed_<date>_<time>.db and the folder
+#  export/closed_<date>_<time>/) and continues with an empty database,
+#  ready for the next field test. Then stop the bot with Ctrl + C.
+#
+# =============================================================================
+
+api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
+
+# People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
+subscription_start_date: "2026-12-01 00:00"
+subscription_deadline: "2027-12-31 23:59"
+
+# What participants can change while they take part. Each command is off without its line.
+participantChanges:
+  wakeupTime: true                       # /wakeup
+  timeZone: true                         # /timezone
+  # notifyWakeupTime: true               # STEP 1e: a message to the group after every change
+  # notifyTimeZone: true                 # STEP 1e
+
+# Testers can report what does not work with /problem or the button below /help.
+problemReports: true
+# problemReports:                        # STEP 1e: instead of the line above
+#   groupId: -1001234567890              # STEP 1e
+
+surveys:
+
+  start:
+    - name: "start"
+      url: "https://example.com/start?id={participant}"
+      message: "START: thank you for subscribing!"
+
+  daily:
+    - name: "morning"
+      url: "https://example.com/morning?id={participant}"
+      message: "MORNING: good morning!"
+      schedule:
+        surveyDays: [0]                  # 0 = the day of the subscription
+        delayMinutesAfterWakeup: 1
+
+    - name: "noon"
+      url: "https://example.com/noon?id={participant}"
+      message: "NOON: here is the next survey."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 18
+
+  end:
+    - name: "final"
+      url: "https://example.com/final?id={participant}"
+      message: "FINAL: this was the last survey."
+      schedule:
+        surveyDays: [0]
+        delayMinutesAfterWakeup: 21
+
+texts:
+  welcome: "Welcome to field test 12! Send /subscribe to take part."

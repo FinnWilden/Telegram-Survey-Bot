@@ -728,6 +728,18 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Screenshots werden nur an die Gruppe weitergegeben und nicht gespeichert. Ergänze die Gruppe, oder entferne "
          "die Einstellung."),
     ),
+    "E406": _message(
+        ("'participantChanges.%setting%' needs 'participantChanges.%needed%: true'.",
+         "Without it, participants cannot change this. Add it, or remove '%setting%'."),
+        ("'participantChanges.%setting%' braucht 'participantChanges.%needed%: true'.",
+         "Ohne diese Einstellung können Teilnehmende das nicht ändern. Ergänze sie, oder entferne '%setting%'."),
+    ),
+    "E407": _message(
+        ("'participantChanges.%setting%' needs 'problemReports.groupId'.",
+         "The bot sends the message to this Telegram group. Add the group, or remove '%setting%'."),
+        ("'participantChanges.%setting%' braucht 'problemReports.groupId'.",
+         "An diese Telegram-Gruppe schickt der Bot die Nachricht. Ergänze die Gruppe, oder entferne '%setting%'."),
+    ),
     "E411": _message(
         ("'surveys.start' needs at least one survey.", "Its link is sent right after subscribing."),
         ("'surveys.start' braucht mindestens eine Umfrage.", "Ihr Link wird direkt nach der Anmeldung gesendet."),
@@ -907,6 +919,13 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Remove it before a real study; it is only meant for tests."),
         ("'randomisationSeed' ist gesetzt, die Zufallsziehungen sind also vorhersagbar.",
          "Entferne die Einstellung vor einer echten Studie; sie ist nur für Tests gedacht."),
+    ),
+    "W305": _message(
+        ("'participantChanges.wakeupTime' has no effect, because no survey depends on the wake-up time.",
+         "Participants do not see the command /wakeup. Remove the setting, or use 'delayMinutesAfterWakeup' in a survey."),
+        ("'participantChanges.wakeupTime' hat keine Wirkung, weil keine Umfrage von der Aufwachzeit abhängt.",
+         "Teilnehmende sehen den Befehl /wakeup nicht. Entferne die Einstellung, oder verwende "
+         "'delayMinutesAfterWakeup' in einer Umfrage."),
     ),
 }
 

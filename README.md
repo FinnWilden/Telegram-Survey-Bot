@@ -42,6 +42,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
+* Participants can change their wake-up time and time zone during the study; the study team can get a message about it
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
@@ -193,6 +194,7 @@ are only in the file when a study uses them:
 | `withinCodes` | invented by the bot | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
+| `participantChanges` | off | Participants can change their wake-up time or time zone, see [below](#changes-by-participants) |
 | `useTimeZoneCalculation` | `false` | Asks whether the participant's clock shows the same time as the computer, otherwise for their date and time, and sends surveys on their clock |
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
 | `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
@@ -570,6 +572,33 @@ problemReports:
 
 ---
 
+# Changes by participants
+
+With `participantChanges`, participants can change their own times during the study, e.g. on a journey. Every
+line is optional and off by default:
+
+```yaml
+participantChanges:
+  wakeupTime: true            # the command /wakeup
+  notifyWakeupTime: true      # a message to the group of the study team after every change
+  timeZone: true              # the command /timezone
+  notifyTimeZone: true
+```
+
+* The bot asks the same question as at the subscription. The commands are in the menu and in the answer to `/help`.
+* Only links that are still to come move. Their prompt IDs, the days of the study and the breaks between the
+  surveys stay the same. Reminders that are already planned stay as well.
+* **`/wakeup`** moves the surveys with `delayMinutesAfterWakeup`. A new wake-up time counts from the next time the
+  person wakes up. If the old or the new time is already over today, today stays as it is.
+* **`/timezone`** moves all surveys: they come at the usual times on the new clock. If this time is already over
+  there, a daily survey is skipped, and an end survey comes right away. The command also works without
+  `useTimeZoneCalculation`; everybody then starts with the clock of the computer.
+* The message to the group shows the participant number, but not the time. It needs
+  [`problemReports.groupId`](#problem-reports). If the group cannot be reached, it is sent later.
+* All changes are in `changes.csv`, see [Files for the data analysis](#files-for-the-data-analysis).
+
+---
+
 # Files for the data analysis
 
 The bot can write CSV files for the analysis. They contain **no Telegram IDs or names**;
@@ -580,6 +609,7 @@ participants are identified only by their participant number.
 | `participants.csv` | One row per participant: status, condition, answers of the subscription, number of prompts |
 | `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, [randomisation](#randomisation-within-the-person), status, error text, complete link, deletion and reminder |
 | `problem_reports.csv` | One row per [problem report](#problem-reports), only if the study has them |
+| `changes.csv` | One row per [change of a wake-up time or time zone](#changes-by-participants), only if the study allows them |
 | `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
 
 There are three ways to get them:

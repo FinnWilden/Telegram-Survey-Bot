@@ -77,6 +77,7 @@ from bot_utils.link_codes import complete_link_codes
 from bot_utils.message_types import START, SURVEY_LINK_KINDS, counts_by_survey
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
+from bot_utils.participant_changes import TIME_ZONE, TIMEZONE_COMMAND, WAKEUP_COMMAND, WAKEUP_TIME
 from bot_utils.problem_reports import PROBLEM_COMMAND, ProblemReports
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
@@ -189,6 +190,10 @@ WORKING_DAYS_DATA = "WORKDAY_"  # start of the data of the buttons for the worki
 CHOSEN_WORKING_DAYS = "chosen_working_days"    # user_data: the weekdays with a check mark, until "Done"
 TIME_REGEX = r"^(0[0-9]|1[0-9]|2[0-3]|[0-9]):[0-5][0-9]$"
 SUBSCRIPTION_ANSWERS = "subscription_answers"  # user_data: question (state) -> answer, until the last one
+CHANGED_SETTING = "changed_setting"  # user_data: the question is not part of a subscription, but of a change of this
+CHANGE_CANCEL = "CHANGE_CANCEL"      # data of the button that stops a change
+CHANGE_QUESTION = "change_question"  # user_data: message ID of the last question of a change
+BOT_STARTED_AT = datetime.now()
 ER_YES = "ER_YES"
 ER_NO = "ER_NO"
 
@@ -306,15 +311,26 @@ def init_handlers(app: Application) -> None:
         app.add_handler(CommandHandler(
             "export", send_analysis_files, filters=filters.ChatType.PRIVATE & filters.User(user_id=admin_ids)))
 
-    if next_question({}) is not None:
+    can_change_wakeup_time = config_handler.config.can_change_wakeup_time
+    can_change_time_zone = config_handler.config.participantChanges.timeZone
+    if next_question({}) is not None or can_change_time_zone:
         states: dict[int, list[BaseHandler]] = {}
         # The buttons are entry points, too: if the bot was restarted in the middle of a subscription,
         # it begins again.
         entry_points: list[BaseHandler] = [subscribe_handler]
 
-        if config_handler.config.useTimeZoneCalculation:
+        change_handlers = []
+        if can_change_wakeup_time:
+            change_handlers.append(CommandHandler(WAKEUP_COMMAND, change_wakeup_time))
+        if can_change_time_zone:
+            change_handlers.append(CommandHandler(TIMEZONE_COMMAND, change_time_zone))
+        if change_handlers:
+            change_handlers.append(CallbackQueryHandler(cancel_change, pattern=f"^{CHANGE_CANCEL}$"))
+        entry_points += change_handlers
+
+        if config_handler.config.useTimeZoneCalculation or can_change_time_zone:
             buttons = f"^{TIMEZONE_DATA}"
-            typed = MessageHandler(filters.TEXT, subscribe_timezone)
+            typed = MessageHandler(filters.TEXT & ~filters.COMMAND, subscribe_timezone)
             states[TIMEZONE_STATE] = [CallbackQueryHandler(confirm_timezone, pattern=buttons), typed]
             states[TIMEZONE_INPUT_STATE] = [typed]
             entry_points.append(CallbackQueryHandler(restart_subscription, pattern=buttons))
@@ -338,6 +354,8 @@ def init_handlers(app: Application) -> None:
                     entry_points=entry_points,
                     states=states,
                     fallbacks=[
+                        *change_handlers,
+                        CommandHandler("subscribe", subscribe_again),
                         MessageHandler(filters.ALL, subscribe_wakeup_time_fallback),
                         CallbackQueryHandler(ignore_old_button, pattern=f"^({TIMEZONE_DATA}|{WORKING_DAYS_DATA})"),
                     ],
@@ -408,6 +426,8 @@ def available_commands() -> list[str]:
     config = config_handler.config
     conditions = {
         "survey": config.surveys.survey_command is not None,
+        WAKEUP_COMMAND: config.can_change_wakeup_time,
+        TIMEZONE_COMMAND: config.participantChanges.timeZone,
         "problem": config.problemReports is not None,
         "help": config.help.helpEnabled,
     }
@@ -695,10 +715,10 @@ def minutes_from_now(minutes: int) -> datetime:
 def subscription_question_delete_time() -> datetime | None:
     """
     Deletion time of subscription questions and answers: the subscription deadline, if enabled.
+    Questions of a later change are not deleted.
     """
-    if delete_at_subscription_deadline():
-        return config_handler.config.subscription_deadline
-    return None
+    deadline = config_handler.config.subscription_deadline
+    return deadline if delete_at_subscription_deadline() and datetime.now() < deadline else None
 
 
 def send_notification_broadcast(survey_name: str, job_id: str, date_str: str) -> None:
@@ -901,6 +921,28 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return await continue_subscription(context, chat_id)
 
 
+async def subscribe_again(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles /subscribe while a question is open: it stops a change, but not a subscription.
+    """
+    if CHANGED_SETTING not in context.user_data:
+        return await subscribe_wakeup_time_fallback(update, context)
+    forget_questions(context)
+    return await subscribe(update, context)
+
+
+def forget_questions(context: ContextTypes.DEFAULT_TYPE) -> dict[int, object]:
+    """
+    Ends a subscription or a change.
+
+    :return: the answers: question (state) -> answer
+    """
+    context.user_data.pop("subscribe_state", None)
+    context.user_data.pop(CHANGED_SETTING, None)
+    context.user_data.pop(CHANGE_QUESTION, None)
+    return context.user_data.pop(SUBSCRIPTION_ANSWERS, {})
+
+
 def study_is_full(chat_id: int) -> bool:
     """
     True if 'maxParticipants' other people have already subscribed. Those who unsubscribed count
@@ -936,7 +978,11 @@ def next_question(answers: dict[int, object]) -> int | None:
 async def continue_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> int:
     """
     Asks the next question of the subscription, or completes the subscription after the last one.
+    A change has only one question.
     """
+    if CHANGED_SETTING in context.user_data:
+        await complete_change(context, chat_id)
+        return ConversationHandler.END
     state = next_question(context.user_data.get(SUBSCRIPTION_ANSWERS, {}))
     if state is not None:
         return await ask_question(context, chat_id, state)
@@ -961,14 +1007,19 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     }[state]
     context.user_data["subscribe_state"] = state
     buttons = None
+    choices: dict[str, str] = {}
     if state == WORKING_DAYS_STATE:
         buttons = working_days_markup(context)
     elif state == TIMEZONE_STATE:
-        buttons = KeyboardBuilder.generate_choice_markup({
-            f"{TIMEZONE_DATA}yes_{int(asked_at.timestamp())}": texts.timezone_yes,
-            f"{TIMEZONE_DATA}no_{int(asked_at.timestamp())}": texts.timezone_no,
-        })
-    await subscribe_ask(context, chat_id, log_msg, text, buttons)
+        choices[f"{TIMEZONE_DATA}yes_{int(asked_at.timestamp())}"] = texts.timezone_yes
+        choices[f"{TIMEZONE_DATA}no_{int(asked_at.timestamp())}"] = texts.timezone_no
+    if CHANGED_SETTING in context.user_data:
+        choices[CHANGE_CANCEL] = texts.change_cancel
+    if choices:
+        buttons = KeyboardBuilder.generate_choice_markup(choices)
+    message_id = await subscribe_ask(context, chat_id, log_msg, text, buttons)
+    if CHANGED_SETTING in context.user_data:
+        context.user_data[CHANGE_QUESTION] = message_id
     return state
 
 
@@ -976,7 +1027,7 @@ async def repeat_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> N
     """
     Asks the current question of a subscription again, if something else came in between.
     """
-    if SUBSCRIPTION_ANSWERS in context.user_data and "subscribe_state" in context.user_data:
+    if "subscribe_state" in context.user_data:
         await ask_question(context, chat_id, context.user_data["subscribe_state"])
 
 
@@ -1013,13 +1064,16 @@ async def subscribe_ask(
     log_msg: str,
     usr_msg: str,
     reply_markup: InlineKeyboardMarkup | None = None,
-) -> None:
+) -> int:
     """
     Sends the next subscription question.
+
+    :return: the ID of the message
     """
     logging.debug(SUBSCRIPTION_ASK.format(chat_id, log_msg))
     msg = await send_tracked_message(context.bot, chat_id, usr_msg, reply_markup=reply_markup)
     db_handler.insert_message_id(chat_id, msg.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time())
+    return msg.message_id
 
 
 def remember_subscribe_answer(update: Update) -> None:
@@ -1112,8 +1166,9 @@ async def store_time_offset(context: ContextTypes.DEFAULT_TYPE, chat_id: int, of
     """
     Stores how many seconds the participant's clock is ahead of the computer's and goes on.
     """
-    logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
-    db_handler.insert_time_offset(chat_id, offset)
+    if CHANGED_SETTING not in context.user_data:   # else the planned links move as well, see complete_change
+        logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
+        db_handler.insert_time_offset(chat_id, offset)
 
     context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[TIMEZONE_STATE] = offset
     return await continue_subscription(context, chat_id)
@@ -1191,14 +1246,25 @@ async def edit_question(query: CallbackQuery, text: str | None = None,
 async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
     Handles a button of a subscription that is not running any more, e.g. because the bot was
-    restarted: the subscription begins again. After the subscription, nothing happens; a button was
-    tapped twice then.
+    restarted: the subscription begins again, or the question for a new time zone is asked again.
+    After the subscription, nothing happens; a button was tapped twice then.
     """
     await confirm_tap(update.callback_query)
     if db_handler.is_already_subscribed(update.effective_chat.id):
+        if config_handler.config.participantChanges.timeZone and was_asked_before_restart(update.callback_query):
+            await edit_question(update.callback_query, reply_markup=None)
+            return await change_time_zone(update, context)
         return ConversationHandler.END
     await edit_question(update.callback_query, reply_markup=None)
     return await subscribe(update, context)
+
+
+def was_asked_before_restart(query: CallbackQuery) -> bool:
+    """
+    True for a button of the question for the time zone that the bot asked before it was started.
+    """
+    return (query.data.startswith(TIMEZONE_DATA)
+            and int(query.data.rpartition("_")[2]) < int(BOT_STARTED_AT.timestamp()))
 
 
 async def ignore_old_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1213,8 +1279,7 @@ async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int
     Subscribes a participant who has answered all questions: plans all surveys and sends the links
     of the start surveys, in the order of the config.
     """
-    answers = context.user_data.pop(SUBSCRIPTION_ANSWERS, {})
-    context.user_data.pop("subscribe_state", None)
+    answers = forget_questions(context)
     if answers:
         await delete_subscribe_messages(chat_id)
 
@@ -1270,6 +1335,84 @@ async def subscribe_wakeup_time_fallback(update: Update, context: ContextTypes.D
     return await ask_question(context, update.effective_chat.id, context.user_data["subscribe_state"])
 
 
+async def change_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles /wakeup.
+    """
+    return await start_change(update, context, WAKEUP_TIME, TIME_STATE)
+
+
+async def change_time_zone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles /timezone.
+    """
+    return await start_change(update, context, TIME_ZONE, TIMEZONE_STATE)
+
+
+async def start_change(update: Update, context: ContextTypes.DEFAULT_TYPE, setting: str, state: int) -> int:
+    """
+    Asks for the new value of a setting, with the same question as at the subscription.
+    """
+    chat_id = update.effective_chat.id
+    if "subscribe_state" in context.user_data and CHANGED_SETTING not in context.user_data:
+        return await subscribe_wakeup_time_fallback(update, context)   # in the middle of the subscription
+    if not db_handler.is_already_subscribed(chat_id):
+        forget_questions(context)
+        await send_tracked_message(context.bot, chat_id, config_handler.config.texts.survey_not_subscribed)
+        return ConversationHandler.END
+    context.user_data[CHANGED_SETTING] = setting
+    context.user_data[SUBSCRIPTION_ANSWERS] = {}
+    return await ask_question(context, chat_id, state)
+
+
+async def cancel_change(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int | None:
+    """
+    Handles the button "Cancel" below the question for a new value.
+    """
+    query = update.callback_query
+    await confirm_tap(query)
+    try:
+        await query.delete_message()
+    except TelegramError:   # older than 48 hours
+        await edit_question(query, reply_markup=None)
+    if "subscribe_state" in context.user_data and CHANGED_SETTING not in context.user_data:
+        return None   # the button of an old question, during a new subscription
+    forget_questions(context)
+    return ConversationHandler.END
+
+
+async def complete_change(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
+    """
+    Stores the new value and moves the links that are still to come.
+    """
+    texts = config_handler.config.texts
+    setting = context.user_data[CHANGED_SETTING]
+    question = context.user_data.get(CHANGE_QUESTION)
+    answers = forget_questions(context)
+    if config_handler.config.deleteSubscriptionSetupMessages:
+        await delete_subscribe_messages(chat_id)
+    else:   # "Cancel" would have no effect any more
+        try:
+            await context.bot.edit_message_reply_markup(chat_id=chat_id, message_id=question, reply_markup=None)
+        except TelegramError as err:   # e.g. because a tap on "Yes" already removed the buttons
+            logging.debug("Could not change a question: %s", err)
+    if not db_handler.is_already_subscribed(chat_id):   # unsubscribed in the meantime
+        await send_tracked_message(context.bot, chat_id, texts.survey_not_subscribed)
+        return
+
+    if setting == WAKEUP_TIME:
+        wakeup_time: time = answers[TIME_STATE]
+        is_new = schedule_util.change_wakeup_time(chat_id, wakeup_time, send_notification_broadcast)
+        text = f"{texts.wakeup_time_changed}\n{wakeup_time.strftime('%H:%M')}"
+    else:
+        is_new = schedule_util.change_time_offset(chat_id, answers[TIMEZONE_STATE], send_notification_broadcast)
+        local_time = TimeUtil.participant_now(db_handler.get_time_offset(chat_id))
+        text = f"{texts.time_zone_changed}\n{TimeUtil.format_local_time(local_time)}"
+    await send_tracked_message(context.bot, chat_id, text)
+    if is_new and problem_reports is not None:
+        await problem_reports.forward_open_reports(context.bot)
+
+
 async def unsubscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
     Handles /unsubscribe.
@@ -1315,6 +1458,9 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     if config.surveys.survey_command is not None:
         help_text += config.help.surveyCommandHelp
+    for command in (WAKEUP_COMMAND, TIMEZONE_COMMAND):
+        if command in available_commands():
+            help_text += f"\n/{command} - {COMMAND_DESCRIPTIONS[config.language][command]}"
     if problem_reports is not None:
         help_text += f"\n/{PROBLEM_COMMAND} - {config.texts.problem_button}"
     if chat_id in config.analysisExport.adminIds:   # in a private chat, this is also the ID of the person

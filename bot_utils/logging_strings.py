@@ -123,6 +123,13 @@ LINKS_TOO_OLD_TO_DELETE = (
     "Telegram only allows bots to delete messages within 48 hours, so participants still see them."
 )
 
+WAKEUP_TIME_CHANGED = "{} changed the wake-up time from {} to {}: moved {} planned survey link(s)"
+TIME_ZONE_CHANGED = (
+    "{} changed the time zone from {:+d} to {:+d} minutes: moved {} planned survey link(s), skipped {} whose time is "
+    "already over there"
+)
+CHANGE_REPORTED = "Informed the group of the study team that {} changed the {}"
+
 PROBLEM_REPORT_ARRIVED = "Problem report no. {} arrived from {}"
 PROBLEM_REPORT_STORED_ONLY = (
     "To read it, write the files for the data analysis, also while the bot is running: "

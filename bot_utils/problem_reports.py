@@ -53,6 +53,7 @@ from bot_utils.config_messages import ConfigProblem
 from bot_utils.config_rules import RULES
 from bot_utils.connection import confirm_tap, is_connection_error
 from bot_utils.logging_strings import (
+    CHANGE_REPORTED,
     PROBLEM_ANSWER_PASSED_ON,
     PROBLEM_BOT_IN_GROUP,
     PROBLEM_GROUP_MIGRATED,
@@ -360,35 +361,44 @@ class ProblemReports:
 
     async def forward_open_reports(self, bot: Bot) -> None:
         """
-        Send all reports to the group that are not there yet.
+        Send all reports to the group that are not there yet, and what participants changed themselves
+        ('participantChanges').
         """
         if self.group_id is None:
             return
         async with self._forward_lock:
-            for report in self.db_handler.get_open_problem_reports():
-                try:
-                    message_ids = await self._forward(bot, report)
-                except TelegramError as err:
-                    if is_connection_error(err):
-                        logging.debug("Could not send a problem report to the group: %s", err)
-                        return
-                    if str(err) != self._last_problem:
-                        logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
-                    self._last_problem = str(err)
-                    return   # the others would fail as well; tried again later
-                self._last_problem = None
-                self.db_handler.set_problem_report_forwarded(report["number"], self.group_id, message_ids)
-                logging.info(PROBLEM_REPORT_FORWARDED.format(report["number"]))
+            try:
+                for report in self.db_handler.get_open_problem_reports():
+                    message_ids = await self._forward(functools.partial(self._send_report, bot, report))
+                    self.db_handler.set_problem_report_forwarded(report["number"], self.group_id, message_ids)
+                    logging.info(PROBLEM_REPORT_FORWARDED.format(report["number"]))
+                for change in self.db_handler.get_changes_to_report():
+                    await self._forward(functools.partial(self._send_change, bot, change))
+                    self.db_handler.set_change_reported(change["id"])
+                    logging.info(CHANGE_REPORTED.format(change["chat_id"], change["setting"].replace("_", " ")))
+            except TelegramError as err:   # the others would fail as well; tried again later
+                if is_connection_error(err):
+                    logging.debug("Could not send a message to the group: %s", err)
+                    return
+                if str(err) != self._last_problem:
+                    logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
+                self._last_problem = str(err)
 
-    async def _forward(self, bot: Bot, report: dict) -> list[int]:
+    async def _forward(self, send: Callable[[], Awaitable[list[int]]]) -> list[int]:
         try:
-            return await self._send_to_group(bot, report)
+            message_ids = await send()
         except ChatMigrated as err:   # Telegram gives a group a new ID, e.g. when it becomes public
             logging.warning(PROBLEM_GROUP_MIGRATED.format(self.group_id, err.new_chat_id))
             self.group_id = err.new_chat_id
-            return await self._send_to_group(bot, report)
+            message_ids = await send()
+        self._last_problem = None
+        return message_ids
 
-    async def _send_to_group(self, bot: Bot, report: dict) -> list[int]:
+    async def _send_change(self, bot: Bot, change: dict) -> list[int]:
+        text = self.group_texts[change["setting"]].format(change["participant_number"])
+        return [(await bot.send_message(chat_id=self.group_id, text=text)).message_id]
+
+    async def _send_report(self, bot: Bot, report: dict) -> list[int]:
         """
         :return: the IDs of the messages in the group
         """

@@ -41,6 +41,8 @@ PROMPT_KINDS = (START, DAILY, END, REQUEST)
 # Prompts that are sent at a planned date
 SCHEDULED_KINDS = (DAILY, END)
 
+SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"   # of planned dates
+
 FIRST_PROMPT_ID = 10_000_000
 LAST_PROMPT_ID = 99_999_999
 

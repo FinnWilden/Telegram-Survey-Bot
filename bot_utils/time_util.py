@@ -28,8 +28,8 @@ from bot_utils.bot_utils import TimeSettings
 if TYPE_CHECKING:
     from bot_utils.config import SurveySchedule
 
-FIVE_MINUTES_SECONDS = 300
-MAX_TIME_OFFSET_SECONDS = 26 * 60 * 60 + FIVE_MINUTES_SECONDS   # time zones range from UTC-12 to UTC+14
+SAME_TIME_ZONE_SECONDS = 300   # clocks that differ by up to 5 minutes are in the same time zone
+MAX_TIME_OFFSET_SECONDS = 26 * 60 * 60 + SAME_TIME_ZONE_SECONDS   # time zones range from UTC-12 to UTC+14
 LOCAL_TIME = re.compile(
     r"(?P<date>\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))[\s,-]+"
     r"(?P<hour>\d{1,2})[:.](?P<minute>\d{2})(?:\s*Uhr)?", re.IGNORECASE)
@@ -293,7 +293,7 @@ class TimeUtil:
             (participant_datetime - datetime_now).total_seconds()
         )
 
-        if -FIVE_MINUTES_SECONDS <= delta_seconds <= FIVE_MINUTES_SECONDS:
+        if -SAME_TIME_ZONE_SECONDS <= delta_seconds <= SAME_TIME_ZONE_SECONDS:
             return 0
 
         return delta_seconds

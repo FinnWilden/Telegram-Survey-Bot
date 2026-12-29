@@ -33,7 +33,8 @@ from bot_utils.conditions import generate_code
 from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.db_migration import SubscribersConversion, has_old_table
 from bot_utils.message_types import START
-from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, Prompt
+from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME, MovedPrompt
+from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, SURVEY_DATE_FORMAT, Prompt
 from bot_utils.randomisation import draw_within
 from bot_utils.sql_statements import *
 
@@ -50,8 +51,6 @@ TrackedMessage = tuple[int, int, "datetime | None"]
 # Up to this range size the free participant numbers are listed and one is chosen;
 # for larger ranges random numbers are drawn until a free one is found.
 FREE_NUMBER_ENUMERATION_LIMIT = 100_000
-
-SURVEY_DATE_FORMAT = "%Y-%m-%d-%H:%M"
 
 # Tables that keep their rows when a new survey is started: the messages the bot still has
 # to delete, so links of the closed survey disappear as planned (they are forgotten after 48 hours,
@@ -119,6 +118,7 @@ class DbHandler:
                 self.create_table(connection, statement)
             self.create_table(connection, CREATE_TABLE_MESSAGES)
             self.create_table(connection, CREATE_TABLE_OFFSETS)
+            self.create_table(connection, CREATE_TABLE_PARTICIPANT_CHANGES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANTS)
             self.create_table(connection, CREATE_TABLE_OUTBOUND_MESSAGES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
@@ -941,10 +941,10 @@ class DbHandler:
             for row in rows
         ]
 
-    def get_analysis_data(self) -> tuple[list[dict], list[dict], list[dict]]:
+    def get_analysis_data(self) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
         """
-        Return all participants, all prompts and all problem reports for the files for the data
-        analysis, as they are at the same moment. Participants need a number, see assign_missing_participant_numbers().
+        Return all participants, all prompts, all problem reports and all changes by participants for the
+        files for the data analysis, as they are at the same moment. Participants need a number, see assign_missing_participant_numbers().
         """
         with self.create_connection() as connection:
             connection.execute("BEGIN")  # both queries see the same state of the database
@@ -953,6 +953,7 @@ class DbHandler:
             prompts = connection.execute(SELECT_ANALYSIS_PROMPTS).fetchall()
             reports = connection.execute(SELECT_PROBLEM_REPORTS + ORDER_OF_PROBLEM_REPORTS).fetchall()
             answers = connection.execute(SELECT_PROBLEM_REPORT_ANSWERS).fetchall()
+            changes = connection.execute(SELECT_PARTICIPANT_CHANGES).fetchall()
             connection.commit()
         return [
             {**row, "status": self._participant_status(bool(row["is_active"]), bool(row["has_open_survey_dates"]))}
@@ -960,7 +961,7 @@ class DbHandler:
         ], [dict(row) for row in prompts], [
             {**dict(row), "answers": [answer["answer"] for answer in answers if answer["report"] == row["number"]]}
             for row in reports
-        ]
+        ], [dict(row) for row in changes]
 
     def add_problem_report(self, chat_id: int, description: str, photo: str | None = None) -> int:
         """
@@ -1153,6 +1154,65 @@ class DbHandler:
             cursor = connection.execute(SET_DELETE_AT_FOR_UNSCHEDULED_TYPE, (self._message_time(delete_at), type_name))
             connection.commit()
             return cursor.rowcount
+
+    # ------------------------------------------------------------------
+    # Changes by participants
+    # ------------------------------------------------------------------
+
+    def query_coming_prompts(self, chat_id: int, now: datetime) -> list[Prompt]:
+        """
+        The planned links of a participant whose date is still to come. A link that is due but could not
+        be sent yet is not one of them.
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_COMING_PROMPTS, (chat_id, now.strftime(SURVEY_DATE_FORMAT))).fetchall()
+        return [Prompt.from_row(row) for row in rows]
+
+    def get_wakeup_time(self, chat_id: int) -> time | None:
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_WAKEUP_TIME, (chat_id,)).fetchone()
+        return datetime.strptime(row["wakeup_time"], "%H:%M").time() if row and row["wakeup_time"] else None
+
+    def change_wakeup_time(self, chat_id: int, old: time | None, new: time, moved: list[MovedPrompt],
+                           to_report: bool) -> None:
+        """
+        Store a new wake-up time together with the new dates of the links.
+
+        :param to_report: True if the group of the study team is to be informed
+        """
+        self._store_change(
+            chat_id, WAKEUP_TIME, old and old.strftime("%H:%M"), new.strftime("%H:%M"), moved, to_report,
+            SET_WAKEUP_TIME, (new.strftime("%H:%M"), chat_id))
+
+    def change_time_offset(self, chat_id: int, old: int, new: int, moved: list[MovedPrompt], to_report: bool) -> None:
+        """
+        Store a new time zone offset (in seconds) together with the new dates of the links.
+        """
+        self._store_change(
+            chat_id, TIME_ZONE, str(round(old / 60)), str(round(new / 60)), moved, to_report,
+            INSERT_OFFSET, (chat_id, new))
+
+    def _store_change(self, chat_id: int, setting: str, old: str | None, new: str, moved: list[MovedPrompt],
+                      to_report: bool, statement: str, values: tuple) -> None:
+        with self.create_connection() as connection:
+            connection.execute(statement, values)
+            connection.executemany(MOVE_PROMPT, [
+                (entry.date.strftime(SURVEY_DATE_FORMAT),
+                 (DeliveryState.SKIPPED if entry.is_over else DeliveryState.OPEN).value, entry.prompt.id)
+                for entry in moved])
+            connection.execute(
+                INSERT_PARTICIPANT_CHANGE, (chat_id, self._timestamp_now(), setting, old, new, to_report))
+            connection.commit()
+
+    def get_changes_to_report(self) -> list[dict]:
+        """
+        The changes about which the group of the study team has not been informed yet, oldest first.
+        """
+        with self.create_connection() as connection:
+            return [dict(row) for row in connection.execute(SELECT_PARTICIPANT_CHANGES) if row["to_report"]]
+
+    def set_change_reported(self, change_id: int) -> None:
+        self._execute(SET_PARTICIPANT_CHANGE_REPORTED, (change_id,))
 
     def insert_time_offset(self, chat_id: int, offset: int) -> None:
         """

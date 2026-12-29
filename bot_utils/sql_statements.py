@@ -148,6 +148,19 @@ CREATE TABLE IF NOT EXISTS offsets (
 );
 """
 
+# What participants changed themselves during the study, see participant_changes.py
+CREATE_TABLE_PARTICIPANT_CHANGES = """
+CREATE TABLE IF NOT EXISTS participant_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    changed_at TEXT NOT NULL,
+    setting TEXT NOT NULL,       -- 'wakeup_time' or 'time_zone'
+    old_value TEXT,              -- wake-up time "HH:MM", or minutes the participant's clock is ahead
+    new_value TEXT NOT NULL,
+    to_report INTEGER NOT NULL   -- 1 until the group of the study team has been informed
+);
+"""
+
 CREATE_TABLE_PARTICIPANTS = """
 CREATE TABLE IF NOT EXISTS participants (
     chat_id INTEGER PRIMARY KEY,
@@ -329,6 +342,16 @@ AND state='open'
 ORDER BY date
 """
 
+SELECT_COMING_PROMPTS = f"""
+SELECT {PROMPT_COLUMNS}
+FROM prompts
+WHERE type IN ('DAILY', 'END')
+AND state='open'
+AND chat_id=?
+AND date>?
+ORDER BY date
+"""
+
 SELECT_OPEN_REMINDERS = f"""
 SELECT {PROMPT_COLUMNS}, prompts.reminder_date
 FROM prompts
@@ -356,6 +379,12 @@ WHERE prompt=?
 SET_PROMPT_STATE = """
 UPDATE prompts
 SET state=?, error=COALESCE(?, error)
+WHERE prompt=?
+"""
+
+MOVE_PROMPT = """
+UPDATE prompts
+SET date=?, state=?
 WHERE prompt=?
 """
 
@@ -529,6 +558,36 @@ WHERE chat_id=?
 # ============================================================
 # PARTICIPANTS
 # ============================================================
+
+INSERT_PARTICIPANT_CHANGE = """
+INSERT INTO participant_changes (chat_id, changed_at, setting, old_value, new_value, to_report)
+VALUES (?, ?, ?, ?, ?, ?)
+"""
+
+SELECT_PARTICIPANT_CHANGES = """
+SELECT participant_changes.*, participant_numbers.code AS participant_number
+FROM participant_changes
+LEFT JOIN participant_numbers ON participant_numbers.chat_id=participant_changes.chat_id
+ORDER BY participant_changes.id
+"""
+
+SET_PARTICIPANT_CHANGE_REPORTED = """
+UPDATE participant_changes
+SET to_report=0
+WHERE id=?
+"""
+
+SELECT_WAKEUP_TIME = """
+SELECT wakeup_time
+FROM participants
+WHERE chat_id=?
+"""
+
+SET_WAKEUP_TIME = """
+UPDATE participants
+SET wakeup_time=?
+WHERE chat_id=?
+"""
 
 UPSERT_PARTICIPANT = """
 INSERT INTO participants (

@@ -105,6 +105,14 @@ class ConfigValidator:
             error_list.append(ConfigProblem("E401", "subscription_deadline"))
         if config.problemReports is not None and not config.help.helpEnabled:
             error_list.append(ConfigProblem("E404", "problemReports"))
+        changes = config.participantChanges
+        for name, notify, is_on, notifies in (
+                ("wakeupTime", "notifyWakeupTime", changes.wakeupTime, changes.notifyWakeupTime),
+                ("timeZone", "notifyTimeZone", changes.timeZone, changes.notifyTimeZone)):
+            if notifies and not is_on:
+                error_list.append(ConfigProblem("E406", ("participantChanges", notify), setting=notify, needed=name))
+            elif notifies and (config.problemReports is None or config.problemReports.groupId is None):
+                error_list.append(ConfigProblem("E407", ("participantChanges", notify), setting=notify))
         for name in ("maxParticipants", "maxSendDelayMinutes", "participantNumberStart", "participantNumberPrefix",
                      "randomisationSeed"):
             value = getattr(config, name)

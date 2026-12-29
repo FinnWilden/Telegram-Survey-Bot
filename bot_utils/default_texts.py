@@ -27,7 +27,8 @@ from __future__ import annotations
 DEFAULT_LANGUAGE = "en"
 
 # The bot adds the expected format to subscribe_wakeup_time, subscribe_work_start and
-# subscribe_timezone, e.g. " (HH:MM)", and its own date and time to subscribe_timezone_confirm.
+# subscribe_timezone, e.g. " (HH:MM)", its own date and time to subscribe_timezone_confirm, and the
+# new values to wakeup_time_changed and time_zone_changed.
 # weekday_names are the buttons below subscribe_working_days, from Monday to Sunday.
 DEFAULT_TEXTS: dict[str, dict[str, str]] = {
     "en": {
@@ -46,6 +47,10 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "timezone_yes": "Yes",
         "timezone_no": "No",
         "subscribe_timezone": "Please tell me your current date and time in the format",
+        "wakeup_time_changed": "Your new wake-up time has been saved. It applies from the next time you wake up.",
+        "time_zone_changed": "Your date and time have been saved. From now on, the surveys come at the usual times on "
+                             "your clock.",
+        "change_cancel": "Cancel",
         "unsubscribe": "You will no longer get reminders for surveys.",
         "survey_reply": "Here is your survey link.",
         "survey_not_subscribed": "You are not subscribed yet. Please send /subscribe first.",
@@ -80,6 +85,11 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "timezone_yes": "Ja",
         "timezone_no": "Nein",
         "subscribe_timezone": "Bitte gib dein aktuelles Datum und deine aktuelle Uhrzeit ein, im Format",
+        "wakeup_time_changed": "Deine neue Aufwachzeit ist gespeichert. Sie gilt ab dem nächsten Mal, wenn du "
+                               "aufwachst.",
+        "time_zone_changed": "Dein Datum und deine Uhrzeit sind gespeichert. Die Umfragen kommen ab jetzt zu den "
+                             "gewohnten Zeiten auf deiner Uhr.",
+        "change_cancel": "Abbrechen",
         "unsubscribe": "Du bist abgemeldet und bekommst keine Umfragen mehr.",
         "survey_reply": "Hier ist dein Umfrage-Link.",
         "survey_not_subscribed": "Du bist noch nicht angemeldet. Bitte sende zuerst /subscribe.",
@@ -146,6 +156,8 @@ COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "en": {
         "subscribe": "Take part in the study",
         "survey": "Get a survey link",
+        "wakeup": "Change your wake-up time",
+        "timezone": "Change your time zone",
         "problem": "Report a technical problem",
         "help": "Show all commands",
         "unsubscribe": "Leave the study",
@@ -153,6 +165,8 @@ COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "de": {
         "subscribe": "Zur Studie anmelden",
         "survey": "Umfrage-Link anfordern",
+        "wakeup": "Aufwachzeit ändern",
+        "timezone": "Zeitzone ändern",
         "problem": "Technisches Problem melden",
         "help": "Alle Befehle anzeigen",
         "unsubscribe": "Von der Studie abmelden",
