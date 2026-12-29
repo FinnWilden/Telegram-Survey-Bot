@@ -174,6 +174,12 @@ CONFIGS = [
     base(participantChanges={"workingDays": True, "workStart": True}), base(participantChanges={"workStart": "x"}),
     {**schedule(**DAYS, weekdays="workingDays", times=["10:00"]), "participantChanges": {"workingDays": True, "workStart": True}},
     {**schedule(**DAYS, delayMinutesAfterWorkStart=5), "participantChanges": {"workingDays": True, "workStart": True}},
+    # messages without a link
+    *(base(**{"surveys": {**base()["surveys"], "daily": [{**base()["surveys"]["daily"][0], "url": False, **more}]}, **general})
+      for more, general in (
+          ({}, {}), ({"surveyCommand": True}, {}), ({"randomisation": {"mode": "send_or_skip", "probability": 0.5}}, {}),
+          ({"randomisation": {"mode": "parameter_only", "probability": 0.5}, "surveyCommand": True}, {}),
+          ({}, {"urlTemplate": "https://example.com/{survey}"}), ({}, {"conditions": {"count": 2}}))),
     # excluded dates
     *(base(excludedDates=value) for value in (
         {}, [], "x", ["2027-05-01"], {"dates": []}, {"dates": "2027-05-01"}, {"dates": ["2027-05-01", "2027-05-01"]},

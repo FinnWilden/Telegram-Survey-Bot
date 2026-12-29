@@ -200,7 +200,8 @@ PROMPT_COLUMNS = [
     Column("error", TEXT, text(
         "Latest problem while sending. With the status sent, a later attempt was successful.",
         "Letztes Problem beim Verschicken. Beim Status sent war ein späterer Versuch erfolgreich.")),
-    Column("url", TEXT, text("The complete link", "Der vollständige Link")),
+    Column("url", TEXT, text(
+        "The complete link; empty for a message without a link", "Der vollständige Link; leer bei einer Nachricht ohne Link")),
     Column("link_deleted_at", TIME, text(
         "When the bot deleted the link from the chat; empty if it is still there",
         "Wann der Bot den Link aus dem Chat gelöscht hat; leer, wenn er noch da ist")),

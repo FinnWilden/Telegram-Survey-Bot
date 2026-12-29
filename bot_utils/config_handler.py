@@ -182,10 +182,10 @@ class ConfigHandler:
         prompt_id: int | None = None,
         within: int | None = None,
         probability: float | None = None,
-    ) -> str:
+    ) -> str | None:
         """
         Return the link of a survey for a condition, with the values of the placeholders. Characters
-        with a special meaning in links are encoded in the values.
+        with a special meaning in links are encoded in the values. None for a message without a link.
 
         :param condition: the condition as stored in the database, i.e. numbered from 0
         :param participant_number: replaces {participant}, if the study uses participant numbers
@@ -194,6 +194,8 @@ class ConfigHandler:
         :param probability: replaces {probability}. Without a randomisation, both are empty.
         """
         url = survey.url_for(condition)
+        if url is None:
+            return None
         if PROMPT_PLACEHOLDER in url and prompt_id is None:
             raise ValueError("A prompt ID is required because the url contains '{prompt}'")
         if self.config.useParticipantNumbers and participant_number is None:

@@ -462,7 +462,7 @@ class DbHandler:
             connection.commit()
         return replace(prompt, within=within, probability=probability), True
 
-    def set_prompt_url(self, prompt_id: int, url: str) -> None:
+    def set_prompt_url(self, prompt_id: int, url: str | None) -> None:
         """
         Store the complete link of a prompt, right before it is sent.
         """

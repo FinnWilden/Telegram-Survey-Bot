@@ -307,7 +307,7 @@ class Survey:
     """
     name: str
     survey_type: SurveyType
-    url: list[str]                       # one url per condition, or one url for all conditions
+    url: list[str]                       # one url per condition, one for all conditions, or none ('url: false')
     message: str
     schedule: SurveySchedule | None = None   # None for start surveys
     linkDeletion: SurveyLinkDeletion = field(default_factory=SurveyLinkDeletion)
@@ -342,10 +342,12 @@ class Survey:
         """
         return SURVEY_KINDS[language][self.section.removeprefix("surveys.")] % self.name
 
-    def url_for(self, condition: int) -> str:
+    def url_for(self, condition: int) -> str | None:
         """
-        The url of a condition. A single url is used for every condition.
+        The url of a condition. A single url is used for every condition. None: a message without a link.
         """
+        if not self.url:
+            return None
         return self.url[condition] if len(self.url) > 1 else self.url[0]
 
 
@@ -390,7 +392,7 @@ class Surveys:
 
     @property
     def condition_count(self) -> int:
-        return max((len(survey.url) for survey in self.all()), default=1)
+        return max([1, *(len(survey.url) for survey in self.all())])
 
     @property
     def survey_command(self) -> Survey | None:
@@ -607,6 +609,13 @@ class _SurveyParser:
         url = entry.get("url", self.url_template)
         if url is None:
             self.error("E312")
+            return []
+        if url is False:   # only a message, e.g. one that is itself the intervention of a study
+            randomisation = entry.get("randomisation")
+            if entry.get("surveyCommand") is True:
+                self.error("E317", "url", setting="surveyCommand")
+            if isinstance(randomisation, dict) and randomisation.get("mode") == PARAMETER_ONLY:
+                self.error("E317", "url", setting="mode: parameter_only")
             return []
         urls = [url] if isinstance(url, str) else url
         if not isinstance(urls, list) or not urls or not all(map(RULES["url"].accepts, urls)):

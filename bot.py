@@ -877,7 +877,8 @@ def assign_number(chat_id: int) -> str:
 
 async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: bool = False) -> None:
     """
-    Sends the link of a prompt to its participant and stores this in the delivery protocol.
+    Sends the link of a prompt to its participant and stores this in the delivery protocol. With 'url: false',
+    it is only a message.
 
     :param survey: the survey whose link is sent. If it is sent instead of the prompt's own survey,
         the link is still deleted like one of that survey.
@@ -894,7 +895,8 @@ async def send_link(prompt: Prompt, survey: Survey, text: str, bot: Bot, again: 
     # start links are sent together, so older links are deleted once before all of them
     if again or prompt.kind != START:
         await delete_links_before_new_link([chat_id], planned_survey, bot=bot)
-    msg = await send_tracked_message(bot, chat_id, text, survey.link_type, KeyboardBuilder.generate_link_markup(url))
+    msg = await send_tracked_message(
+        bot, chat_id, text, survey.link_type, KeyboardBuilder.generate_link_markup(url) if url else None)
     logging.info(SEND_SURVEY.format(survey.describe(), chat_id))
 
     # the link has arrived, so a database problem must not lead to a second one

@@ -155,10 +155,10 @@ class ConfigValidator:
             return [
                 ConfigProblem("E421", survey_path(config.surveys, survey, "url"), name=survey.name, given=len(survey.url),
                               count=count)
-                for survey in config.surveys.all() if len(survey.url) not in (1, count)
+                for survey in config.surveys.all() if len(survey.url) not in (0, 1, count)
             ]
 
-        counts = {len(survey.url) for survey in config.surveys.all()} - {1}
+        counts = {len(survey.url) for survey in config.surveys.all()} - {0, 1}
         if len(counts) <= 1:
             return []
         details = ", ".join(
