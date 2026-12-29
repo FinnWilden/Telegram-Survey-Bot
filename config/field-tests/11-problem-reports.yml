@@ -68,7 +68,7 @@
 #  First, find the ID of the group (computer running the bot and one phone):
 #  [ ]  1. Create a new group in Telegram and add the bot to it, while the bot is running.
 #          -> The log says: "The bot is in the group '...' now. Its ID for
-#             'problemReports.groupId' is -...".
+#             'groupId' in the config is -...".
 #  [ ]  2. Stop the bot. Replace the line  problemReports: true  below with these lines, with
 #          the ID from the log:
 #              problemReports:
