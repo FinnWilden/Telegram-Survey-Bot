@@ -62,10 +62,13 @@ class ConnectionWatch:
     REPEAT_AFTER = timedelta(minutes=10)
     EXPLAIN_AGAIN_AFTER = timedelta(hours=1)   # with an unstable connection, one explanation is enough
 
-    def __init__(self, max_delay_minutes: int, now: Callable[[], datetime] = datetime.now) -> None:
+    def __init__(self, max_delay_minutes: int, now: Callable[[], datetime] = datetime.now,
+                 on_return: Callable[[datetime, datetime], None] | None = None) -> None:
         """
         :param max_delay_minutes: how late a survey link may be sent ('maxSendDelayMinutes')
+        :param on_return: called with the beginning and the end of a reported interruption
         """
+        self._on_return = on_return
         self._max_delay_minutes = max_delay_minutes
         self._now = now
         self._is_running = False
@@ -100,7 +103,10 @@ class ConnectionWatch:
 
     def connected(self) -> None:
         if self._lost_at is not None and self._reported_at is not None:
-            logging.info(CONNECTION_BACK.format(format_duration(self._now() - self._lost_at)))
+            now = self._now()
+            logging.info(CONNECTION_BACK.format(format_duration(now - self._lost_at)))
+            if self._on_return is not None:
+                self._on_return(self._lost_at, now)
         self._lost_at = self._reported_at = None
 
 

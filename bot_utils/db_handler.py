@@ -119,6 +119,7 @@ class DbHandler:
             self.create_table(connection, CREATE_TABLE_MESSAGES)
             self.create_table(connection, CREATE_TABLE_OFFSETS)
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_CHANGES)
+            self.create_table(connection, CREATE_TABLE_STATUS_UPDATES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANTS)
             self.create_table(connection, CREATE_TABLE_OUTBOUND_MESSAGES)
             self.create_table(connection, CREATE_TABLE_PARTICIPANT_NUMBERS)
@@ -441,7 +442,8 @@ class DbHandler:
         Store what happened to prompts that were not sent. Without an error text, an earlier one
         is kept.
         """
-        self._execute_many(SET_PROMPT_STATE, [(state.value, error, prompt_id) for prompt_id in prompt_ids])
+        now = self._timestamp_now()
+        self._execute_many(SET_PROMPT_STATE, [(state.value, error, now, prompt_id) for prompt_id in prompt_ids])
 
     def set_unknown_surveys_missed(self, known_surveys: list[str], date_str: str) -> None:
         """
@@ -451,8 +453,9 @@ class DbHandler:
         with self.create_connection() as connection:
             for row in connection.execute(SELECT_OPEN_SURVEYS).fetchall():
                 if row["survey"] not in known_surveys:
-                    connection.execute(SET_OPEN_PROMPTS_MISSED, (row["survey"], date_str))
-                    connection.execute(SET_OPEN_REMINDERS_MISSED, (row["survey"], date_str))
+                    values = (self._timestamp_now(), row["survey"], date_str)
+                    connection.execute(SET_OPEN_PROMPTS_MISSED, values)
+                    connection.execute(SET_OPEN_REMINDERS_MISSED, values)
             connection.commit()
 
     def set_prompt_resent(self, prompt_id: int, message_id: int) -> None:
@@ -516,11 +519,11 @@ class DbHandler:
         """
         Store what happened to the reminders of some prompts.
         """
+        now = self._timestamp_now()
         if state == DeliveryState.SENT:
-            now = self._timestamp_now()
             self._execute_many(SET_REMINDER_SENT, [(now, prompt_id) for prompt_id in prompt_ids])
         else:
-            self._execute_many(SET_REMINDER_STATE, [(state.value, prompt_id) for prompt_id in prompt_ids])
+            self._execute_many(SET_REMINDER_STATE, [(state.value, now, prompt_id) for prompt_id in prompt_ids])
 
     def set_reminder_answer(self, chat_id: int, prompt_id: int, answer: str) -> None:
         """
@@ -1021,6 +1024,62 @@ class DbHandler:
         """
         with self.create_connection() as connection:
             connection.execute(INSERT_PROBLEM_REPORT_ANSWER, (number, self._timestamp_now(), answer))
+
+    # ------------------------------------------------------------------
+    # Status updates for the study team
+    # ------------------------------------------------------------------
+
+    def get_status_time(self, kind: str) -> datetime | None:
+        """
+        Until when everything of a kind was reported to the group, or None before the first time.
+        """
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_STATUS_TIME, (kind,)).fetchone()
+        return None if row is None else datetime.fromisoformat(row["reported_until"]).astimezone().replace(tzinfo=None)
+
+    def set_status_time(self, kind: str, until: datetime) -> None:
+        self._execute(SET_STATUS_TIME, (kind, self._with_time_zone(until)))
+
+    @staticmethod
+    def _with_time_zone(value: datetime) -> str:
+        """
+        A time on the computer's clock, in the format of _timestamp_now()
+        """
+        return value.astimezone().isoformat(timespec="seconds")
+
+    def _period(self, since: datetime, until: datetime) -> dict[str, str]:
+        return {"since": self._with_time_zone(since), "until": self._with_time_zone(until)}
+
+    def get_study_events(self, since: datetime, until: datetime) -> dict:
+        """
+        How often something happened after 'since' and not later than 'until'.
+
+        :return: "subscribed" and "unsubscribed" (numbers), "links" (one dict per survey, in the order in
+            which they were sent), and "not_delivered", "withheld", "reminders" (survey -> number) and
+            "changes" (setting -> number)
+        """
+        period = self._period(since, until)
+        with self.create_connection() as connection:
+            events = dict(connection.execute(COUNT_SUBSCRIPTIONS_IN_PERIOD, period).fetchone())
+            events["links"] = [dict(row) for row in connection.execute(COUNT_LINKS_IN_PERIOD, period)]
+            for name, statement in COUNT_IN_PERIOD.items():
+                events[name] = dict(tuple(row) for row in connection.execute(statement, period))
+        return events
+
+    def get_undelivered(self, since: datetime, until: datetime) -> list[dict]:
+        """
+        The links and reminders that failed or were missed in a period.
+        """
+        with self.create_connection() as connection:
+            return [dict(row) for row in connection.execute(SELECT_UNDELIVERED, self._period(since, until))]
+
+    def get_coming_surveys(self, now: datetime) -> list[dict]:
+        """
+        The planned surveys, one row per survey and day: "survey", "people" and "first" (the earliest time).
+        """
+        with self.create_connection() as connection:
+            rows = connection.execute(SELECT_COMING_SURVEYS, (now.strftime(SURVEY_DATE_FORMAT),)).fetchall()
+        return [{**dict(row), "first": datetime.strptime(row["first"], SURVEY_DATE_FORMAT)} for row in rows]
 
     def get_outbound_messages(self) -> list[dict]:
         """

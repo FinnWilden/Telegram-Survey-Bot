@@ -197,6 +197,14 @@ const ConfigWizard = {
         if (config.problemReports.allowScreenshots === false) delete config.problemReports.allowScreenshots;
         if (!Object.keys(config.problemReports).length) config.problemReports = true;
       }
+      if (config.studyGroup === false) delete config.studyGroup;
+      if (isObject(config.studyGroup)) {
+        config.studyGroup = known(config.studyGroup, data.settings["studyGroup."], "studyGroup.");
+        for (const [name, value] of Object.entries(config.studyGroup)) {
+          if (value === (data.studyGroup[name] ?? null)) delete config.studyGroup[name];   // the default value
+        }
+        if (!Object.keys(config.studyGroup).length) config.studyGroup = true;
+      }
       // the placeholder in the links decides
       delete config.useParticipantNumbers;
       for (const name of data.switches) if (config[name] === false) delete config[name];
@@ -484,7 +492,8 @@ const ConfigWizard = {
       if ("separator" in exports && !accepts("analysisExport.separator", exports.separator)) add("E222", "analysisExport.separator");
       if ("adminIds" in exports && !(Array.isArray(exports.adminIds)
         && exports.adminIds.every((id) => accepts("analysisExport.adminIds", id)))) add("E223", "analysisExport.adminIds");
-      checkReports(config.problemReports, add);
+      checkReports(config, add);
+      checkStudyGroup(config, add);
       for (const name of data.settings["participantChanges."]) {
         if (typeof (config.participantChanges?.[name] ?? false) !== "boolean") {
           add("E204", ["participantChanges", name], { setting: `participantChanges.${name}`, default: "false" });
@@ -512,13 +521,31 @@ const ConfigWizard = {
       return problems;
     }
 
-    function checkReports(reports, add) {
+    const hasGroup = (block, name) => isObject(block) && accepts(`${name}.groupId`, block.groupId);
+
+    function checkReports(config, add) {
+      const reports = config.problemReports;
       if (reports === undefined || reports === true) return;
       if (!isObject(reports)) return void add("E224", "problemReports");
       if ("groupId" in reports && !accepts("problemReports.groupId", reports.groupId)) add("E225", "problemReports.groupId");
       if (typeof (reports.allowScreenshots ?? false) !== "boolean") {
         add("E204", "problemReports.allowScreenshots", { setting: "problemReports.allowScreenshots", default: "false" });
-      } else if (reports.allowScreenshots && !("groupId" in reports)) add("E405", "problemReports.allowScreenshots");
+      } else if (reports.allowScreenshots && !("groupId" in reports) && !hasGroup(config.studyGroup, "studyGroup")) {
+        add("E405", "problemReports.allowScreenshots");
+      }
+    }
+
+    function checkStudyGroup(config, add) {
+      const group = config.studyGroup;
+      if (group === undefined) return;
+      if (group !== true && !isObject(group)) return void add("E226", "studyGroup");
+      for (const name of Object.keys(data.studyGroup)) {
+        if (group[name] === undefined) continue;
+        const rule = `studyGroup.${name}` in data.rules ? `studyGroup.${name}` : "studyGroup.*";
+        if (!accepts(rule, group[name])) add(data.rules[rule].code, ["studyGroup", name], { setting: `studyGroup.${name}`, default: "true" });
+      }
+      const wrong = [group, config.problemReports].some((block) => isObject(block) && "groupId" in block);
+      if (!wrong) add("E408", "studyGroup");
     }
 
     function checkConditions(config, add) {

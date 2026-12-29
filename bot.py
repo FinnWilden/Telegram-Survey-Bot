@@ -50,6 +50,7 @@ from telegram.ext import (
     ApplicationBuilder,
     BaseHandler,
     CallbackQueryHandler,
+    ChatMemberHandler,
     CommandHandler,
     ContextTypes,
     ConversationHandler,
@@ -94,6 +95,7 @@ from bot_utils.startup_errors import (
     report_problems,
     wait_before_window_closes,
 )
+from bot_utils.study_group import TOLD_TO_GROUP, StudyGroup, log_group_id
 from bot_utils.time_util import MAX_TIME_OFFSET_SECONDS, TELEGRAM_DELETE_LIMIT, TimeUtil
 from bot_utils.weekdays import format_weekdays, split_weekday_names
 from bot_utils.logging_strings import *
@@ -165,7 +167,11 @@ DELETION_JOB_ID = "link-deletion"
 ANALYSIS_JOB_ID = "analysis-export"
 PROBLEM_JOB_ID = "problem-reports"
 PROBLEM_CHECK_SECONDS = 60       # reports that did not reach the group of the study team, old buttons
-BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID}  # kept when a new survey is started
+STUDY_GROUP_JOB_ID = "study-group"
+STUDY_GROUP_CHECK_SECONDS = 60   # status updates that are due
+STOP_MESSAGE_SECONDS = 5         # how long the end of the bot may wait for the message to the group
+# kept when a new survey is started
+BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID, STUDY_GROUP_JOB_ID}
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
 # Survey link types of older versions, before survey links were stored as "<type>:<survey name>";
@@ -204,6 +210,7 @@ db_handler: DbHandler
 application: Application
 application_loop: AbstractEventLoop | None = None
 problem_reports: ProblemReports | None = None    # None: participants cannot report problems
+study_group: StudyGroup | None = None            # None: the bot tells the study team nothing
 dashboard_task: asyncio.Task[None] | None = None
 dashboard_stop_event: asyncio.Event | None = None
 
@@ -248,7 +255,7 @@ def init_application() -> Application:
     architecture. The bot instance, request handling and polling lifecycle are
     managed by the Application.
     """
-    watch = ConnectionWatch(config_handler.config.maxSendDelayMinutes)
+    watch = ConnectionWatch(config_handler.config.maxSendDelayMinutes, on_return=connection_is_back)
     return (
         ApplicationBuilder()
         .application_class(SurveyApplication, {"connection_watch": watch})
@@ -256,9 +263,18 @@ def init_application() -> Application:
         .request(WatchedRequest(watch, connection_pool_size=200))
         .get_updates_request(WatchedRequest(watch, connection_pool_size=1))
         .post_init(post_init)
+        .post_stop(post_stop)
         .post_shutdown(post_shutdown)
         .build()
     )
+
+
+def connection_is_back(lost_at: datetime, back_at: datetime) -> None:
+    """
+    Called after an interruption of the connection to Telegram.
+    """
+    if study_group is not None:
+        study_group.connection_is_back(lost_at, back_at)
 
 
 def init_scheduler() -> BackgroundScheduler:
@@ -279,7 +295,14 @@ def init_handlers(app: Application) -> None:
     """
     Initializes all handlers for the bot.
     """
-    global problem_reports
+    global problem_reports, study_group
+
+    # before all others, so /status does not count as a command of participants
+    study_settings = config_handler.config.studyGroup
+    study_group = None if study_settings is None else StudyGroup(study_settings, config_handler.config, db_handler)
+    if study_group is not None:
+        study_group.register(app)
+    app.add_handler(ChatMemberHandler(log_group_id, ChatMemberHandler.MY_CHAT_MEMBER))
 
     settings = config_handler.config.problemReports
     problem_reports = None if settings is None else ProblemReports(
@@ -413,6 +436,8 @@ async def post_init(app: Application) -> None:
     await register_commands(app.bot)
     if problem_reports is not None:
         await problem_reports.check_group(app.bot)
+    if study_group is not None:
+        await study_group.start(app.bot, None if file_handler is None else Path(file_handler.baseFilename).name)
 
     logging.info("Start scheduler...")
     scheduler.start()
@@ -459,6 +484,18 @@ async def register_commands(bot: Bot) -> None:
         await bot.set_my_commands(menu_commands(own_menu), scope=BotCommandScopeAllPrivateChats())
     except TelegramError as err:   # the bot also works without the menu
         logging.warning(COMMANDS_NOT_REGISTERED.format(err))
+
+
+async def post_stop(app: Application) -> None:
+    """
+    Called by PTB when the bot stops, while it can still send messages.
+    """
+    if study_group is None:
+        return
+    try:
+        await asyncio.wait_for(study_group.stop(app.bot), STOP_MESSAGE_SECONDS)
+    except asyncio.TimeoutError:
+        logging.debug("Could not tell the group in time that the bot stops")
 
 
 async def post_shutdown(_: Application) -> None:
@@ -570,7 +607,26 @@ def schedule_notifications() -> None:
             coalesce=True,
         )
 
+    if study_group is not None:
+        scheduler.add_job(
+            update_study_group,
+            "interval",
+            seconds=STUDY_GROUP_CHECK_SECONDS,
+            id=STUDY_GROUP_JOB_ID,
+            next_run_time=datetime.now(),
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
     schedule_analysis_export()
+
+
+def update_study_group() -> None:
+    """
+    Sends the status updates that are due to the group of the study team. Called by APScheduler.
+    """
+    submit_async(study_group.catch_up(application.bot))
 
 
 def check_problem_reports() -> None:
@@ -1679,7 +1735,8 @@ async def deliver(
             problem = "database problem"
             continue
         except LookupError as err:  # e.g. the number of conditions was reduced during the study
-            logging.error("Can't send %s to %d, because it does not fit the config any more: %s", what, chat_id, err)
+            logging.error("Can't send %s to %d, because it does not fit the config any more: %s", what, chat_id, err,
+                          extra=TOLD_TO_GROUP)
             store_state([prompt], DeliveryState.FAILED, error_text(err))
             continue
         except NetworkError as err:
@@ -1690,13 +1747,14 @@ async def deliver(
                 waiting.append(prompt)
                 network_errors += 1
                 continue
-            logging.error("Telegram refused %s for %d: %s", what, chat_id, err)
+            logging.error("Telegram refused %s for %d: %s", what, chat_id, err, extra=TOLD_TO_GROUP)
             store_state([prompt], DeliveryState.FAILED, error_text(err))
         except Forbidden as err:
-            logging.error("Can't send %s to %d because the bot is blocked or forbidden: %s", what, chat_id, err)
+            logging.error("Can't send %s to %d because the bot is blocked or forbidden: %s", what, chat_id, err,
+                          extra=TOLD_TO_GROUP)
             store_state([prompt], DeliveryState.FAILED, error_text(err))
         except TelegramError as err:
-            logging.error("Telegram error while sending %s to %d: %s", what, chat_id, err)
+            logging.error("Telegram error while sending %s to %d: %s", what, chat_id, err, extra=TOLD_TO_GROUP)
             store_state([prompt], DeliveryState.FAILED, error_text(err))
         else:
             sent.append(prompt)
@@ -1759,7 +1817,7 @@ def retry_or_give_up(
 
     logging.error(SEND_MISSED.format(
         what, date_str, len(chat_ids), config_handler.config.maxSendDelayMinutes,
-        ", ".join(map(str, chat_ids))))
+        ", ".join(map(str, chat_ids))), extra=TOLD_TO_GROUP)
     store_state(waiting, DeliveryState.MISSED)
 
 

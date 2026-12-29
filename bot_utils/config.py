@@ -51,6 +51,7 @@ from bot_utils.randomisation import (
     SurveyRandomisation,
     read_probabilities,
 )
+from bot_utils.study_group import StudyGroupSettings, group_id_of, parse_study_group
 from bot_utils.weekdays import WORKING_DAYS, parse_weekdays
 
 
@@ -1043,6 +1044,7 @@ class Config:
     analysisExport: AnalysisExport | dict | None = None
     problemReports: ProblemReportSettings | dict | bool | None = None   # None: participants cannot report problems
     participantChanges: ParticipantChanges | dict | None = None   # commands to change the own times, all off by default
+    studyGroup: StudyGroupSettings | dict | bool | None = None    # None: the bot tells the study team nothing
     linkDeletionSettings: InitVar[dict | None] = None     # older configs, see _read_former_block
 
     def __post_init__(self, linkDeletionSettings: dict | None) -> None:
@@ -1077,11 +1079,19 @@ class Config:
             self.analysisExport = parse_analysis_export(self.analysisExport, errors)
 
         if not isinstance(self.problemReports, ProblemReportSettings):
-            self.problemReports = parse_problem_reports(self.problemReports, errors)
+            self.problemReports = parse_problem_reports(self.problemReports, errors, group_id_of(self.studyGroup))
 
         if not isinstance(self.participantChanges, ParticipantChanges):
             self.participantChanges = ParticipantChanges(**_with_defaults(
                 "participantChanges", self.participantChanges, asdict(ParticipantChanges()), errors))
+
+        if not isinstance(self.studyGroup, StudyGroupSettings):
+            self.studyGroup = parse_study_group(self.studyGroup, errors)
+        if self.studyGroup is not None and self.studyGroup.groupId is None:
+            self.studyGroup.groupId = self.problemReports.groupId if self.problemReports else None
+            if self.studyGroup.groupId is None and not any(
+                    problem.code in ("E225", "E227") for problem in errors):
+                errors.append(ConfigProblem("E408", "studyGroup"))
 
         if not isinstance(self.conditions, Conditions):
             self.conditions = parse_conditions(self.conditions, errors)
@@ -1261,6 +1271,7 @@ KNOWN_SETTINGS = {
     "analysisExport.": [setting.name for setting in fields(AnalysisExport)],
     "problemReports.": [setting.name for setting in fields(ProblemReportSettings)],
     "participantChanges.": [setting.name for setting in fields(ParticipantChanges)],
+    "studyGroup.": [setting.name for setting in fields(StudyGroupSettings)],
     "conditions.": [setting.name for setting in fields(Conditions)],
     f"{FORMER_BLOCK}.": FORMER_BLOCK_KEYS,
 }

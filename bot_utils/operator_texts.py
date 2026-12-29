@@ -327,6 +327,97 @@ OPERATOR_TEXTS: dict[str, OperatorTexts] = {
     ),
 }
 
+# Messages in the group of the study team, see study_group.py. "one|several" are the words for 1 and for other numbers.
+STUDY_GROUP_TEXTS: dict[str, dict[str, str]] = {
+    "en": {
+        "time": "%H:%M",
+        "date_time": "%Y-%m-%d %H:%M",
+        "people": "person|people",
+        "links": "link|links",
+        "times": "time|times",
+        "errors": "error|errors",
+        "command_status": "How the study is going",
+        "started": "The bot was started.",
+        "stopped": "The bot was stopped. No surveys are sent until it is started again.",
+        "interruption": "The bot had no connection to Telegram from {} to {}. It sent the links of this time afterwards, "
+                        "if they were not more than {} minutes late.",
+        "log_errors": "⚠️ The log shows {} since {} that this group is not told about in detail. Please look into the "
+                      "file {}.",
+        "summary": "Status at {} (since {})",
+        "subscribed": "Subscribed: {}, {} active now",
+        "unsubscribed": "Unsubscribed: {}",
+        "survey": "'{}'",
+        "sent": "'{}' sent to {}",
+        "sent_several": "'{}': {} sent to {}",
+        "no_errors": "no errors",
+        "failed": "{} not delivered",
+        "withheld": "'{}' not sent because of the randomisation: {}",
+        "reminders": "Reminder of '{}' sent to {}",
+        "changed_wakeup_time": "Wake-up time changed: {}",
+        "changed_time_zone": "Time zone changed: {}",
+        "undelivered": "Not delivered",
+        "undelivered_link": "'{}', planned for {}, to {}: {}",
+        "undelivered_reminder": "Reminder of '{}', planned for {}, to {}: {}",
+        "and_more": "and {} more",
+        "reason_missed": "Reason: it could not be sent within {} minutes, e.g. because the bot was not running or had no "
+                         "connection.",
+        "reason_blocked": "Reason: the person blocked the bot or deleted their account. Further links to this person are "
+                          "not reported here one by one.",
+        "reason_other": "Reason: {}",
+        "state": "Status at {}",
+        "running_since": "The bot has been running since {}.",
+        "people_state": "Participants: {} active, {} finished, {} unsubscribed",
+        "today": "Today so far:",
+        "nothing_today": "No links sent today so far.",
+        "planned_today": "Still planned for today:",
+        "planned": "'{}' to {}, from {} on",
+        "next": "Next survey: '{}', {}",
+    },
+    "de": {
+        "time": "%H:%M",
+        "date_time": "%d.%m.%Y, %H:%M",
+        "people": "Person|Personen",
+        "links": "Link|Links",
+        "times": "Mal|Mal",
+        "errors": "Fehler|Fehler",
+        "command_status": "Wie die Studie läuft",
+        "started": "Der Bot wurde gestartet.",
+        "stopped": "Der Bot wurde beendet. Bis er wieder läuft, werden keine Umfragen verschickt.",
+        "interruption": "Der Bot hatte von {} bis {} keine Verbindung zu Telegram. Links aus dieser Zeit hat er danach "
+                        "verschickt, wenn sie höchstens {} Minuten zu spät waren.",
+        "log_errors": "⚠️ Im Log stehen {} seit {}, über die hier nichts Genaueres steht. Bitte sieh in die Datei {}.",
+        "summary": "Stand {} (seit {})",
+        "subscribed": "Angemeldet: {}, jetzt {} aktiv",
+        "unsubscribed": "Abgemeldet: {}",
+        "survey": "„{}“",
+        "sent": "„{}“ an {} verschickt",
+        "sent_several": "„{}“: {} an {} verschickt",
+        "no_errors": "keine Fehler",
+        "failed": "{} nicht zugestellt",
+        "withheld": "„{}“ wegen der Zufallsziehung nicht verschickt: {}",
+        "reminders": "Erinnerung an „{}“ an {} verschickt",
+        "changed_wakeup_time": "Aufwachzeit geändert: {}",
+        "changed_time_zone": "Zeitzone geändert: {}",
+        "undelivered": "Nicht zugestellt",
+        "undelivered_link": "„{}“, geplant für {}, an {}: {}",
+        "undelivered_reminder": "Erinnerung an „{}“, geplant für {}, an {}: {}",
+        "and_more": "und {} weitere",
+        "reason_missed": "Grund: Es ging nicht innerhalb von {} Minuten, z. B. weil der Bot nicht lief oder keine "
+                         "Verbindung hatte.",
+        "reason_blocked": "Grund: Die Person hat den Bot blockiert oder ihr Konto gelöscht. Weitere Links an sie werden "
+                          "hier nicht einzeln gemeldet.",
+        "reason_other": "Grund: {}",
+        "state": "Stand {}",
+        "running_since": "Der Bot läuft seit {}.",
+        "people_state": "Teilnehmende: {} aktiv, {} fertig, {} abgemeldet",
+        "today": "Heute bisher:",
+        "nothing_today": "Heute wurden noch keine Links verschickt.",
+        "planned_today": "Heute noch geplant:",
+        "planned": "„{}“ an {}, ab {}",
+        "next": "Nächste Umfrage: „{}“, {}",
+    },
+}
+
 # Problem reports in the Telegram group of the study team, see problem_reports.py
 PROBLEM_GROUP_TEXTS: dict[str, dict[str, str]] = {
     "en": {

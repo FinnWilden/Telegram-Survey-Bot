@@ -259,7 +259,25 @@ Possible causes:
 
 'problemReports.groupId' must be the ID of a Telegram group, a negative number such as -1001234567890.
 
-**How to fix it:** To find it, write problemReports: true, start the bot and add it to the group: the log then shows the ID.
+**How to fix it:** To find it, start the bot without this setting and add it to the group: the log then shows the ID.
+
+### E226
+
+'studyGroup' must be a block with the setting 'groupId', indented below it.
+
+**How to fix it:** The bot then tells this Telegram group of the study team how the study is going.
+
+### E227
+
+'studyGroup.groupId' must be the ID of a Telegram group, a negative number such as -1001234567890.
+
+**How to fix it:** To find it, start the bot without this setting and add it to the group: the log then shows the ID.
+
+### E228
+
+'studyGroup.statusMinutes' must be a whole number greater than 0.
+
+**How to fix it:** At least this many minutes are between two summaries in the group, e.g. 30.
 
 ### E231
 
@@ -642,6 +660,12 @@ The subscription start date is after the subscription deadline.
 'problemReports.allowScreenshots' needs 'problemReports.groupId'.
 
 **How to fix it:** Screenshots are only passed on to the group and not stored. Add the group, or remove the setting.
+
+### E408
+
+'studyGroup' needs the ID of the Telegram group of the study team.
+
+**How to fix it:** Add 'groupId' to the block 'studyGroup' or 'problemReports'. To find the ID, start the bot without this block and add it to the group: the log then shows it.
 
 ### E411
 

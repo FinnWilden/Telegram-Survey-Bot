@@ -1,9 +1,11 @@
+import functools
 from datetime import datetime
 
 import pytest
 
 from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import Config
+from bot_utils.db_handler import DbHandler
 
 @pytest.fixture
 def config_dict():
@@ -130,3 +132,32 @@ def no_overview_files_from_tests(monkeypatch):
     bot_module = sys.modules.get("bot")
     if bot_module is not None:
         monkeypatch.setattr(bot_module, "overview_exporter", None, raising=False)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def one_ssl_context_for_all_tests():
+    """
+    Reading the certificates takes a third of a second for every bot, although no test connects to
+    a server that needs them.
+    """
+    from httpx._transports import default
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(default, "create_ssl_context", functools.lru_cache(default.create_ssl_context))
+    yield
+    patch.undo()
+
+
+@pytest.fixture(autouse=True)
+def fast_database(monkeypatch):
+    """
+    The test databases do not have to survive a power failure, so SQLite does not wait for the disk.
+    """
+    create_connection = DbHandler.create_connection
+
+    def create_fast_connection():
+        connection = create_connection()
+        connection.execute("PRAGMA synchronous=OFF")
+        return connection
+
+    monkeypatch.setattr(DbHandler, "create_connection", staticmethod(create_fast_connection))

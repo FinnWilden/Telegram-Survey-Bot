@@ -64,13 +64,17 @@ CREATE TABLE IF NOT EXISTS prompts (
     probability REAL,
     draw INTEGER,
     drawn_at TEXT,
-    sent_survey TEXT
+    sent_survey TEXT,
+    state_at TEXT,             -- when 'state' changed to something else than 'sent'
+    reminder_state_at TEXT
 );
 """
 
 # Columns added after the table was first created
 PROMPT_MIGRATION_COLUMNS = {
     "drawn_at": "ALTER TABLE prompts ADD COLUMN drawn_at TEXT",
+    "state_at": "ALTER TABLE prompts ADD COLUMN state_at TEXT",
+    "reminder_state_at": "ALTER TABLE prompts ADD COLUMN reminder_state_at TEXT",
 }
 
 CREATE_INDEXES_PROMPTS = [
@@ -377,7 +381,7 @@ WHERE prompt=?
 
 SET_PROMPT_STATE = """
 UPDATE prompts
-SET state=?, error=COALESCE(?, error)
+SET state=?, error=COALESCE(?, error), state_at=?
 WHERE prompt=?
 """
 
@@ -414,7 +418,7 @@ WHERE prompt=?
 
 SET_REMINDER_STATE = """
 UPDATE prompts
-SET reminder_state=?
+SET reminder_state=?, reminder_state_at=?
 WHERE prompt=?
 """
 
@@ -440,7 +444,7 @@ OR reminder_state='open'
 
 SET_OPEN_PROMPTS_MISSED = """
 UPDATE prompts
-SET state='missed'
+SET state='missed', state_at=?
 WHERE state='open'
 AND survey=?
 AND date<=?
@@ -448,7 +452,7 @@ AND date<=?
 
 SET_OPEN_REMINDERS_MISSED = """
 UPDATE prompts
-SET reminder_state='missed'
+SET reminder_state='missed', reminder_state_at=?
 WHERE reminder_state='open'
 AND survey=?
 AND reminder_date<=?
@@ -849,6 +853,85 @@ SET_DRAW = """
 UPDATE prompts
 SET draw=?, probability=?, drawn_at=?
 WHERE prompt=?
+"""
+
+# ============================================================
+# Status updates for the study team, see study_group.py
+# ============================================================
+
+# Until when everything of a kind ('summary' or 'errors') was reported to the group
+CREATE_TABLE_STATUS_UPDATES = """
+CREATE TABLE IF NOT EXISTS status_updates (
+    kind TEXT PRIMARY KEY,
+    reported_until TEXT NOT NULL
+);
+"""
+
+SELECT_STATUS_TIME = "SELECT reported_until FROM status_updates WHERE kind=?"
+
+SET_STATUS_TIME = "INSERT OR REPLACE INTO status_updates (kind, reported_until) VALUES (?, ?)"
+
+
+def _in_period(column: str) -> str:
+    # datetime() also compares times before and after the change to daylight saving time correctly
+    return f"(datetime({column}) > datetime(:since) AND datetime({column}) <= datetime(:until))"
+
+
+COUNT_SUBSCRIPTIONS_IN_PERIOD = f"""
+SELECT COUNT(CASE WHEN {_in_period('subscribed_at')} THEN 1 END) AS subscribed,
+    COUNT(CASE WHEN {_in_period('unsubscribed_at')} THEN 1 END) AS unsubscribed
+FROM subscriptions
+"""
+
+COUNT_LINKS_IN_PERIOD = f"""
+SELECT COALESCE(sent_survey, survey) AS survey, COUNT(*) AS links, COUNT(DISTINCT chat_id) AS people
+FROM prompts
+WHERE state='sent' AND {_in_period('sent_at')}
+GROUP BY COALESCE(sent_survey, survey)
+ORDER BY MIN(sent_at), MIN(id)
+"""
+
+# Each of these returns a name and a number
+COUNT_IN_PERIOD = {
+    "not_delivered": f"SELECT survey, COUNT(*) FROM prompts WHERE state IN ('failed', 'missed') "
+                     f"AND {_in_period('state_at')} GROUP BY survey ORDER BY MIN(id)",
+    "withheld": f"SELECT survey, COUNT(*) FROM prompts WHERE state='withheld' "
+                f"AND {_in_period('state_at')} GROUP BY survey ORDER BY MIN(id)",
+    "reminders": f"SELECT survey, COUNT(DISTINCT chat_id) FROM prompts WHERE reminder_state='sent' "
+                 f"AND {_in_period('reminder_sent_at')} GROUP BY survey ORDER BY MIN(id)",
+    "changes": f"SELECT setting, COUNT(DISTINCT chat_id) FROM participant_changes "
+               f"WHERE {_in_period('changed_at')} GROUP BY setting",
+}
+
+# failed_before: an earlier link of the same subscription already failed, so the group knows about it
+SELECT_UNDELIVERED = f"""
+SELECT 'link' AS what, prompts.survey, prompts.date, prompts.state, prompts.error, prompts.chat_id,
+    participant_numbers.code AS participant_number,
+    EXISTS (
+        SELECT 1 FROM prompts AS earlier
+        WHERE earlier.chat_id=prompts.chat_id
+        AND earlier.subscription=prompts.subscription
+        AND earlier.state='failed'
+        AND datetime(earlier.state_at) <= datetime(:since)
+    ) AS failed_before
+FROM prompts
+LEFT JOIN participant_numbers ON prompts.chat_id=participant_numbers.chat_id
+WHERE prompts.state IN ('failed', 'missed') AND {_in_period('prompts.state_at')}
+UNION ALL
+SELECT 'reminder', prompts.survey, prompts.reminder_date, prompts.reminder_state, NULL, prompts.chat_id,
+    participant_numbers.code, 0
+FROM prompts
+LEFT JOIN participant_numbers ON prompts.chat_id=participant_numbers.chat_id
+WHERE prompts.reminder_state IN ('failed', 'missed') AND {_in_period('prompts.reminder_state_at')}
+ORDER BY 3, 2, 7
+"""
+
+SELECT_COMING_SURVEYS = """
+SELECT survey, MIN(date) AS first, COUNT(DISTINCT chat_id) AS people
+FROM prompts
+WHERE state='open' AND type IN ('DAILY', 'END') AND date>?
+GROUP BY survey, substr(date, 1, 10)
+ORDER BY MIN(date)
 """
 
 # ============================================================
