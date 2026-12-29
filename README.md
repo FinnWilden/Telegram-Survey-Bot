@@ -285,7 +285,7 @@ surveys:
 
 * Every survey has a unique `name` (letters, digits, `-` and `_`), which appears in
   the log, the operator console and the export files.
-* `url` is one url for all conditions, or a list with one url per condition. Without a `url`, the
+* `url` is one url for all conditions, or a list with one url per condition. `url: false` sends only the message, without a link. Without a `url`, the
   survey uses the [`urlTemplate`](#placeholders-in-survey-links).
 * Daily and end surveys need a `schedule`; each survey chooses its own time model: `surveyDays`
   or `dates`, and `times`, `delayMinutesAfterWakeup` or
@@ -479,13 +479,15 @@ surveys:
       message: "Time for a short survey."
 ```
 
-| `mode` | w = 1 | w = 0 |
-|--------|-------|-------|
-| `"choose"` | This survey | The survey named in `alternative` |
-| `"send_or_skip"` | This survey | Nothing is sent, but the decision point is recorded (status `withheld`) |
-| `"parameter_only"` | This survey | This survey; the survey tool shows the other version because of `{within}` in the url |
+| `mode` | w = 1 | w = 0 | The intervention is |
+|--------|-------|-------|---------------------|
+| `"choose"` | This survey | The survey named in `alternative` | the notification itself |
+| `"send_or_skip"` | This survey | Nothing is sent, but the decision point is recorded (status `withheld`) | the notification itself |
+| `"parameter_only"` | This survey | This survey; the survey tool shows the other version because of `{within}` in the url | behind the link |
 
 * There is no default mode, because the choice depends on the design of the study.
+* Every survey has its own `randomisation`, so one study can use several modes. Their draws are independent.
+* With `url: false`, a survey is only a message without a link, e.g. a tip that is itself the intervention.
 * `probability` is a number from 0 to 1. With several conditions, give one number for everybody, or
   one for **every** condition.
 * Every draw is independent of the earlier ones and is made at the actual sending time, after the random

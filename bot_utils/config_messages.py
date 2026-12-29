@@ -474,9 +474,11 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
     ),
     "E312": _message(
         ("'url' is missing. It is the link to the survey.",
-         "For example: url: \"https://...\". Instead, you can write one 'urlTemplate' for all surveys."),
+         "For example: url: \"https://...\". Instead, you can write one 'urlTemplate' for all surveys. For a message "
+         "without a link, write url: false."),
         ("'url' fehlt. Das ist der Link zur Umfrage.",
-         "Zum Beispiel: url: \"https://...\". Stattdessen kannst du eine 'urlTemplate' für alle Umfragen schreiben."),
+         "Zum Beispiel: url: \"https://...\". Stattdessen kannst du eine 'urlTemplate' für alle Umfragen schreiben. "
+         "Für eine Nachricht ohne Link schreibe url: false."),
     ),
     "E313": _message(
         ("'url' must be a link in quotes, or a list with one link per condition.", "For example: url: \"https://...\"."),
@@ -496,6 +498,12 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
     "E316": _message(
         ("'surveyCommand' is only available for daily surveys.", "Remove it here."),
         ("'surveyCommand' gibt es nur für tägliche Umfragen.", "Entferne die Einstellung hier."),
+    ),
+    "E317": _message(
+        ("With url: false, participants only get a message, but '%setting%' needs a link.",
+         "Add the link as 'url', or remove '%setting%'."),
+        ("Mit url: false bekommen Teilnehmende nur eine Nachricht, aber '%setting%' braucht einen Link.",
+         "Ergänze den Link als 'url', oder entferne '%setting%'."),
     ),
     "E320": _message(
         ("'randomisation' is only available for daily surveys.", "Remove it here."),

@@ -427,7 +427,7 @@ const ConfigWizard = {
 
     // -- example links ---------------------------------------------------------------------------------
 
-    const urlsOf = (config, survey) => asList(survey.url ?? config.urlTemplate ?? []);
+    const urlsOf = (config, survey) => (survey.url === false ? [] : asList(survey.url ?? config.urlTemplate ?? []));
     const allSurveys = (config) => SECTIONS.flatMap((section) =>
       (config.surveys[section] ?? []).map((survey, index) => ({ survey, section, path: ["surveys", section, index] })));
 
@@ -445,10 +445,11 @@ const ConfigWizard = {
 
     /**
      * Like ConfigHandler.get_url. values: {participant, prompt, within, probability}; condition from 0.
-     * CODE1 stands for a code that the bot will generate.
+     * CODE1 stands for a code that the bot will generate. null: a message without a link.
      */
     function link(config, survey, condition, values) {
       const urls = urlsOf(config, survey);
+      if (!urls.length) return null;
       const replacements = {
         "{survey}": survey.name,
         "{condition}": config.conditions ? config.conditions.codes?.[condition] || `CODE${condition + 1}` : condition,
@@ -593,6 +594,10 @@ const ConfigWizard = {
       else if (!accepts("name", survey.name)) add("E311", "name", { maximum: data.limits.surveyName });
       const url = survey.url ?? config.urlTemplate;
       if (url === undefined) add("E312");
+      else if (url === false) {
+        if (survey.surveyCommand === true) add("E317", "url", { setting: "surveyCommand" });
+        if (survey.randomisation?.mode === "parameter_only") add("E317", "url", { setting: "mode: parameter_only" });
+      }
       else if (survey.url !== undefined && !(asList(url).length && asList(url).every((item) => accepts("url", item)))) add("E313", "url");
       if (survey.message === undefined) add("E314", "message", { setting: "message" });
       else if (!accepts("message", survey.message)) add("E315", "message", { setting: "message" });

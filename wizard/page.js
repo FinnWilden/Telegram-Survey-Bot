@@ -42,6 +42,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     reallyRemove: ["Remove the survey '%name%'?", "Die Umfrage '%name%' entfernen?"],
     name: ["Name", "Name"], nameHelp: ["Only for you: letters, digits, - and _", "Nur für dich: Buchstaben, Ziffern, - und _"],
     message: ["Message with the link", "Nachricht mit dem Link"],
+    noUrl: ["Only a message, without a link", "Nur eine Nachricht, ohne Link"],
+    noUrlHelp: ["For example a tip that is the intervention itself", "Zum Beispiel ein Tipp, der selbst die Intervention ist"],
+    noLink: ["no link", "kein Link"],
     url: ["Link to the survey", "Link zur Umfrage"], urlCondition: ["Link for condition %n%", "Link für Bedingung %n%"],
     ownUrl: ["This survey has its own link", "Diese Umfrage hat einen eigenen Link"],
     urlPerCondition: ["Another link for every condition", "Ein anderer Link für jede Bedingung"],
@@ -76,6 +79,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     command: ["Participants can request this link with /survey", "Teilnehmende können diesen Link mit /survey anfordern"],
     draw: ["Draw at random at every date (micro-randomized trial)", "Bei jedem Termin zufällig ziehen (mikro-randomisierte Studie)"],
     drawHelp: ["The bot draws w = 1 or w = 0 for each person and date.", "Der Bot zieht für jede Person und jeden Termin w = 1 oder w = 0."],
+    modeHelp: ["Is the message itself your intervention? Then choose one of the first two. Does the intervention come only behind the link? Then choose the third.",
+      "Ist schon die Nachricht deine Intervention? Dann nimm eine der ersten beiden. Kommt die Intervention erst hinter dem Link? Dann nimm die dritte."],
     mode: ["What happens?", "Was passiert?"],
     choose: ["w = 1: this survey, w = 0: an alternative survey", "w = 1: diese Umfrage, w = 0: eine alternative Umfrage"],
     sendOrSkip: ["w = 1: this survey, w = 0: nothing is sent", "w = 1: diese Umfrage, w = 0: nichts wird gesendet"],
@@ -443,7 +448,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     const count = wizard.conditionCount(config);
     const several = Array.isArray(survey.url);
     const options = { read: (value) => value, type: "url", placeholder: "https://...", extra: chips(survey.randomisation || path[1] === "alternative") };
-    const parts = [];
+    const parts = [check([...where, "none"], t("noUrl"), { help: t("noUrlHelp"), checked: survey.url === false,
+      change: (none) => set(where, none ? false : config.urlTemplate === undefined ? "" : undefined) })];
+    if (survey.url === false) return parts;
     if (config.urlTemplate !== undefined) {
       parts.push(check(where, t("ownUrl"), { checked: survey.url !== undefined, change: (own) => { set(where, own ? config.urlTemplate : undefined); } }));
       if (survey.url === undefined) return parts;
@@ -536,7 +543,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
             if (!config.surveys.alternative?.length) (config.surveys.alternative ??= []).push(newSurvey("alternative"));
             set(at("alternative"), config.surveys.alternative[0].name);
           }
-        }),
+        }, t("modeHelp")),
       draws.mode === "choose" && choice(at("alternative"), t("alternativeSurvey"), [["", t("pleaseChoose")], ...names.map((name) => [name, name])],
         draws.alternative ?? "", (name) => set(at("alternative"), name || undefined)),
       numbers.length > 1 && check([...at("probability"), "several"], t("perCondition"), { checked: several,
@@ -753,7 +760,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         const link = wizard.link(config, survey, condition, {
           participant, prompt: 48150623, within: draws ? Number(section !== "alternative") : undefined,
           probability: draws ? wizard.asList(draws.probability)[condition] ?? wizard.asList(draws.probability)[0] : undefined });
-        return h("tr", {}, h("td", {}, condition ? "" : survey.name), several && h("td", {}, String(name)), h("td", { class: "link" }, link));
+        return h("tr", {}, h("td", {}, condition ? "" : survey.name), several && h("td", {}, String(name)), h("td", { class: "link" }, link ?? `(${t("noLink")})`));
       })))));
   }
 
