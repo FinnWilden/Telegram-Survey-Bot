@@ -234,7 +234,7 @@ async def test_subscribing_again_with_time_zones(tmp_path, config_dict, monkeypa
     for hours in (0, 2):
         context = study.context()
         await bot.subscribe(study.update(101), context)
-        local_time = (datetime.now() + timedelta(hours=hours)).strftime("%Y.%m.%d-%H:%M")
+        local_time = (datetime.now() + timedelta(hours=hours)).strftime("%d.%m.%Y %H:%M")
         await bot.subscribe_timezone(study.update(101, local_time), context)
         assert study.db_handler.is_already_subscribed(101)
         assert abs(study.db_handler.get_time_offset(101) - hours * 3600) <= 60

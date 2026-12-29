@@ -92,8 +92,8 @@
 #
 #  All testers are probably in the same time zone as the bot. So tester B
 #  PRETENDS that their clock is 10 minutes behind: tester B always types the
-#  current time MINUS 10 minutes. Tester A types the real time. With more
-#  testers, split them into A and B.
+#  current time MINUS 10 minutes. Tester A confirms or types the real time. With
+#  more testers, split them into A and B.
 #  Real time zones differ by 15 minutes or more, mostly by whole hours, e.g.
 #  1 hour between Berlin and London. The bot calculates both in the same way;
 #  with 10 minutes, the test is over sooner.
@@ -103,15 +103,23 @@
 #          -> "Sorry, I cannot do anything with this message. ...", because
 #             helpEnabled is false.
 #  [ ]  2. Sends /subscribe.
-#          -> The bot asks for the current date and time (YYYY.MM.DD-HH:MM).
-#  [ ]  3. Types something wrong, e.g. "10:00" without the date.
-#          -> The bot asks again.
-#  [ ]  4. Types the date and time, e.g. at 10:00 on 9 December 2026:
-#            tester A:  2026.12.09-10:00   (the real time)
-#            tester B:  2026.12.09-09:50   (10 minutes behind)
+#          -> "Is this the date and time on your clock right now?" with the
+#             date and time of the computer and the buttons Yes and No.
+#  [ ]  3. tester A:  taps Yes.
 #          -> The bot asks for the wake-up time (HH:MM).
-#          Send it within the same minute: the bot compares it with its own
-#          clock when it receives the message.
+#          tester B:  taps No.
+#          -> The bot asks for the current date and time (DD.MM.YYYY HH:MM) and
+#             shows an example.
+#  [ ]  4. Only tester B:
+#          - types something wrong, e.g. "10:00" without the date.
+#            -> The bot asks again.
+#          - types the date and time 10 minutes behind, e.g. at 10:00 on
+#            9 December 2026:  09.12.2026 09:50
+#            -> The bot asks for the wake-up time (HH:MM).
+#            Send it within the same minute: the bot compares it with its own
+#            clock when it receives the message.
+#          Release v3.0.0 has no buttons: it asks everyone for the date and time,
+#          in the format YYYY.MM.DD-HH:MM (tester A: 2026.12.09-10:00).
 #  [ ]  5. Types the wake-up time, as the current time on THEIR clock:
 #            tester A:  10:00
 #            tester B:  09:50
@@ -192,8 +200,9 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
-# true: the bot asks every participant for their current date and time and
-# sends all surveys at the configured times on the participant's clock.
+# true: the bot asks every participant whether their clock shows the same time
+# as the computer. If not, it asks for their current date and time. It sends all
+# surveys at the configured times on the participant's clock.
 useTimeZoneCalculation: true
 
 # -----------------------------------------------------------------------------

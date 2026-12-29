@@ -19,6 +19,7 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, time
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,10 @@ if TYPE_CHECKING:
     from bot_utils.config import SurveySchedule
 
 FIVE_MINUTES_SECONDS = 300
+MAX_TIME_OFFSET_SECONDS = 26 * 60 * 60 + FIVE_MINUTES_SECONDS   # time zones range from UTC-12 to UTC+14
+LOCAL_TIME = re.compile(
+    r"(?P<date>\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))[\s,-]+"
+    r"(?P<hour>\d{1,2})[:.](?P<minute>\d{2})(?:\s*Uhr)?", re.IGNORECASE)
 TELEGRAM_DELETE_LIMIT = timedelta(hours=48)   # bots cannot delete older messages
 
 
@@ -246,6 +251,32 @@ class TimeUtil:
             [date],
             time_settings,
         )
+
+    @staticmethod
+    def format_local_time(moment: datetime) -> str:
+        """
+        The date and time as participants see and type it, e.g. "29.12.2026 12:00".
+        """
+        return moment.strftime("%d.%m.%Y %H:%M")
+
+    @staticmethod
+    def parse_local_time(text: str) -> datetime | None:
+        """
+        Reads the date and time a participant typed: "29.12.2026 12:00", also with a year of two
+        digits, a comma or "-" in between, or "Uhr" at the end. The bot asked for "2026.12.29-12:00" up to v3.0.0, and
+        the texts of a config may still say so.
+
+        :return: the date and time, or None if the text is something else
+        """
+        match = LOCAL_TIME.fullmatch(text.strip())
+        if match is None:
+            return None
+        date_text = match["date"]
+        date_format = "%Y.%m.%d" if date_text.index(".") == 4 else "%d.%m.%Y" if date_text[-3] != "." else "%d.%m.%y"
+        try:
+            return datetime.strptime(f"{date_text} {match['hour']}:{match['minute']}", f"{date_format} %H:%M")
+        except ValueError:   # e.g. 31.02.2027 or 25:00
+            return None
 
     @staticmethod
     def get_time_offset(participant_datetime: datetime) -> int:

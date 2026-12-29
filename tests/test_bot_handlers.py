@@ -12,6 +12,7 @@ from conftest import survey_entry
 from bot_utils.bot_enums import SurveyType
 from bot_utils.config import Config
 from bot_utils.prompts import REQUEST, Prompt
+from bot_utils.time_util import TimeUtil
 
 
 def test_default_config_path_for_frozen_app_is_next_to_executable(monkeypatch, tmp_path):
@@ -50,11 +51,9 @@ def context(mock_message):
 
 @pytest.fixture
 def update():
+    message = SimpleNamespace(text="06:30", message_id=555)
     return SimpleNamespace(
-        effective_chat=SimpleNamespace(id=123),
-        message=SimpleNamespace(text="06:30", message_id=555),
-        callback_query=None,
-    )
+        effective_chat=SimpleNamespace(id=123), effective_message=message, message=message, callback_query=None)
 
 
 def handler_config(config_dict, **overrides):
@@ -303,7 +302,8 @@ async def test_all_questions_are_asked_before_anything_is_planned(
         config_dict, surveys=WAKEUP_SURVEYS, useTimeZoneCalculation=True)
 
     assert await bot.subscribe(update, context) == bot.TIMEZONE_STATE
-    update.message.text = datetime.now().strftime("%Y.%m.%d-%H:%M")
+    asked = TimeUtil.format_local_time(datetime.now())
+    update.message.text = asked
     assert await bot.subscribe_timezone(update, context) == bot.TIME_STATE
     mock_schedule_util.add_new_subscriber.assert_not_called()
 
@@ -314,7 +314,7 @@ async def test_all_questions_are_asked_before_anything_is_planned(
     chat_id, condition, _, wakeup_time, *_ = mock_schedule_util.add_new_subscriber.call_args.args
     assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 1, "06:30")
     assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
-        "Timezone? (YYYY.MM.DD-HH:MM)", "Wakeup time? (HH:MM)", "start message"]
+        f"Same time?\n{asked}", "Wakeup time? (HH:MM)", "start message"]
 
 
 @pytest.mark.asyncio

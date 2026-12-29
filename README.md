@@ -193,7 +193,7 @@ are only in the file when a study uses them:
 | `withinCodes` | invented by the bot | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
-| `useTimeZoneCalculation` | `false` | Asks for the participant's local time and sends surveys on their clock |
+| `useTimeZoneCalculation` | `false` | Asks whether the participant's clock shows the same time as the computer, otherwise for their date and time, and sends surveys on their clock |
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
 | `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
 | `maxSendDelayMinutes` | `15` | See [Late survey links](#late-survey-links) |

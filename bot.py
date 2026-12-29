@@ -65,7 +65,12 @@ from bot_utils.config_handler import ConfigFileException, ConfigHandler
 from bot_utils.config_warnings import find_warnings
 from bot_utils.connection import ConnectionWatch, WatchedRequest, confirm_tap, is_connection_error
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
-from bot_utils.default_texts import COMMAND_DESCRIPTIONS, EXPORT_COMMAND_HELP, GROUP_COMMAND_ANSWERS
+from bot_utils.default_texts import (
+    COMMAND_DESCRIPTIONS,
+    EXPORT_COMMAND_HELP,
+    GROUP_COMMAND_ANSWERS,
+    TIMEZONE_FORMATS,
+)
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
@@ -88,7 +93,7 @@ from bot_utils.startup_errors import (
     report_problems,
     wait_before_window_closes,
 )
-from bot_utils.time_util import TELEGRAM_DELETE_LIMIT, TimeUtil
+from bot_utils.time_util import MAX_TIME_OFFSET_SECONDS, TELEGRAM_DELETE_LIMIT, TimeUtil
 from bot_utils.weekdays import format_weekdays, split_weekday_names
 from bot_utils.logging_strings import *
 
@@ -173,10 +178,13 @@ SEND_RETRY_SECONDS = 30
 NETWORK_ERRORS_BEFORE_PAUSE = 3  # in a row; then the connection is down and the round is stopped
 delayed_dates: set[tuple[str, str]] = set()   # (job ID, date) already reported as delayed, to do this only once
 
-TIMEZONE_STATE = 0
+TIMEZONE_STATE = 0         # "Is this the time on your clock?"
 TIME_STATE = 1
 WORKING_DAYS_STATE = 3
 WORK_START_STATE = 4
+TIMEZONE_INPUT_STATE = 5   # after "No": the participant types the date and time
+TIMEZONE_DATA = "TIMEZONE_"      # start of the data of these buttons, then "yes_" or "no_" and the time of the question
+TIMEZONE_QUESTION_SECONDS = 300  # after that, the time in the question is too old to be confirmed
 WORKING_DAYS_DATA = "WORKDAY_"  # start of the data of the buttons for the working days
 CHOSEN_WORKING_DAYS = "chosen_working_days"    # user_data: the weekdays with a check mark, until "Done"
 TIME_REGEX = r"^(0[0-9]|1[0-9]|2[0-3]|[0-9]):[0-5][0-9]$"
@@ -300,10 +308,16 @@ def init_handlers(app: Application) -> None:
 
     if next_question({}) is not None:
         states: dict[int, list[BaseHandler]] = {}
+        # The buttons are entry points, too: if the bot was restarted in the middle of a subscription,
+        # it begins again.
+        entry_points: list[BaseHandler] = [subscribe_handler]
 
         if config_handler.config.useTimeZoneCalculation:
-            regex_str = r"^\d{4}\.(0?[1-9]|1[012])\.(0?[1-9]|[12][0-9]|3[01])\-(0\d|1\d|2\d|\d):[0-5]\d$"
-            states[TIMEZONE_STATE] = [MessageHandler(filters.Regex(regex_str), subscribe_timezone)]
+            buttons = f"^{TIMEZONE_DATA}"
+            typed = MessageHandler(filters.TEXT, subscribe_timezone)
+            states[TIMEZONE_STATE] = [CallbackQueryHandler(confirm_timezone, pattern=buttons), typed]
+            states[TIMEZONE_INPUT_STATE] = [typed]
+            entry_points.append(CallbackQueryHandler(restart_subscription, pattern=buttons))
 
         if config_handler.config.asks_wakeup_time:
             states[TIME_STATE] = [MessageHandler(filters.Regex(TIME_REGEX), subscribe_wakeup_time)]
@@ -311,11 +325,9 @@ def init_handlers(app: Application) -> None:
         if config_handler.config.surveys.uses_work_start:
             states[WORK_START_STATE] = [MessageHandler(filters.Regex(TIME_REGEX), subscribe_work_start)]
 
-        entry_points: list[BaseHandler] = [subscribe_handler]
         if config_handler.config.surveys.uses_working_days:
             buttons = f"^{WORKING_DAYS_DATA}"
             states[WORKING_DAYS_STATE] = [CallbackQueryHandler(subscribe_working_days, pattern=buttons)]
-            # the bot was restarted in the middle of a subscription, so it begins again
             entry_points.append(CallbackQueryHandler(restart_subscription, pattern=buttons))
 
         with warnings.catch_warnings():
@@ -325,7 +337,10 @@ def init_handlers(app: Application) -> None:
                 ConversationHandler(
                     entry_points=entry_points,
                     states=states,
-                    fallbacks=[MessageHandler(filters.ALL, subscribe_wakeup_time_fallback)],
+                    fallbacks=[
+                        MessageHandler(filters.ALL, subscribe_wakeup_time_fallback),
+                        CallbackQueryHandler(ignore_old_button, pattern=f"^({TIMEZONE_DATA}|{WORKING_DAYS_DATA})"),
+                    ],
                 )
             )
     else:
@@ -934,14 +949,25 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     Asks a question of the subscription. The bot adds the expected format to the text.
     """
     texts = config_handler.config.texts
+    asked_at = datetime.now()
+    now = TimeUtil.format_local_time(asked_at)
+    timezone_format = TIMEZONE_FORMATS[config_handler.config.language].format(now)
     log_msg, text = {
-        TIMEZONE_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} (YYYY.MM.DD-HH:MM)"),
+        TIMEZONE_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone_confirm}\n{now}"),
+        TIMEZONE_INPUT_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} {timezone_format}"),
         TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)"),
         WORKING_DAYS_STATE: (SUBSCRIPTION_WORKING_DAYS, texts.subscribe_working_days),
         WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)"),
     }[state]
     context.user_data["subscribe_state"] = state
-    buttons = working_days_markup(context) if state == WORKING_DAYS_STATE else None
+    buttons = None
+    if state == WORKING_DAYS_STATE:
+        buttons = working_days_markup(context)
+    elif state == TIMEZONE_STATE:
+        buttons = KeyboardBuilder.generate_choice_markup({
+            f"{TIMEZONE_DATA}yes_{int(asked_at.timestamp())}": texts.timezone_yes,
+            f"{TIMEZONE_DATA}no_{int(asked_at.timestamp())}": texts.timezone_no,
+        })
     await subscribe_ask(context, chat_id, log_msg, text, buttons)
     return state
 
@@ -1002,7 +1028,10 @@ def remember_subscribe_answer(update: Update) -> None:
     deleted together with the questions.
     """
     db_handler.insert_message_id(
-        update.effective_chat.id, update.message.message_id, SurveyType.SUBSCRIBE, subscription_question_delete_time()
+        update.effective_chat.id,
+        update.effective_message.message_id,   # a corrected (edited) message is an answer, too
+        SurveyType.SUBSCRIBE,
+        subscription_question_delete_time(),
     )
 
 
@@ -1041,13 +1070,48 @@ async def answer_command_in_group(update: Update, context: ContextTypes.DEFAULT_
         GROUP_COMMAND_ANSWERS[config_handler.config.language].format(context.bot.username))
 
 
+async def confirm_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles the buttons below the time of the computer: "Yes" means that the participant's clock shows
+    the same time, after "No" the participant types the date and time.
+    """
+    query = update.callback_query
+    chat_id = update.effective_chat.id
+    texts = config_handler.config.texts
+    await confirm_tap(query)
+
+    answer, asked_at = query.data.removeprefix(TIMEZONE_DATA).split("_")
+    if answer == "no":
+        await edit_question(query, text=f"{query.message.text}\n→ {texts.timezone_no}")
+        return await ask_question(context, chat_id, TIMEZONE_INPUT_STATE)
+
+    if datetime.now().timestamp() - int(asked_at) > TIMEZONE_QUESTION_SECONDS:
+        # In another time zone, a clock may show the time of the question by now.
+        await edit_question(query, reply_markup=None)
+        return await ask_question(context, chat_id, TIMEZONE_STATE)
+
+    await edit_question(query, text=f"{query.message.text}\n→ {texts.timezone_yes}")
+    return await store_time_offset(context, chat_id, 0)
+
+
 async def subscribe_timezone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
-    Handles the user's current local time and calculates the time offset.
+    Handles the date and time on the participant's clock, typed after "No" or instead of a button.
+    Asks again if this is no date and time, or none that is possible anywhere in the world right now.
     """
     chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-    offset = TimeUtil.get_time_offset(datetime.strptime(update.message.text, "%Y.%m.%d-%H:%M"))
+    local_time = TimeUtil.parse_local_time(update.effective_message.text)
+    offset = None if local_time is None else TimeUtil.get_time_offset(local_time)
+    if offset is None or abs(offset) > MAX_TIME_OFFSET_SECONDS:
+        return await ask_question(context, chat_id, context.user_data["subscribe_state"])
+    return await store_time_offset(context, chat_id, offset)
+
+
+async def store_time_offset(context: ContextTypes.DEFAULT_TYPE, chat_id: int, offset: int) -> int:
+    """
+    Stores how many seconds the participant's clock is ahead of the computer's and goes on.
+    """
     logging.info(SUBSCRIPTION_TIMEZONE_DELTA.format(chat_id, offset))
     db_handler.insert_time_offset(chat_id, offset)
 
@@ -1061,7 +1125,7 @@ async def subscribe_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TY
     """
     chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-    wakeup_time: time = TimeUtil.get_time_from_str(update.message.text)
+    wakeup_time: time = TimeUtil.get_time_from_str(update.effective_message.text)
     logging.info(SUBSCRIPTION_WAKEUP_TIME.format(chat_id, wakeup_time))
     context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[TIME_STATE] = wakeup_time
     return await continue_subscription(context, chat_id)
@@ -1073,7 +1137,7 @@ async def subscribe_work_start(update: Update, context: ContextTypes.DEFAULT_TYP
     """
     chat_id = update.effective_chat.id
     remember_subscribe_answer(update)
-    work_start: time = TimeUtil.get_time_from_str(update.message.text)
+    work_start: time = TimeUtil.get_time_from_str(update.effective_message.text)
     logging.info(SUBSCRIPTION_GOT_WORK_START.format(chat_id, work_start))
     context.user_data.setdefault(SUBSCRIPTION_ANSWERS, {})[WORK_START_STATE] = work_start
     return await continue_subscription(context, chat_id)
@@ -1127,11 +1191,21 @@ async def edit_question(query: CallbackQuery, text: str | None = None,
 async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
     Handles a button of a subscription that is not running any more, e.g. because the bot was
-    restarted: the subscription begins again.
+    restarted: the subscription begins again. After the subscription, nothing happens; a button was
+    tapped twice then.
     """
     await confirm_tap(update.callback_query)
+    if db_handler.is_already_subscribed(update.effective_chat.id):
+        return ConversationHandler.END
     await edit_question(update.callback_query, reply_markup=None)
     return await subscribe(update, context)
+
+
+async def ignore_old_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Handles a button of a question that is already answered, e.g. because it was tapped twice.
+    """
+    await confirm_tap(update.callback_query)
 
 
 async def complete_subscription(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> None:
