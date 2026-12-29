@@ -189,6 +189,8 @@ CONFIGS = [
         {"dates": ["2027-05-01"], "messageDaysBefore": 2, "messageTime": "07:30"}, {"dates": ["2027-05-01"], "messageDaysBefore": 1},
         {"dates": ["2027-05-01"], "message": " ", "messageDaysBefore": 0}, {"dates": ["2027-05-01"], "messageDaysBefore": "1"})),
     base(analysisExport={"dailyTime": "03:00", "separator": ",", "adminIds": [5]}),
+    base(analysisExport={"excel": True}), base(analysisExport={"excel": "x"}),
+    base(studyGroup={"groupId": -5, "dataExport": True}), base(studyGroup={"groupId": -5, "dataExport": 1}),
     base(analysisExport={"dailyTime": "3", "separator": "|", "adminIds": [-5]}), base(analysisExport={"adminIds": 5}),
     # conditions
     *(base(conditions=value) for value in (

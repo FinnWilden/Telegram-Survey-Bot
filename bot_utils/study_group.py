@@ -21,7 +21,8 @@ The Telegram group of the study team: the setting 'studyGroup'.
 The bot tells the group how the study is going, so nobody has to sit at the computer: problems at once,
 everything else as a summary with at least 'statusMinutes' between two of them. If nothing happened, it
 stays silent. The command /status shows the current state at any time. If the setting
-'unsubscribeParticipants' is on, the group can also end the participation of single people.
+'unsubscribeParticipants' is on, the group can also end the participation of single people, and with
+'dataExport' it can request the files for the data analysis.
 
 Everything comes from the database, so nothing gets lost when the connection is interrupted or the bot is
 restarted. The messages contain participant numbers, never names or Telegram IDs.
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
 STATUS_COMMAND = "status"
 UNSUBSCRIBE_COMMAND = "unsubscribe"
 ALLOW_COMMAND = "allow"
+EXPORT_COMMAND = "export"
 UNSUBSCRIBE_BUTTON = "GROUP_UNSUBSCRIBE"   # data of the buttons below the question
 KEEP_BUTTON = "GROUP_KEEP"
 
@@ -108,6 +110,8 @@ class StudyGroupSettings:
     startAndStop: bool = True     # the bot was started or stopped
     # everybody in the group can end the participation of single people
     unsubscribeParticipants: bool = False
+    # everybody in the group can request the files for the data analysis
+    dataExport: bool = False
 
     @property
     def has_summary(self) -> bool:
@@ -228,6 +232,8 @@ class StudyGroup:
         commands = [STATUS_COMMAND]
         if self.settings.unsubscribeParticipants:
             commands += [UNSUBSCRIBE_COMMAND, ALLOW_COMMAND]
+        if self.settings.dataExport:
+            commands.append(EXPORT_COMMAND)
         return [BotCommand(command, self.texts[f"command_{command}"]) for command in commands]
 
     async def start(self, bot: Bot, log_file: str | None = None) -> None:

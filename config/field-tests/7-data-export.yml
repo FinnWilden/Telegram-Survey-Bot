@@ -6,7 +6,8 @@
 #
 #  WHAT YOU WILL SEE
 #    - a different prompt ID ({prompt}) in every link, next to the participant number
-#    - the files participants.csv, prompts.csv, problem_reports.csv and codebook.csv
+#    - the files participants.csv, prompts.csv, problem_reports.csv and codebook.csv, and
+#      study_data.xlsx with all of them as sheets
 #    - three ways to get them: a command on the computer, /export in Telegram and
 #      automatically once a day
 #    - unsubscribing deletes nothing any more
@@ -89,6 +90,8 @@
 #          enter, all in one line:
 #            python bot.py config/local-7-data-export.yml --export analysis
 #          -> "Wrote the files for the data analysis to analysis"
+#          Precompiled version on Windows: drag your copy of this file onto Export-Data.bat
+#          -> the folder "analysis" opens.
 #  [ ]  6. Open analysis/prompts.csv with Excel: one row per link. Check that
 #          - "url" is the link the testers got, and "prompt" its ID,
 #          - "sent_at" is the time it arrived,
@@ -99,6 +102,7 @@
 #          status "unsubscribed" and a time in "unsubscribed_at". No file contains a
 #          Telegram ID or a name.
 #  [ ]  8. analysis/codebook.csv explains every column.
+#  [ ]  9. analysis/study_data.xlsx has one sheet per table with the same data.
 #
 #  If something does not happen as described, note the step and keep the file of
 #  this run in the "log" folder. Every start of the bot creates a new file there.
@@ -110,11 +114,11 @@
 #  a) Files in Telegram: find out your own Telegram ID (press p in the operator
 #     console after you subscribed; it is the first column), enter it in adminIds
 #     below, remove the # in front of the line and restart the bot (answer y).
-#     [ ] /export sends you the four files. Other testers who send /export get the
-#         answer to unknown messages.
+#     [ ] /export sends you a ZIP file with all files. Other testers who send /export get
+#         the answer to unknown messages.
 #
 #  b) Daily files: set dailyTime to a time a few minutes from now and restart.
-#     [ ] The folder export/analysis/<today> with the four files appears.
+#     [ ] The folder export/analysis/<today> with all files appears.
 #
 #  c) Subscribe again after unsubscribing.
 #     [ ] The participant number is the same. In prompts.csv, the new links have the
@@ -153,6 +157,7 @@ problemReports: true
 analysisExport:
   dailyTime: "03:00"              # every day at this time into export/analysis/<date>/
   separator: ";"                  # between the columns: ";" (default), "," or "\t" (tab)
+  excel: true                     # also one Excel file with all tables
   # adminIds: [123456789]         # Telegram IDs of people who may use /export
 
 # -----------------------------------------------------------------------------

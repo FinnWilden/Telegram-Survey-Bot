@@ -109,6 +109,7 @@ RULES: dict[str, Rule] = {
     "randomisationSeed": Rule("E217"),
     "analysisExport.dailyTime": Rule("E221", TIME),
     "analysisExport.separator": Rule("E222", CHOICE, choices=EXPORT_SEPARATORS),
+    "analysisExport.excel": Rule("E204", BOOLEAN),
     "analysisExport.adminIds": Rule("E223", minimum=1),
     "problemReports.groupId": Rule("E225", maximum=-1),
     "problemReports.allowScreenshots": Rule("E204", BOOLEAN),

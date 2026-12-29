@@ -7,6 +7,7 @@ import re
 from datetime import datetime, time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from zipfile import ZipFile
 
 import pytest
 import yaml
@@ -19,6 +20,7 @@ import bot_utils.db_handler as db_module
 from bot_utils.analysis_export import (
     CODEBOOK_COLUMNS,
     CODEBOOK_FILE,
+    EXCEL_FILE,
     PARTICIPANTS_FILE,
     PROMPTS_FILE,
     AnalysisExporter,
@@ -27,6 +29,8 @@ from bot_utils.analysis_export import (
 from bot_utils.codebook import PARTICIPANT_COLUMNS, PROMPT_COLUMNS
 from bot_utils.config import AnalysisExport, Config, parse_analysis_export
 from bot_utils.default_texts import LANGUAGES
+from bot_utils.study_group import StudyGroupSettings
+from test_excel_file import read_excel
 from test_participant_number_flow import END_REMINDER, Study
 
 ISO_WITH_ZONE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d")
@@ -340,10 +344,47 @@ async def test_only_the_named_people_can_use_the_export_command(study):
     context = SimpleNamespace(bot=SimpleNamespace(send_document=AsyncMock()))
     await handler.callback(command(ALICE), context)
 
-    calls = context.bot.send_document.call_args_list
-    assert [call.kwargs["filename"] for call in calls] == [PARTICIPANTS_FILE, PROMPTS_FILE, CODEBOOK_FILE]
-    assert {call.kwargs["chat_id"] for call in calls} == {ALICE}
-    assert len(read(calls[0].kwargs["document"])) == 1
+    [call] = context.bot.send_document.call_args_list
+    assert call.kwargs["chat_id"] == ALICE
+    assert re.fullmatch(r"study-data_\d{4}-\d\d-\d\d_\d\d-\d\d\.zip", call.kwargs["filename"])
+    with ZipFile(io.BytesIO(call.kwargs["document"])) as archive:
+        assert archive.namelist() == [PARTICIPANTS_FILE, PROMPTS_FILE, CODEBOOK_FILE]
+        assert len(read(archive.read(PARTICIPANTS_FILE))) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data_export", [False, True])
+async def test_the_group_of_the_study_team_can_request_the_files(study, data_export):
+    config = study.config_handler.config
+    config.studyGroup = StudyGroupSettings(groupId=-5, dataExport=data_export)
+    handlers = [handler for handler in export_handlers(study) if handler.check_update(command(BOB, "group"))]
+    try:
+        assert len(handlers) == data_export
+        assert ("export" in [entry.command for entry in bot.study_group.commands()]) == data_export
+        if not data_export:
+            return
+        assert not handlers[0].check_update(command(BOB))   # not in a private chat
+
+        context = SimpleNamespace(bot=SimpleNamespace(send_document=AsyncMock()))
+        await handlers[0].callback(command(BOB, "group"), context)
+        assert context.bot.send_document.call_args.kwargs["chat_id"] == -5
+    finally:
+        bot.study_group = None
+
+
+def test_the_excel_file_has_one_sheet_per_table(study):
+    study.db_handler.register_participant(BOB, 0)
+    assert EXCEL_FILE not in exporter(study).contents()
+
+    study.config_handler.config.analysisExport.excel = True
+    files = exporter(study).contents()
+    sheets = read_excel(files[EXCEL_FILE])
+
+    assert list(sheets) == ["participants", "prompts", "codebook"]
+    [person] = read(files[PARTICIPANTS_FILE])
+    assert list(sheets["participants"][0].values()) == list(person)
+    assert sheets["participants"][1]["A"] == person["participant"]
+    assert len(sheets["codebook"]) == len(read(files[CODEBOOK_FILE])) + 1
 
 
 # ----------------------------------------------------------------------------
@@ -352,19 +393,22 @@ async def test_only_the_named_people_can_use_the_export_command(study):
 
 
 def test_settings_have_defaults(config_dict):
-    assert Config(**config_dict()).analysisExport == AnalysisExport(dailyTime=None, separator=";", adminIds=[])
+    assert Config(**config_dict()).analysisExport == AnalysisExport(
+        dailyTime=None, separator=";", excel=False, adminIds=[])
 
 
 def test_settings_are_read(config_dict):
-    config = Config(**config_dict(analysisExport={"dailyTime": "03:05", "separator": ",", "adminIds": [ALICE]}))
+    config = Config(**config_dict(
+        analysisExport={"dailyTime": "03:05", "separator": ",", "excel": True, "adminIds": [ALICE]}))
 
-    assert config.analysisExport == AnalysisExport(dailyTime=time(3, 5), separator=",", adminIds=[ALICE])
+    assert config.analysisExport == AnalysisExport(dailyTime=time(3, 5), separator=",", excel=True, adminIds=[ALICE])
 
 
 @pytest.mark.parametrize("block, message", [
     ({"dailyTime": 180}, "dailyTime"),       # 03:00 without quotes in YAML
     ({"dailyTime": "25:00"}, "dailyTime"),
     ({"separator": "|"}, "separator"),
+    ({"excel": "yes"}, "excel"),
     ({"adminIds": 123}, "adminIds"),
     ({"adminIds": ["@name"]}, "adminIds"),
     ({"adminIds": [True]}, "adminIds"),

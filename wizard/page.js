@@ -129,6 +129,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     groupChanges: ["Summary: what participants changed themselves, e.g. wake-up times", "Zusammenfassung: was Teilnehmende selbst geändert haben, z. B. Aufwachzeiten"],
     groupErrors: ["At once: links that did not arrive and other errors", "Sofort: nicht zugestellte Links und andere Fehler"],
     groupStartAndStop: ["At once: the bot was started or stopped", "Sofort: Der Bot wurde gestartet oder beendet"],
+    groupExport: ["The group can request the study data", "Die Gruppe kann die Studiendaten anfordern"],
+    groupExportHelp: ["With the command /export. The bot then sends a ZIP file to the group. It has no Telegram IDs, but all survey links and problem reports, so check your data protection concept first.",
+      "Mit dem Befehl /export. Der Bot schickt dann eine ZIP-Datei in die Gruppe. Sie enthält keine Telegram-IDs, aber alle Umfrage-Links und Problemmeldungen. Prüfe deshalb vorher dein Datenschutzkonzept."],
     groupUnsubscribe: ["The group can unsubscribe single participants", "Die Gruppe kann einzelne Teilnehmende abmelden"],
     groupUnsubscribeHelp: ["With the command /unsubscribe and the participant number. Everybody in the group can do this.",
       "Mit dem Befehl /unsubscribe und der Teilnehmernummer. Das können alle in der Gruppe."],
@@ -162,6 +165,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     export: ["Files for the data analysis", "Dateien für die Datenauswertung"],
     dailyTime: ["Write them every day at", "Jeden Tag schreiben um"], dailyTimeHelp: ["Empty: only when you ask for them (--export)", "Leer: nur wenn du sie anforderst (--export)"],
     separator: ["Separator of the columns", "Trennzeichen der Spalten"], semicolon: ["Semicolon (opens in Excel)", "Semikolon (öffnet sich in Excel)"], comma: ["Comma", "Komma"], tab: ["Tab", "Tabulator"],
+    excel: ["Also write an Excel file with all tables", "Zusätzlich eine Excel-Datei mit allen Tabellen schreiben"],
+    excelHelp: ["One sheet per table. Participant numbers keep their zeros at the beginning.", "Ein Blatt pro Tabelle. Teilnehmernummern behalten ihre Nullen am Anfang."],
     adminIds: ["Telegram IDs that may use /export", "Telegram-IDs, die /export verwenden dürfen"], idsHelp: ["Separated by commas. Empty: nobody", "Durch Kommas getrennt. Leer: niemand"],
     help: ["Answer to /help", "Auf /help antworten"],
     seed: ["Seed for the random draws (only for tests!)", "Startwert der Zufallsziehungen (nur für Tests!)"], seedHelp: ["Leave this empty in a real study.", "Lass das in einer echten Studie leer."],
@@ -635,7 +640,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         kind("subscriptions", "groupSubscriptions"), kind("surveys", "groupSurveys"), kind("changes", "groupChanges"),
         kind("errors", "groupErrors"), kind("startAndStop", "groupStartAndStop"),
         check(["studyGroup", "unsubscribeParticipants"], t("groupUnsubscribe"), { help: t("groupUnsubscribeHelp"),
-          checked: group.unsubscribeParticipants === true, change: (on) => change("unsubscribeParticipants", on || undefined) })),
+          checked: group.unsubscribeParticipants === true, change: (on) => change("unsubscribeParticipants", on || undefined) }),
+        check(["studyGroup", "dataExport"], t("groupExport"), { help: t("groupExportHelp"),
+          checked: group.dataExport === true, change: (on) => change("dataExport", on || undefined) })),
     ];
   }
 
@@ -665,6 +672,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
       text(["analysisExport", "dailyTime"], t("dailyTime"), { help: t("dailyTimeHelp"), type: "time", short: true, show: (value) => String(value).padStart(5, "0") }),
       choice(["analysisExport", "separator"], t("separator"), separators, config.analysisExport?.separator ?? ";",
         (value) => set(["analysisExport", "separator"], value === ";" ? undefined : value)),
+      check(["analysisExport", "excel"], t("excel"), { help: t("excelHelp") }),
       numberList(["analysisExport", "adminIds"], t("adminIds"), { help: t("idsHelp"), read: (value) => {
         const ids = splitList(value).map(readNumber);
         return ids.length ? ids : undefined;
