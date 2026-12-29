@@ -44,7 +44,7 @@ from telegram import (
     Message,
     Update,
 )
-from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError
+from telegram.error import BadRequest, Conflict, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
     ApplicationBuilder,
@@ -64,7 +64,7 @@ from bot_utils.bot_utils import KeyboardBuilder
 from bot_utils.config import Survey
 from bot_utils.config_handler import ConfigFileException, ConfigHandler
 from bot_utils.config_warnings import find_warnings
-from bot_utils.connection import ConnectionWatch, WatchedRequest, confirm_tap, is_connection_error
+from bot_utils.connection import ConnectionWatch, SecondBotWatch, WatchedRequest, confirm_tap, is_connection_error
 from bot_utils.console_dashboard import ARCHIVE_LABEL, ConsoleDashboard
 from bot_utils.default_texts import (
     COMMAND_DESCRIPTIONS,
@@ -191,6 +191,7 @@ NOTICE_DELETE_MINUTES = 1
 # Survey link types of older versions, before survey links were stored as "<type>:<survey name>";
 # deleteOldLinksBeforeNewLink still deletes them. SUBSCRIBE is the type of the subscription questions.
 LEGACY_SURVEY_LINK_TYPES = ("START_LINK", SurveyType.DAILY.name, SurveyType.END.name)
+second_bot_watch = SecondBotWatch()
 deletion_lock = asyncio.Lock()
 excluded_dates_lock = asyncio.Lock()
 # (excluded date, chat ID) of messages that need no further attempt, although the database does not know them
@@ -1223,6 +1224,9 @@ async def error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
             logging.debug("Could not ask Telegram for new messages: %s", context.error)   # see ConnectionWatch
         else:
             logging.warning(ANSWER_NOT_SENT.format(update.effective_chat.id, context.error))
+        return
+    if isinstance(context.error, Conflict):
+        second_bot_watch.conflict(context.error)
         return
     logging.error("Update %s caused error %s", update, context.error)
 

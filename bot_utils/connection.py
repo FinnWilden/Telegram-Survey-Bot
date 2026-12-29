@@ -30,10 +30,16 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from telegram import CallbackQuery
-from telegram.error import BadRequest, NetworkError, TelegramError
+from telegram.error import BadRequest, Conflict, NetworkError, TelegramError
 from telegram.request import HTTPXRequest
 
-from bot_utils.logging_strings import CONNECTION_BACK, CONNECTION_LOST, CONNECTION_LOST_AGAIN, CONNECTION_STILL_LOST
+from bot_utils.logging_strings import (
+    CONNECTION_BACK,
+    CONNECTION_LOST,
+    CONNECTION_LOST_AGAIN,
+    CONNECTION_STILL_LOST,
+    SECOND_BOT,
+)
 
 
 def is_connection_error(error: BaseException | None) -> bool:
@@ -52,6 +58,29 @@ async def confirm_tap(query: CallbackQuery, *args, **kwargs) -> None:
         await query.answer(*args, **kwargs)
     except TelegramError as err:
         logging.debug("Could not confirm the tap on a button: %s", err)
+
+
+class SecondBotWatch:
+    """
+    Reports that another program uses the same bot token. Telegram then answers only one of the two.
+    """
+    TWICE_WITHIN = timedelta(minutes=1)    # once can also happen after a restart
+    REPEAT_AFTER = timedelta(minutes=10)
+
+    def __init__(self, now: Callable[[], datetime] = datetime.now) -> None:
+        self._now = now
+        self._last_at: datetime | None = None
+        self._reported_at: datetime | None = None
+
+    def conflict(self, error: Conflict) -> None:
+        now = self._now()
+        is_second = self._last_at is not None and now - self._last_at <= self.TWICE_WITHIN
+        self._last_at = now
+        if is_second and (self._reported_at is None or now - self._reported_at >= self.REPEAT_AFTER):
+            logging.error(SECOND_BOT.format(error))
+            self._reported_at = now
+        else:
+            logging.debug("Another program uses the same bot token: %s", error)
 
 
 class ConnectionWatch:

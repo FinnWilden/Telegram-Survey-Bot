@@ -40,7 +40,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     alternativeHelp: ["Only sent instead of a daily survey, if the random draw decides so.", "Werden nur statt einer täglichen Umfrage gesendet, wenn die Zufallsziehung es entscheidet."],
     addSurvey: ["Add a survey", "Umfrage hinzufügen"], remove: ["Remove", "Entfernen"], duplicate: ["Duplicate", "Verdoppeln"],
     reallyRemove: ["Remove the survey '%name%'?", "Die Umfrage '%name%' entfernen?"],
-    name: ["Name", "Name"], nameHelp: ["Only for you: letters, digits, - and _", "Nur für dich: Buchstaben, Ziffern, - und _"],
+    name: ["Name", "Name"], nameHelp: ["Letters, digits, - and _. Participants can see it in links with {survey}, so use neutral names such as s01.",
+      "Buchstaben, Ziffern, - und _. In Links mit {survey} können Teilnehmende ihn sehen, nimm deshalb neutrale Namen wie s01."],
     message: ["Message with the link", "Nachricht mit dem Link"],
     noUrl: ["Only a message, without a link", "Nur eine Nachricht, ohne Link"],
     noUrlHelp: ["For example a tip that is the intervention itself", "Zum Beispiel ein Tipp, der selbst die Intervention ist"],
@@ -371,16 +372,17 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         text(at("messageTime"), t("messageTime"), { help: t("messageTimeHelp"), type: "time", short: true, show: (value) => String(value).padStart(5, "0") })));
   }
 
-  function freeName(wanted) {
+  /** s01, s02, ...: a name in a link must not tell participants what a survey is about, e.g. "control" */
+  function freeName() {
     const names = wizard.allSurveys(config).map(({ survey }) => survey.name);
-    let name = wanted;
-    for (let count = 2; names.includes(name); count += 1) name = `${wanted}${count}`;
-    return name;
+    let number = 1;
+    const name = () => `s${String(number).padStart(2, "0")}`;
+    while (names.includes(name())) number += 1;
+    return name();
   }
 
   function newSurvey(section) {
-    const name = freeName(section === "alternative" ? "other" : section);
-    const survey = { name, message: "" };
+    const survey = { name: freeName(), message: "" };
     if (!config.urlTemplate) survey.url = "";
     if (section === "daily") survey.schedule = { surveyDays: "1-7", times: ["10:00"] };
     if (section === "end") survey.schedule = { surveyDays: "8", times: ["18:00"] };
@@ -416,7 +418,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
       h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => {
           const copy = structuredClone(survey);
-          copy.name = freeName(survey.name || section);
+          copy.name = freeName();
           delete copy.surveyCommand;
           config.surveys[section].splice(index + 1, 0, copy);
           changed = true;
@@ -892,9 +894,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
       ...(german ? { language: "de" } : {}),
       subscription_start_date: `${day(7)} 08:00`, subscription_deadline: `${day(21)} 20:00`,
       surveys: {
-        start: [{ name: "start", url: link("start"), message: words[0] }],
-        daily: [{ name: "daily", url: link("daily"), message: words[1], schedule: { surveyDays: "1-7", times: ["10:00", "18:00"] } }],
-        end: [{ name: "end", url: link("end"), message: words[2], schedule: { surveyDays: "8", times: ["18:00"] } }],
+        start: [{ name: "s01", url: link("s01"), message: words[0] }],
+        daily: [{ name: "s02", url: link("s02"), message: words[1], schedule: { surveyDays: "1-7", times: ["10:00", "18:00"] } }],
+        end: [{ name: "s03", url: link("s03"), message: words[2], schedule: { surveyDays: "8", times: ["18:00"] } }],
       },
     };
     begin([]);

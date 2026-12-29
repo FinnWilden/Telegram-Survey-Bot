@@ -13,7 +13,7 @@ from telegram.error import Conflict, NetworkError, TimedOut
 from telegram.request import HTTPXRequest
 
 import bot
-from bot_utils.connection import ConnectionWatch, WatchedRequest, format_duration
+from bot_utils.connection import ConnectionWatch, SecondBotWatch, WatchedRequest, format_duration
 
 
 @pytest.fixture
@@ -115,9 +115,28 @@ async def test_failed_requests_for_new_messages_are_no_errors(caplog):
     await bot.error(None, SimpleNamespace(error=NetworkError("offline")))
     assert messages(caplog) == []
 
-    await bot.error(None, SimpleNamespace(error=Conflict("another bot uses this token")))
+    await bot.error(None, SimpleNamespace(error=ValueError("something else")))
     [(level, text)] = messages(caplog)
-    assert level == "ERROR" and "another bot uses this token" in text
+    assert level == "ERROR" and "something else" in text
+
+
+@pytest.mark.asyncio
+async def test_a_second_bot_with_the_same_token_is_explained(clock, caplog, monkeypatch):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(bot, "second_bot_watch", SecondBotWatch(now=lambda: clock.now))
+
+    async def conflict_after(seconds):
+        clock.now += timedelta(seconds=seconds)
+        await bot.error(None, SimpleNamespace(error=Conflict("terminated by other getUpdates request")))
+
+    await conflict_after(0)     # once can also happen after a restart
+    await conflict_after(90)
+    assert messages(caplog) == []
+    for _ in range(25):   # 12 minutes
+        await conflict_after(30)
+    found = messages(caplog)
+    assert [level for level, _ in found] == ["ERROR", "ERROR"]
+    assert found[0][1].startswith("This bot is running twice") and "terminated by other" in found[0][1]
 
 
 @pytest.mark.asyncio
