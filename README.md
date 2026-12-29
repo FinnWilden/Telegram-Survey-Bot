@@ -43,6 +43,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
 * Participants can change their wake-up time and time zone during the study
+* Status updates in a Telegram group of the study team: summaries, problems at once, and the command `/status`
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
@@ -195,6 +196,7 @@ are only in the file when a study uses them:
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
 | `participantChanges` | off | Participants can change their wake-up time or time zone, see [below](#changes-by-participants) |
+| `studyGroup` | off | The bot tells a Telegram group of the study team how the study is going, see [below](#status-updates-for-the-study-team) |
 | `useTimeZoneCalculation` | `false` | Asks whether the participant's clock shows the same time as the computer, otherwise for their date and time, and sends surveys on their clock |
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
 | `deleteSubscriptionSetupMessages` | `false` | Deletes the questions and answers of the subscription afterwards |
@@ -559,8 +561,8 @@ problemReports:
 * The group gets the report with participant number, condition, time and the last survey links,
   **without name and Telegram ID**. A **reply** to the report in the group goes to the person; their
   answer has to be a new report.
-* **Set up the group:** write `problemReports: true`, start the bot and add it to the group. The log shows the ID
-  of the group; write it into the config as `groupId` and restart the bot.
+* **Set up the group:** start the bot without `groupId` and add it to the group. The log shows the ID of the group;
+  write it into the config as `groupId` and restart the bot.
 * The commands of the bot do not work in groups: the bot answers that people should write to it in a private chat.
 * If the group cannot be reached, reports are stored and sent later. With `problemReports: true`, they are only
   stored, and the log says that one arrived.
@@ -569,6 +571,44 @@ problemReports:
   does not store them.
 * Descriptions can contain personal data, too, if participants write any. Treat the group, the database and the
   file accordingly. The group sees the condition of the person.
+
+---
+
+# Status updates for the study team
+
+With `studyGroup`, the bot tells a Telegram group of the study team how the study is going, so you can follow it on
+your phone. Only `groupId` is needed; the other lines show the default values:
+
+```yaml
+studyGroup:
+  groupId: -1001234567890     # not needed if it is already in 'problemReports'
+  statusMinutes: 30           # at least this long between two summaries
+  subscriptions: true         # in the summary: how many people subscribed and unsubscribed
+  surveys: true               # in the summary: sent links and reminders
+  changes: true               # in the summary: changed wake-up times and time zones
+  errors: true                # at once: links that did not arrive and other problems
+  startAndStop: true          # at once: the bot was started or stopped
+```
+
+A summary looks like this:
+
+```text
+Status at 14:31 (since 14:00)
+Subscribed: 2 people, 78 active now
+'noon' sent to 75 people, 1 not delivered
+```
+
+* If nothing happened, there is no summary. While links are being sent, the summary waits until all are out. It
+  arrives without a sound; problems arrive with one.
+* **Problems** come within a minute: links and reminders that did not arrive (with the participant numbers and the
+  reason), interruptions of the connection of at least 5 minutes, and a hint if the log contains other errors. If a
+  person blocked the bot, only the first link that fails is reported.
+* **`/status`** in the group shows the current state at any time: participants, what was sent today and what is
+  still planned.
+* The messages contain participant numbers, but no names and no Telegram IDs. Everybody in the group can read them.
+* While the bot is not running or has no connection, it cannot write to the group. It sends what is missing later.
+* One group is enough for this and for [problem reports](#problem-reports): write its ID into one of the two blocks.
+  With an ID in each block, they go to different groups.
 
 ---
 

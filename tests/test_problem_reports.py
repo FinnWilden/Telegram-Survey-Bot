@@ -21,14 +21,13 @@ from bot_utils.default_texts import COMMAND_DESCRIPTIONS, DEFAULT_TEXTS, GROUP_C
 from bot_utils.operator_texts import PROBLEM_GROUP_TEXTS
 from bot_utils.problem_reports import (
     CANCEL_BUTTON,
-    MAX_MESSAGE_LENGTH,
     MAX_REPORTS_PER_DAY,
     REPORT_BUTTON,
     ProblemReports,
     ProblemReportSettings,
     Question,
-    split_text,
 )
+from bot_utils.telegram_text import MAX_MESSAGE_LENGTH, split_text
 from conftest import survey_entry
 from test_analysis_export import read
 from test_participant_number_flow import Study
@@ -648,22 +647,7 @@ async def test_reports_stay_in_the_files_when_the_setting_is_removed(make_study)
     assert len(study.reports_file()) == 1
 
 
-# -- group ID and check at the start --------------------------------------------
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("chat_type, status, logged", [
-    (Chat.SUPERGROUP, "member", True), (Chat.GROUP, "administrator", True), (Chat.GROUP, "left", False),
-    (Chat.PRIVATE, "member", False),
-])
-async def test_the_log_shows_the_id_of_a_new_group(make_study, caplog, chat_type, status, logged):
-    caplog.set_level(logging.INFO)
-    study = make_study(True)
-    update = SimpleNamespace(
-        effective_chat=Chat(GROUP, chat_type, title="Study team"),
-        my_chat_member=SimpleNamespace(new_chat_member=SimpleNamespace(status=status)))
-    await study.reports.log_group_id(update, study.context())
-    assert (f"'Study team' now. Its ID for 'problemReports.groupId' is {GROUP}" in caplog.text) is logged
+# -- check of the group at the start --------------------------------------------
 
 
 @pytest.mark.asyncio

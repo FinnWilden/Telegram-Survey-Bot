@@ -63,7 +63,7 @@ def _message(en: tuple[str, str], de: tuple[str, str], causes_en: tuple[str, ...
     return {"en": MessageText(*en, causes_en), "de": MessageText(*de, causes_de)}
 
 
-# A code never gets a new meaning: E402, E403 and E422 were used for settings that no longer exist.
+# A code never gets a new meaning: E402, E403, E406, E407 and E422 were used for settings that no longer exist.
 MESSAGES: dict[str, dict[str, MessageText]] = {
     # -- the file and the bot token -------------------------------------------------------------
     "E101": _message(
@@ -346,10 +346,29 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
     ),
     "E225": _message(
         ("'problemReports.groupId' must be the ID of a Telegram group, a negative number such as -1001234567890.",
-         "To find it, write problemReports: true, start the bot and add it to the group: the log then shows the ID."),
+         "To find it, start the bot without this setting and add it to the group: the log then shows the ID."),
         ("'problemReports.groupId' muss die ID einer Telegram-Gruppe sein, eine negative Zahl wie -1001234567890.",
-         "Um sie zu finden, schreibe problemReports: true, starte den Bot und füge ihn der Gruppe hinzu: Das Log zeigt "
-         "dann die ID."),
+         "Um sie zu finden, starte den Bot ohne diese Einstellung und füge ihn der Gruppe hinzu: Das Log zeigt dann "
+         "die ID."),
+    ),
+    "E226": _message(
+        ("'studyGroup' must be a block with the setting 'groupId', indented below it.",
+         "The bot then tells this Telegram group of the study team how the study is going."),
+        ("'studyGroup' muss ein Block mit der Einstellung 'groupId' sein, eingerückt darunter.",
+         "Der Bot berichtet dieser Telegram-Gruppe des Studienteams dann, wie die Studie läuft."),
+    ),
+    "E227": _message(
+        ("'studyGroup.groupId' must be the ID of a Telegram group, a negative number such as -1001234567890.",
+         "To find it, start the bot without this setting and add it to the group: the log then shows the ID."),
+        ("'studyGroup.groupId' muss die ID einer Telegram-Gruppe sein, eine negative Zahl wie -1001234567890.",
+         "Um sie zu finden, starte den Bot ohne diese Einstellung und füge ihn der Gruppe hinzu: Das Log zeigt dann "
+         "die ID."),
+    ),
+    "E228": _message(
+        ("'studyGroup.statusMinutes' must be a whole number greater than 0.",
+         "At least this many minutes are between two summaries in the group, e.g. 30."),
+        ("'studyGroup.statusMinutes' muss eine ganze Zahl über 0 sein.",
+         "Zwischen zwei Zusammenfassungen in der Gruppe liegen mindestens so viele Minuten, z. B. 30."),
     ),
     "E231": _message(
         ("'conditions.count' must be a whole number of at least 2.",
@@ -727,6 +746,14 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
         ("'problemReports.allowScreenshots' braucht 'problemReports.groupId'.",
          "Screenshots werden nur an die Gruppe weitergegeben und nicht gespeichert. Ergänze die Gruppe, oder entferne "
          "die Einstellung."),
+    ),
+    "E408": _message(
+        ("'studyGroup' needs the ID of the Telegram group of the study team.",
+         "Add 'groupId' to the block 'studyGroup' or 'problemReports'. To find the ID, start the bot without this block "
+         "and add it to the group: the log then shows it."),
+        ("'studyGroup' braucht die ID der Telegram-Gruppe des Studienteams.",
+         "Ergänze 'groupId' im Block 'studyGroup' oder 'problemReports'. Um die ID zu finden, starte den Bot ohne diesen "
+         "Block und füge ihn der Gruppe hinzu: Das Log zeigt sie dann."),
     ),
     "E411": _message(
         ("'surveys.start' needs at least one survey.", "Its link is sent right after subscribing."),

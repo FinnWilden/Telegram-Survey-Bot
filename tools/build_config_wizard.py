@@ -42,6 +42,7 @@ from bot_utils.config_rules import MAX_SURVEY_DAY_IN_RANGE, MAX_SURVEY_NAME_LENG
 from bot_utils.config_validator import SWITCHES  # noqa: E402
 from bot_utils.default_texts import DEFAULT_HELP_TEXTS, DEFAULT_REMINDER_MESSAGES, DEFAULT_TEXTS  # noqa: E402
 from bot_utils.startup_errors import PLACEHOLDER_TOKEN, TOKEN_PATTERN  # noqa: E402
+from bot_utils.study_group import StudyGroupSettings  # noqa: E402
 from bot_utils.time_util import TELEGRAM_DELETE_LIMIT  # noqa: E402
 from bot_utils.weekdays import FULL_NAMES, WEEKDAYS  # noqa: E402
 
@@ -62,6 +63,7 @@ FILE_COMMENTS = {
         "conditions": "The bot assigns the participants to the conditions.",
         "problemReports": "Participants can report technical problems.",
         "participantChanges": "Participants can change their own times during the study.",
+        "studyGroup": "The bot tells this Telegram group of the study team how the study is going.",
         "randomisationSeed": "Only for tests! Remove this line for a real study.",
     },
     "de": {
@@ -74,6 +76,7 @@ FILE_COMMENTS = {
         "conditions": "Der Bot teilt die Teilnehmenden den Bedingungen zu.",
         "problemReports": "Teilnehmende können technische Probleme melden.",
         "participantChanges": "Teilnehmende können ihre eigenen Zeiten während der Studie ändern.",
+        "studyGroup": "Der Bot berichtet dieser Telegram-Gruppe des Studienteams, wie die Studie läuft.",
         "randomisationSeed": "Nur für Tests! Entferne diese Zeile für eine echte Studie.",
     },
 }
@@ -113,6 +116,7 @@ def wizard_data() -> dict:
             "maxSendDelayMinutes": settings.DEFAULT_MAX_SEND_DELAY_MINUTES,
             "separator": settings.DEFAULT_EXPORT_SEPARATOR,
         },
+        "studyGroup": asdict(StudyGroupSettings()),
         "limits": {
             "surveyDay": MAX_SURVEY_DAY_IN_RANGE,
             "surveyName": MAX_SURVEY_NAME_LENGTH,

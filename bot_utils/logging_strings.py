@@ -143,7 +143,6 @@ PROBLEM_GROUP_NOT_REACHED = (
 PROBLEM_GROUP_MIGRATED = (
     "The group {} of 'problemReports.groupId' has the new ID {}. Please write it into the config."
 )
-PROBLEM_BOT_IN_GROUP = "The bot is in the group '{}' now. Its ID for 'problemReports.groupId' is {}"
 PROBLEM_ANSWER_PASSED_ON = "Passed on an answer to problem report no. {}"
 PROBLEM_THANKS_DELAYED = "The confirmation of problem report no. {} could not be sent to {} yet: {}"
 PROBLEM_HANDLER_FAILED = "A problem report or an answer to it could not be processed: {}"
@@ -151,5 +150,12 @@ PROBLEM_NO_CONNECTION = (
     "The bot could not finish its answer to somebody who reports a problem or to the study team, because there was "
     "no connection to Telegram: {}"
 )
+
+STUDY_GROUP_BOT_ADDED = "The bot is in the group '{}' now. Its ID for 'groupId' in the config is {}"
+STUDY_GROUP_NOT_REACHED = (
+    "The bot cannot write to the group {} of 'studyGroup': {}. Add the bot to the group and check the ID. The messages "
+    "are sent as soon as this works."
+)
+STUDY_GROUP_MIGRATED = "The group {} of 'studyGroup' has the new ID {}. Please write it into the config."
 
 COMMANDS_NOT_REGISTERED = "Could not register the commands in the Telegram menu: {}"

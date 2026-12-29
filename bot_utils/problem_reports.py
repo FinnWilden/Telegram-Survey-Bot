@@ -42,7 +42,6 @@ from telegram.error import BadRequest, ChatMigrated, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
-    ChatMemberHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
@@ -54,7 +53,6 @@ from bot_utils.config_rules import RULES
 from bot_utils.connection import confirm_tap, is_connection_error
 from bot_utils.logging_strings import (
     PROBLEM_ANSWER_PASSED_ON,
-    PROBLEM_BOT_IN_GROUP,
     PROBLEM_GROUP_MIGRATED,
     PROBLEM_GROUP_NOT_REACHED,
     PROBLEM_HANDLER_FAILED,
@@ -66,6 +64,8 @@ from bot_utils.logging_strings import (
     PROBLEM_THANKS_DELAYED,
 )
 from bot_utils.operator_texts import PROBLEM_GROUP_TEXTS
+from bot_utils.study_group import TOLD_TO_GROUP
+from bot_utils.telegram_text import split_text
 
 if TYPE_CHECKING:
     from bot_utils.config import Config
@@ -74,7 +74,6 @@ if TYPE_CHECKING:
 MAX_REPORTS_PER_DAY = 5       # per person, on a day of the computer's calendar
 RECENT_LINKS = 3              # survey links listed in a report
 WAITING_TIME = timedelta(hours=1)   # for the description; afterwards, a message is not a report any more
-MAX_MESSAGE_LENGTH = 4096     # of Telegram, counted in UTF-16 units
 
 PROBLEM_COMMAND = "problem"
 
@@ -94,16 +93,18 @@ class ProblemReportSettings:
     allowScreenshots: bool = False   # pictures are passed on to the group, but not stored
 
 
-def parse_problem_reports(value: object, errors: list[ConfigProblem]) -> ProblemReportSettings | None:
+def parse_problem_reports(
+        value: object, errors: list[ConfigProblem], study_group: int | None = None) -> ProblemReportSettings | None:
     """
     Read the setting 'problemReports': true, or a block with the settings above.
 
+    :param study_group: the 'groupId' of the block 'studyGroup', which gets the reports if this block has none
     :return: None when participants cannot report problems
     """
     if value is None or value is False:
         return None
     if value is True:
-        return ProblemReportSettings()
+        return ProblemReportSettings(groupId=study_group)
     if not isinstance(value, dict):
         errors.append(ConfigProblem("E224", "problemReports"))
         return None
@@ -111,6 +112,8 @@ def parse_problem_reports(value: object, errors: list[ConfigProblem]) -> Problem
     group_id = value.get("groupId")
     if group_id is not None and not RULES["problemReports.groupId"].accepts(group_id):
         errors.append(ConfigProblem("E225", "problemReports.groupId"))
+    elif group_id is None:
+        group_id = study_group
     screenshots = value.get("allowScreenshots", False)
     if not isinstance(screenshots, bool):
         errors.append(ConfigProblem("E204", "problemReports.allowScreenshots",
@@ -118,26 +121,6 @@ def parse_problem_reports(value: object, errors: list[ConfigProblem]) -> Problem
     elif screenshots and group_id is None:
         errors.append(ConfigProblem("E405", "problemReports.allowScreenshots"))
     return ProblemReportSettings(groupId=group_id, allowScreenshots=screenshots is True)
-
-
-# -----------------------------------------------------------------------------
-# Texts
-# -----------------------------------------------------------------------------
-
-
-def split_text(text: str, limit: int = MAX_MESSAGE_LENGTH) -> list[str]:
-    """
-    Split a text into parts that fit into one Telegram message each.
-    """
-    parts, part, length = [], [], 0
-    for character in text:
-        units = 2 if ord(character) > 0xFFFF else 1
-        if length + units > limit:
-            parts.append("".join(part))
-            part, length = [], 0
-        part.append(character)
-        length += units
-    return [*parts, "".join(part)]
 
 
 def _keep_private(handler: Callable[..., Awaitable[None]]) -> Callable[..., Awaitable[None]]:
@@ -215,7 +198,6 @@ class ProblemReports:
         app.add_handler(MessageHandler(
             private & ~filters.COMMAND & _Accepted(lambda message: self.is_waiting(message.chat_id)), self.receive))
 
-        app.add_handler(ChatMemberHandler(self.log_group_id, ChatMemberHandler.MY_CHAT_MEMBER))
         if self.group_id is not None:
             app.add_handler(MessageHandler(
                 filters.UpdateType.MESSAGE & filters.REPLY & ~filters.COMMAND
@@ -373,7 +355,7 @@ class ProblemReports:
                         logging.debug("Could not send a problem report to the group: %s", err)
                         return
                     if str(err) != self._last_problem:
-                        logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
+                        logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err), extra=TOLD_TO_GROUP)
                     self._last_problem = str(err)
                     return   # the others would fail as well; tried again later
                 self._last_problem = None
@@ -455,16 +437,6 @@ class ProblemReports:
         logging.info(PROBLEM_ANSWER_PASSED_ON.format(number))
         await message.reply_text(self.group_texts["answer_passed_on"].format(number))
 
-    @_keep_private
-    async def log_group_id(self, update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
-        """
-        Shows the ID of a group to which the bot was added, because 'groupId' needs it.
-        """
-        chat = update.effective_chat
-        if chat.type in (chat.GROUP, chat.SUPERGROUP) and update.my_chat_member.new_chat_member.status in (
-                "member", "administrator"):
-            logging.info(PROBLEM_BOT_IN_GROUP.format(chat.title, chat.id))
-
     async def check_group(self, bot: Bot) -> None:
         """
         Warn at the start of the bot if it cannot write to the group. Without a connection, this is
@@ -478,7 +450,7 @@ class ProblemReports:
             if is_connection_error(err):
                 return
             self._last_problem = str(err)
-            logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err))
+            logging.error(PROBLEM_GROUP_NOT_REACHED.format(self.group_id, err), extra=TOLD_TO_GROUP)
         self._group_is_checked = True
 
 

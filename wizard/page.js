@@ -109,8 +109,20 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     problemReports: ["Participants can report technical problems", "Teilnehmende können technische Probleme melden"],
     problemReportsHelp: ["/help then has a button for it.", "/help hat dann einen Knopf dafür."],
     groupId: ["ID of the Telegram group of the study team", "ID der Telegram-Gruppe des Studienteams"],
-    groupIdHelp: ["Empty: reports are only stored. To find the ID, start the bot without it and add the bot to the group; the log shows it.",
-      "Leer: Meldungen werden nur gespeichert. Um die ID zu finden, starte den Bot ohne sie und füge ihn der Gruppe hinzu; das Log zeigt sie."],
+    groupIdHelp: ["Empty: reports are only stored, or go to the group below. To find the ID, start the bot without it and add the bot to the group; the log shows it.",
+      "Leer: Meldungen werden nur gespeichert oder gehen an die Gruppe weiter unten. Um die ID zu finden, starte den Bot ohne sie und füge ihn der Gruppe hinzu; das Log zeigt sie."],
+    studyGroup: ["The bot tells a Telegram group how the study is going", "Der Bot berichtet einer Telegram-Gruppe, wie die Studie läuft"],
+    studyGroupHelp: ["For the study team only, not for participants. The command /status shows the current state there.",
+      "Nur für das Studienteam, nicht für Teilnehmende. Der Befehl /status zeigt dort den aktuellen Stand."],
+    studyGroupIdHelp: ["Empty: the group for technical problems. To find the ID, start the bot without it and add the bot to the group; the log shows it.",
+      "Leer: die Gruppe für technische Probleme. Um die ID zu finden, starte den Bot ohne sie und füge ihn der Gruppe hinzu; das Log zeigt sie."],
+    statusMinutes: ["Minutes between two summaries", "Minuten zwischen zwei Zusammenfassungen"],
+    statusMinutesHelp: ["At least this long. If nothing happened, there is no summary.", "Mindestens so lange. Wenn nichts passiert ist, kommt keine Zusammenfassung."],
+    groupSubscriptions: ["Summary: subscribed and unsubscribed participants", "Zusammenfassung: angemeldete und abgemeldete Teilnehmende"],
+    groupSurveys: ["Summary: sent surveys and reminders", "Zusammenfassung: verschickte Umfragen und Erinnerungen"],
+    groupChanges: ["Summary: changed wake-up times and time zones", "Zusammenfassung: geänderte Aufwachzeiten und Zeitzonen"],
+    groupErrors: ["At once: links that did not arrive and other errors", "Sofort: nicht zugestellte Links und andere Fehler"],
+    groupStartAndStop: ["At once: the bot was started or stopped", "Sofort: Der Bot wurde gestartet oder beendet"],
     screenshots: ["Allow screenshots", "Screenshots erlauben"], screenshotsHelp: ["They can show personal data.", "Sie können persönliche Daten zeigen."],
     changes: ["Changes during the study", "Änderungen während der Studie"],
     changeWakeup: ["Participants can change their wake-up time", "Teilnehmende können ihre Aufwachzeit ändern"],
@@ -562,6 +574,26 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     ];
   }
 
+  function studyGroupPart() {
+    const group = config.studyGroup;
+    // the block stays, also if every setting in it has its default value
+    const change = (name, value) => { set(["studyGroup", name], value); config.studyGroup ??= true; };
+    const kind = (name, label) => check(["studyGroup", name], t(label), {
+      checked: group[name] !== false, change: (on) => change(name, on ? undefined : false) });
+    const field = (name, label, options) => number(["studyGroup", name], t(label), { ...options, after: () => {
+      config.studyGroup ??= true;
+      refresh();
+    } });
+    return [
+      check(["studyGroup"], t("studyGroup"), { help: t("studyGroupHelp"), checked: group !== undefined, change: (on) => set(["studyGroup"], on || undefined) }),
+      group !== undefined && h("div", { class: "nested" },
+        field("groupId", "groupId", { help: t("studyGroupIdHelp"), placeholder: "-1001234567890" }),
+        field("statusMinutes", "statusMinutes", { help: t("statusMinutesHelp"), placeholder: String(WIZARD_DATA.studyGroup.statusMinutes) }),
+        kind("subscriptions", "groupSubscriptions"), kind("surveys", "groupSurveys"), kind("changes", "groupChanges"),
+        kind("errors", "groupErrors"), kind("startAndStop", "groupStartAndStop")),
+    ];
+  }
+
   function moreStep() {
     const reports = config.problemReports;
     const separators = [[";", t("semicolon")], [",", t("comma")], ["\t", t("tab")]];
@@ -574,6 +606,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
             if (typeof config.problemReports !== typeof reports) draw(true);
           } }),
         typeof reports === "object" && check(["problemReports", "allowScreenshots"], t("screenshots"), { help: t("screenshotsHelp") })),
+      studyGroupPart(),
       h("h3", {}, t("changes")),
       check(["participantChanges", "wakeupTime"], t("changeWakeup"), { help: t("changeWakeupHelp") }),
       check(["participantChanges", "timeZone"], t("changeZone"), { help: t("changeZoneHelp") }),

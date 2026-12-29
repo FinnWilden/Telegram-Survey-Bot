@@ -46,7 +46,7 @@ class FakeTelegramBot:
         self.send_message = AsyncMock(side_effect=self._send_message)
         self.delete_message = AsyncMock()
 
-    async def _send_message(self, chat_id, text, reply_markup=None):
+    async def _send_message(self, chat_id, text, reply_markup=None, disable_notification=False):
         url = reply_markup.inline_keyboard[0][0].url if reply_markup is not None else None
         self.sent.append(SimpleNamespace(chat_id=chat_id, text=text, url=url, markup=reply_markup))
         return SimpleNamespace(message_id=next(self._message_ids))
