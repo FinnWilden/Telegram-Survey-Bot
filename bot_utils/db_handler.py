@@ -261,6 +261,37 @@ class DbHandler:
             connection.execute(DELETE_MESSAGE, (chat_id,))
             connection.commit()
 
+    def remove_participant(self, chat_id: int) -> bool:
+        """
+        Ends the subscription of a participant on behalf of the study team. The person cannot subscribe
+        again until unblock_participant().
+
+        :return: False if the person was not subscribed; then nothing changes
+        """
+        if not self.is_already_subscribed(chat_id):
+            return False
+        self.unsubscribe(chat_id)
+        with self.create_connection() as connection:
+            connection.execute(MARK_PARTICIPANT_REMOVED, (self._timestamp_now(), chat_id))
+            connection.commit()
+        return True
+
+    def is_blocked(self, chat_id: int) -> bool:
+        """
+        True if the study team ended the subscription and has not allowed a new one.
+        """
+        with self.create_connection() as connection:
+            return connection.execute(SELECT_IS_BLOCKED, (chat_id,)).fetchone() is not None
+
+    def unblock_participant(self, chat_id: int) -> bool:
+        """
+        :return: False if the person was not blocked
+        """
+        with self.create_connection() as connection:
+            changed = connection.execute(UNBLOCK_PARTICIPANT, (chat_id,)).rowcount > 0
+            connection.commit()
+        return changed
+
     def unsubscribe_all(self) -> None:
         """
         Ends the subscriptions of all participants, like unsubscribe().
@@ -733,16 +764,17 @@ class DbHandler:
         return datetime.now().strftime(SURVEY_DATE_FORMAT)
 
     @staticmethod
-    def _participant_status(is_active: bool, has_open_survey_dates: bool) -> str:
+    def _participant_status(is_active: bool, has_open_survey_dates: bool, is_removed: bool = False) -> str:
         """
         "active": subscribed and still has survey dates ahead,
         "finished": subscribed, but all survey dates (incl. end reminders) are over,
-        "unsubscribed": sent /unsubscribe or was unsubscribed by the operator.
+        "unsubscribed": sent /unsubscribe or was unsubscribed by the operator,
+        "removed": unsubscribed by the study team, see remove_participant().
 
         Finished participants still count as subscribed, so they cannot subscribe again.
         """
         if not is_active:
-            return "unsubscribed"
+            return "removed" if is_removed else "unsubscribed"
         return "active" if has_open_survey_dates else "finished"
 
     def register_participant(
@@ -781,6 +813,17 @@ class DbHandler:
             row = connection.execute(SELECT_PARTICIPANT_NUMBER, (chat_id,)).fetchone()
 
         return None if row is None else row["code"]
+
+    def find_participant(self, number: str) -> tuple[int, str] | None:
+        """
+        The participant with this number, however it is typed, e.g. "p42" for "P00042".
+
+        :return: (chat ID, participant number as in the links), or None if nobody has the number
+        """
+        digits = int(number) if number.isascii() and number.isdigit() and len(number) < 19 else None
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_PARTICIPANT_WITH_NUMBER, {"text": number, "number": digits}).fetchone()
+        return None if row is None else (row["chat_id"], row["code"])
 
     def count_participant_numbers(self) -> int:
         """
@@ -959,7 +1002,8 @@ class DbHandler:
             changes = connection.execute(SELECT_PARTICIPANT_CHANGES).fetchall()
             connection.commit()
         return [
-            {**row, "status": self._participant_status(bool(row["is_active"]), bool(row["has_open_survey_dates"]))}
+            {**row, "status": self._participant_status(
+                bool(row["is_active"]), bool(row["has_open_survey_dates"]), row["removed_at"] is not None)}
             for row in map(dict, participants)
         ], [dict(row) for row in prompts], [
             {**dict(row), "answers": [answer["answer"] for answer in answers if answer["report"] == row["number"]]}

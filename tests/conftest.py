@@ -1,4 +1,6 @@
 import functools
+import logging
+import sys
 from datetime import datetime
 
 import pytest
@@ -65,6 +67,7 @@ def config_dict():
                 "subscribe_timezone": "Timezone?",
                 "unsubscribe": "Unsubscribed",
                 "survey_reply": "Survey reply",
+                "unsubscribed_by_team": "The study team ended your participation.",
                 "survey_not_subscribed": "You are not subscribed yet. Please send /subscribe first.",
                 "reminderYes": "Yes",
                 "reminderNo": "No",
@@ -161,3 +164,17 @@ def fast_database(monkeypatch):
         return connection
 
     monkeypatch.setattr(DbHandler, "create_connection", staticmethod(create_fast_connection))
+
+
+@pytest.fixture(autouse=True)
+def no_groups_of_earlier_tests():
+    """
+    init_handlers() stores the optional parts of the bot in global variables.
+    """
+    yield
+    bot = sys.modules.get("bot")
+    if bot is None:
+        return
+    if bot.study_group is not None:
+        logging.getLogger().removeHandler(bot.study_group.log_errors)
+    bot.problem_reports = bot.study_group = None

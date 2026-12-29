@@ -372,6 +372,22 @@ STUDY_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "planned_today": "Still planned for today:",
         "planned": "'{}' to {}, from {} on",
         "next": "Next survey: '{}', {}",
+        "command_unsubscribe": "Unsubscribe one participant, with their number",
+        "command_allow": "Let this participant subscribe again",
+        "number_missing": "Please write the participant number after the command, e.g. /{} 12345",
+        "number_unknown": "There is no participant with the number {}.",
+        "not_subscribed": "Participant {} is not subscribed.",
+        "ask_unsubscribe": "Unsubscribe participant {}?\n\nThe person gets no more surveys, and the bot tells them so. "
+                           "They can only subscribe again if you allow it with /allow {}.",
+        "button_unsubscribe": "Unsubscribe",
+        "button_cancel": "Cancel",
+        "unsubscribe_cancelled": "Cancelled. Participant {} stays subscribed.",
+        "unsubscribe_too_old": "This question is too old. Please send the command again.",
+        "unsubscribe_done": "Participant {} is unsubscribed, and the bot told them. To let them subscribe again: /allow {}",
+        "unsubscribe_not_told": "Participant {} is unsubscribed, but the bot could not tell them ({}). To let them "
+                                "subscribe again: /allow {}",
+        "not_blocked": "Participant {} was not unsubscribed by the study team, so they can subscribe anyway.",
+        "allowed": "Participant {} can subscribe again with /subscribe. The bot does not tell them.",
     },
     "de": {
         "time": "%H:%M",
@@ -415,6 +431,23 @@ STUDY_GROUP_TEXTS: dict[str, dict[str, str]] = {
         "planned_today": "Heute noch geplant:",
         "planned": "„{}“ an {}, ab {}",
         "next": "Nächste Umfrage: „{}“, {}",
+        "command_unsubscribe": "Eine Person abmelden, mit ihrer Teilnehmernummer",
+        "command_allow": "Diese Person darf sich wieder anmelden",
+        "number_missing": "Bitte schreibe die Teilnehmernummer hinter den Befehl, z. B. /{} 12345",
+        "number_unknown": "Es gibt niemanden mit der Teilnehmernummer {}.",
+        "not_subscribed": "Person {} ist nicht angemeldet.",
+        "ask_unsubscribe": "Person {} abmelden?\n\nSie bekommt keine Umfragen mehr, und der Bot sagt ihr das. Sie kann "
+                           "sich nur wieder anmelden, wenn ihr es mit /allow {} erlaubt.",
+        "button_unsubscribe": "Abmelden",
+        "button_cancel": "Abbrechen",
+        "unsubscribe_cancelled": "Abgebrochen. Person {} bleibt angemeldet.",
+        "unsubscribe_too_old": "Diese Frage ist zu alt. Bitte sende den Befehl noch einmal.",
+        "unsubscribe_done": "Person {} ist abgemeldet, und der Bot hat es ihr gesagt. Damit sie sich wieder anmelden "
+                            "kann: /allow {}",
+        "unsubscribe_not_told": "Person {} ist abgemeldet, aber der Bot konnte es ihr nicht sagen ({}). Damit sie sich "
+                                "wieder anmelden kann: /allow {}",
+        "not_blocked": "Person {} wurde nicht vom Studienteam abgemeldet und kann sich ohnehin anmelden.",
+        "allowed": "Person {} kann sich mit /subscribe wieder anmelden. Der Bot sagt ihr das nicht.",
     },
 }
 

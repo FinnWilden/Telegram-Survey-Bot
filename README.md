@@ -588,6 +588,7 @@ studyGroup:
   changes: true               # in the summary: changed wake-up times and time zones
   errors: true                # at once: links that did not arrive and other problems
   startAndStop: true          # at once: the bot was started or stopped
+  unsubscribeParticipants: false   # the group can unsubscribe single participants
 ```
 
 A summary looks like this:
@@ -605,6 +606,9 @@ Subscribed: 2 people, 78 active now
   person blocked the bot, only the first link that fails is reported.
 * **`/status`** in the group shows the current state at any time: participants, what was sent today and what is
   still planned.
+* With `unsubscribeParticipants: true`, the group can end the participation of one person: `/unsubscribe 48291`, then
+  confirm with the button. The person gets the text `unsubscribed_by_team` and no more surveys. They can only
+  subscribe again after `/allow 48291` in the group. In `participants.csv`, their status is `removed`.
 * The messages contain participant numbers, but no names and no Telegram IDs. Everybody in the group can read them.
 * While the bot is not running or has no connection, it cannot write to the group. It sends what is missing later.
 * One group is enough for this and for [problem reports](#problem-reports): write its ID into one of the two blocks.

@@ -542,7 +542,7 @@ const ConfigWizard = {
       for (const name of Object.keys(data.studyGroup)) {
         if (group[name] === undefined) continue;
         const rule = `studyGroup.${name}` in data.rules ? `studyGroup.${name}` : "studyGroup.*";
-        if (!accepts(rule, group[name])) add(data.rules[rule].code, ["studyGroup", name], { setting: `studyGroup.${name}`, default: "true" });
+        if (!accepts(rule, group[name])) add(data.rules[rule].code, ["studyGroup", name], { setting: `studyGroup.${name}`, default: String(data.studyGroup[name]) });
       }
       const wrong = [group, config.problemReports].some((block) => isObject(block) && "groupId" in block);
       if (!wrong) add("E408", "studyGroup");

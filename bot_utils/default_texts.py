@@ -53,6 +53,8 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
                              "your clock.",
         "change_cancel": "Cancel",
         "unsubscribe": "You will no longer get reminders for surveys.",
+        "unsubscribed_by_team": "The study team has ended your participation. You will not get any more surveys. "
+                                "If you have questions, please contact the study team.",
         "survey_reply": "Here is your survey link.",
         "survey_not_subscribed": "You are not subscribed yet. Please send /subscribe first.",
         "unknown_message": "Sorry, I cannot do anything with this message. I am only here to send out the "
@@ -93,6 +95,8 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
                              "gewohnten Zeiten auf deiner Uhr.",
         "change_cancel": "Abbrechen",
         "unsubscribe": "Du bist abgemeldet und bekommst keine Umfragen mehr.",
+        "unsubscribed_by_team": "Das Studienteam hat deine Teilnahme beendet. Du bekommst keine Umfragen mehr. "
+                                "Wenn du Fragen hast, wende dich bitte an das Studienteam.",
         "survey_reply": "Hier ist dein Umfrage-Link.",
         "survey_not_subscribed": "Du bist noch nicht angemeldet. Bitte sende zuerst /subscribe.",
         "unknown_message": "Mit dieser Nachricht kann ich leider nichts anfangen. Ich bin nur dazu da, die "

@@ -20,7 +20,8 @@ The Telegram group of the study team: the setting 'studyGroup'.
 
 The bot tells the group how the study is going, so nobody has to sit at the computer: problems at once,
 everything else as a summary with at least 'statusMinutes' between two of them. If nothing happened, it
-stays silent. The command /status shows the current state at any time.
+stays silent. The command /status shows the current state at any time. If the setting
+'unsubscribeParticipants' is on, the group can also end the participation of single people.
 
 Everything comes from the database, so nothing gets lost when the connection is interrupted or the bot is
 restarted. The messages contain participant numbers, never names or Telegram IDs.
@@ -29,22 +30,34 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from telegram import Bot, BotCommand, BotCommandScopeChat, Update
-from telegram.error import ChatMigrated, TelegramError
-from telegram.ext import Application, CommandHandler, ContextTypes, filters
+from telegram import (
+    Bot,
+    BotCommand,
+    BotCommandScopeChat,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    Update,
+)
+from telegram.error import BadRequest, ChatMigrated, TelegramError
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, filters
 
 from bot_utils.bot_enums import DeliveryState
 from bot_utils.config_messages import ConfigProblem
 from bot_utils.config_rules import RULES
-from bot_utils.connection import is_connection_error
+from bot_utils.connection import confirm_tap, is_connection_error
 from bot_utils.logging_strings import (
+    ALLOWED_BY_TEAM,
     STUDY_GROUP_BOT_ADDED,
     STUDY_GROUP_MIGRATED,
     STUDY_GROUP_NOT_REACHED,
+    UNSUBSCRIBED_BY_TEAM,
+    UNSUBSCRIBED_BY_TEAM_NOT_TOLD,
 )
 from bot_utils.operator_texts import STUDY_GROUP_TEXTS
 from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME
@@ -56,6 +69,10 @@ if TYPE_CHECKING:
     from bot_utils.db_handler import DbHandler
 
 STATUS_COMMAND = "status"
+UNSUBSCRIBE_COMMAND = "unsubscribe"
+ALLOW_COMMAND = "allow"
+UNSUBSCRIBE_BUTTON = "GROUP_UNSUBSCRIBE"   # data of the buttons below the question
+KEEP_BUTTON = "GROUP_KEEP"
 
 # What was already reported (column 'kind' of the table status_updates)
 SUMMARY = "summary"
@@ -88,6 +105,8 @@ class StudyGroupSettings:
     # sent at once
     errors: bool = True           # links that did not arrive, interruptions, errors in the log
     startAndStop: bool = True     # the bot was started or stopped
+    # everybody in the group can end the participation of single people
+    unsubscribeParticipants: bool = False
 
     @property
     def has_summary(self) -> bool:
@@ -117,7 +136,8 @@ def parse_study_group(value: object, errors: list[ConfigProblem]) -> StudyGroupS
         if rule.accepts(value[name]):
             result[name] = value[name]
         else:
-            errors.append(ConfigProblem(rule.code, ("studyGroup", name), setting=f"studyGroup.{name}", default="true"))
+            errors.append(ConfigProblem(rule.code, ("studyGroup", name), setting=f"studyGroup.{name}",
+                                        default=str(setting.default).lower()))
     return StudyGroupSettings(**result)
 
 
@@ -163,10 +183,15 @@ class LogErrorCounter(logging.Handler):
 
 
 class StudyGroup:
-    def __init__(self, settings: StudyGroupSettings, config: Config, db_handler: DbHandler) -> None:
+    def __init__(self, settings: StudyGroupSettings, config: Config, db_handler: DbHandler,
+                 send: Callable[..., Awaitable[Message]]) -> None:
+        """
+        :param send: sends a message to a participant: (bot, chat ID, text)
+        """
         self.settings = settings
         self.config = config
         self.db_handler = db_handler
+        self.send = send
         self.group_id = settings.groupId
         self.texts = STUDY_GROUP_TEXTS[config.language]
         self.log_errors = LogErrorCounter()
@@ -176,10 +201,17 @@ class StudyGroup:
         self._log_errors_told_at: datetime | None = None
         self._waiting_since: datetime | None = None   # a summary is due, but links are being sent
         self._lock = asyncio.Lock()
+        # Question "Unsubscribe participant ...?" (message ID) -> (chat ID, participant number). Not in the data of the
+        # button, because the number can belong to someone else after a new survey was started.
+        self._asked: dict[int, tuple[int, str] | None] = {}   # None: already answered
         self._last_problem: str | None = None     # why the group could not be reached, to log it only once
 
     def register(self, app: Application) -> None:
         app.add_handler(CommandHandler(STATUS_COMMAND, self.answer_status, filters=self.from_group))
+        if self.settings.unsubscribeParticipants:
+            app.add_handler(CommandHandler(UNSUBSCRIBE_COMMAND, self.ask_unsubscribe, filters=self.from_group))
+            app.add_handler(CommandHandler(ALLOW_COMMAND, self.allow, filters=self.from_group))
+            app.add_handler(CallbackQueryHandler(self.unsubscribe, pattern=f"^({UNSUBSCRIBE_BUTTON}|{KEEP_BUTTON})$"))
 
     @property
     def from_group(self) -> filters.BaseFilter:
@@ -192,7 +224,10 @@ class StudyGroup:
         """
         The menu of the group.
         """
-        return [BotCommand(STATUS_COMMAND, self.texts["command_status"])]
+        commands = [STATUS_COMMAND]
+        if self.settings.unsubscribeParticipants:
+            commands += [UNSUBSCRIBE_COMMAND, ALLOW_COMMAND]
+        return [BotCommand(command, self.texts[f"command_{command}"]) for command in commands]
 
     async def start(self, bot: Bot, log_file: str | None = None) -> None:
         """
@@ -311,6 +346,93 @@ class StudyGroup:
         Handles /status in the group.
         """
         await update.message.reply_text(self.state())
+
+    # -- single participants -------------------------------------------------
+
+    async def _find_participant(self, update: Update, context: ContextTypes.DEFAULT_TYPE,
+                                command: str) -> tuple[int, str] | None:
+        """
+        The participant whose number was written after the command. Without one, the group gets an answer.
+
+        :return: (chat ID, participant number), or None
+        """
+        number = " ".join(context.args)
+        if not number:
+            await update.message.reply_text(self.texts["number_missing"].format(command))
+            return None
+        person = self.db_handler.find_participant(number)
+        if person is None:
+            await update.message.reply_text(self.texts["number_unknown"].format(number))
+        return person
+
+    async def ask_unsubscribe(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """
+        Handles /unsubscribe with a participant number in the group.
+        """
+        person = await self._find_participant(update, context, UNSUBSCRIBE_COMMAND)
+        if person is None:
+            return
+        chat_id, number = person
+        if not self.db_handler.is_already_subscribed(chat_id):
+            await update.message.reply_text(self.texts["not_subscribed"].format(number))
+            return
+        question = await update.message.reply_text(
+            self.texts["ask_unsubscribe"].format(number, number),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton(self.texts["button_unsubscribe"], callback_data=UNSUBSCRIBE_BUTTON),
+                InlineKeyboardButton(self.texts["button_cancel"], callback_data=KEEP_BUTTON),
+            ]]))
+        self._asked[question.message_id] = person
+
+    async def unsubscribe(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """
+        Handles the buttons below the question.
+        """
+        query = update.callback_query
+        question = query.message.message_id
+        await confirm_tap(query)
+        if question not in self._asked:   # the bot was restarted since then
+            text = self.texts["unsubscribe_too_old"]
+        elif self._asked[question] is None:   # somebody else was faster
+            return
+        elif query.data == KEEP_BUTTON:
+            text = self.texts["unsubscribe_cancelled"].format(self._asked[question][1])
+        else:
+            text = await self._unsubscribe_and_tell(context.bot, *self._asked[question])
+        try:   # replaces the question, so the group sees what happened and the buttons disappear
+            await query.edit_message_text(text)
+        except BadRequest as err:   # e.g. somebody deleted the question
+            logging.debug("Could not change the question in the group: %s", err)
+        self._asked[question] = None
+
+    async def _unsubscribe_and_tell(self, bot: Bot, chat_id: int, number: str) -> str:
+        """
+        :return: the text for the group
+        """
+        if not self.db_handler.remove_participant(chat_id):
+            return self.texts["not_subscribed"].format(number)
+        logging.info(UNSUBSCRIBED_BY_TEAM.format(number, chat_id))
+        try:
+            await self.send(bot, chat_id, self.config.texts.unsubscribed_by_team)
+        except TelegramError as err:
+            logging.warning(UNSUBSCRIBED_BY_TEAM_NOT_TOLD.format(chat_id, err))
+            error = str(err).replace(str(chat_id), number)
+            return self.texts["unsubscribe_not_told"].format(number, error, number)
+        return self.texts["unsubscribe_done"].format(number, number)
+
+    async def allow(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """
+        Handles /allow with a participant number in the group.
+        """
+        person = await self._find_participant(update, context, ALLOW_COMMAND)
+        if person is None:
+            return
+        chat_id, number = person
+        if not self.db_handler.unblock_participant(chat_id):
+            await update.message.reply_text(self.texts["not_blocked"].format(number))
+            return
+        logging.info(ALLOWED_BY_TEAM.format(number, chat_id))
+        await update.message.reply_text(self.texts["allowed"].format(number))
 
     # -- texts ---------------------------------------------------------------
 

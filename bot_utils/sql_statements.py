@@ -183,6 +183,9 @@ PARTICIPANT_MIGRATION_COLUMNS = {
     "wakeup_time": "ALTER TABLE participants ADD COLUMN wakeup_time TEXT",
     "working_days": "ALTER TABLE participants ADD COLUMN working_days TEXT",   # e.g. "Mon,Tue,Fri"
     "work_start": "ALTER TABLE participants ADD COLUMN work_start TEXT",
+    # the study team ended the subscription; blocked: the person cannot subscribe again
+    "removed_at": "ALTER TABLE participants ADD COLUMN removed_at TEXT",
+    "blocked": "ALTER TABLE participants ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0",
 }
 
 CREATE_TABLE_OUTBOUND_MESSAGES = """
@@ -606,7 +609,9 @@ ON CONFLICT(chat_id) DO UPDATE SET
     condition=excluded.condition,
     wakeup_time=excluded.wakeup_time,
     working_days=excluded.working_days,
-    work_start=excluded.work_start
+    work_start=excluded.work_start,
+    removed_at=NULL,
+    blocked=0
 """
 
 MARK_PARTICIPANT_UNSUBSCRIBED = """
@@ -614,6 +619,27 @@ UPDATE participants
 SET is_active=0, unsubscribed_at=?
 WHERE chat_id=?
 AND is_active=1
+"""
+
+# The study team ended the subscription, see study_group.py
+MARK_PARTICIPANT_REMOVED = """
+UPDATE participants
+SET removed_at=?, blocked=1
+WHERE chat_id=?
+"""
+
+UNBLOCK_PARTICIPANT = """
+UPDATE participants
+SET blocked=0
+WHERE chat_id=?
+AND blocked=1
+"""
+
+SELECT_IS_BLOCKED = """
+SELECT 1
+FROM participants
+WHERE chat_id=?
+AND blocked=1
 """
 
 MARK_ALL_PARTICIPANTS_UNSUBSCRIBED = """
@@ -772,6 +798,16 @@ SELECT_PARTICIPANT_NUMBER_CODE = """
 SELECT 1
 FROM participant_numbers
 WHERE code=?
+"""
+
+# Upper and lower case and leading zeros do not matter: people type the number
+SELECT_PARTICIPANT_WITH_NUMBER = """
+SELECT chat_id, code
+FROM participant_numbers
+WHERE LOWER(code)=LOWER(:text)
+OR number=:number
+ORDER BY LOWER(code)=LOWER(:text) DESC
+LIMIT 1
 """
 
 # The first number from a start value on that nobody has
