@@ -107,8 +107,12 @@
 #             participation ...".
 #  [ ] 12. The participant sends /subscribe. -> The same text again.
 #  [ ] 13. In the group, send /allow and the number. -> The bot confirms it.
-#          The participant sends /subscribe. -> The bot asks for the wake-up time. Do not answer.
-#  [ ] 14. 16 minutes after the wake-up time (10:16): "s04" does NOT arrive.
+#          The participant sends /subscribe. -> The bot asks for the wake-up time: the person
+#          can take part again. Do NOT answer this time, because an answer would start all
+#          surveys from the beginning. The bot waits for the time and writes nothing until then,
+#          also not in the group, because nothing happens in the study.
+#  [ ] 14. 16 minutes after the wake-up time of step 4 (10:16): "s04" does NOT arrive, because
+#          the study team ended this participation. This silence is right.
 #  [ ] 15. Stop the bot with Ctrl + C. -> In the group: "The bot was stopped. ...".
 #
 #  If something does not happen as described, note the step and keep the file of
