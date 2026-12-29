@@ -171,4 +171,4 @@ surveys:
       surveyCommand: true            # /survey sends this link
 
 texts:
-  welcome: "Welcome to field test 11! Send /subscribe to take part."
+  welcome: "Welcome to field test 11! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."

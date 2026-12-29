@@ -170,14 +170,14 @@ surveys:
       url:
         - "https://example.com/start-intervention?id={participant}"   # condition 1
         - "https://example.com/start-control?id={participant}"        # condition 2
-      message: "Thank you for subscribing! Please fill out the start survey."
+      message: "START: thank you for subscribing! The address of this link belongs to your group."
 
   daily:
     - name: "practice"
       url:
         - "https://example.com/practice-intervention?id={participant}"   # condition 1
         - "https://example.com/practice-control?id={participant}"        # condition 2
-      message: "Time for today's exercise!"
+      message: "PRACTICE: the address of this link belongs to your group, too. It comes twice in this test."
       schedule:
         surveyDays: [0]                 # on the day of subscription
         delayMinutesAfterWakeup: [2, 4]   # 2 links: 2 and 4 minutes after the wake-up time
@@ -185,13 +185,18 @@ surveys:
   end:
     - name: "final"
       url: "https://example.com/final?id={participant}"   # one url: the same for every condition
-      message: "You made it! Here is the final survey."
+      message: "FINAL: this is the last survey. It is the same for both groups."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 6
 
 # Only the texts that differ from the default texts of the bot.
 texts:
-  welcome: "Welcome to field test 4! Send /subscribe to take part."
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  welcome: "Welcome to field test 4! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
   subscribe_max_participants: "Sorry, no places are left."   # maxParticipants is reached
