@@ -147,6 +147,8 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     subscribe_working_days: ["Question: working days", "Frage: Arbeitstage"], working_days_done: ["Button: done", "Knopf: fertig"],
     working_days_missing: ["No working day chosen", "Kein Arbeitstag gewählt"], weekday_names: ["Buttons for the 7 weekdays", "Knöpfe für die 7 Wochentage"],
     subscribe_work_start: ["Question: start of work", "Frage: Arbeitsbeginn"],
+    subscribe_timezone_confirm: ["Question: same time as the bot?", "Frage: Gleiche Zeit wie der Bot?"],
+    timezone_yes: ["Button: same time", "Knopf: gleiche Zeit"], timezone_no: ["Button: other time", "Knopf: andere Zeit"],
     subscribe_timezone: ["Question: local time", "Frage: Ortszeit"], unsubscribe: ["After /unsubscribe", "Nach /unsubscribe"],
     survey_reply: ["Answer to /survey", "Antwort auf /survey"], survey_not_subscribed: ["/survey without a subscription", "/survey ohne Anmeldung"],
     unknown_message: ["Answer to other messages", "Antwort auf andere Nachrichten"], reminderYes: ["Reminder: yes", "Erinnerung: ja"], reminderNo: ["Reminder: no", "Erinnerung: nein"],

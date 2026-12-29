@@ -2,6 +2,7 @@
 'participantNumberStart', 'participantNumberPrefix' and 'maxParticipants'.
 """
 import sqlite3
+from datetime import datetime
 
 import pytest
 
@@ -154,7 +155,7 @@ async def test_unsubscribing_frees_no_place_but_the_same_person_can_come_back(tm
 @pytest.mark.asyncio
 async def test_the_last_place_goes_to_whoever_finishes_first(tmp_path, config_dict, monkeypatch):
     study = Study(tmp_path, config_dict, monkeypatch, maxParticipants=1, useTimeZoneCalculation=True)
-    answer = study.config_handler.config.subscription_deadline.strftime("%Y.%m.%d-%H:%M")
+    answer = datetime.now().strftime("%d.%m.%Y %H:%M")
     contexts = {chat_id: study.context() for chat_id in (101, 102)}
     for chat_id, context in contexts.items():
         await bot.subscribe(study.update(chat_id), context)

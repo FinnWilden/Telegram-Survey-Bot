@@ -27,8 +27,8 @@ from __future__ import annotations
 DEFAULT_LANGUAGE = "en"
 
 # The bot adds the expected format to subscribe_wakeup_time, subscribe_work_start and
-# subscribe_timezone, e.g. " (HH:MM)". weekday_names are the buttons below subscribe_working_days,
-# from Monday to Sunday.
+# subscribe_timezone, e.g. " (HH:MM)", and its own date and time to subscribe_timezone_confirm.
+# weekday_names are the buttons below subscribe_working_days, from Monday to Sunday.
 DEFAULT_TEXTS: dict[str, dict[str, str]] = {
     "en": {
         "welcome": "Welcome to the survey bot.",
@@ -42,6 +42,9 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "working_days_missing": "Please choose at least one day.",
         "weekday_names": "Mon, Tue, Wed, Thu, Fri, Sat, Sun",
         "subscribe_work_start": "At what time do you usually start work? Please answer in the format",
+        "subscribe_timezone_confirm": "Is this the date and time on your clock right now?",
+        "timezone_yes": "Yes",
+        "timezone_no": "No",
         "subscribe_timezone": "Please tell me your current date and time in the format",
         "unsubscribe": "You will no longer get reminders for surveys.",
         "survey_reply": "Here is your survey link.",
@@ -73,6 +76,9 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "working_days_missing": "Bitte wähle mindestens einen Tag aus.",
         "weekday_names": "Mo, Di, Mi, Do, Fr, Sa, So",
         "subscribe_work_start": "Um wie viel Uhr beginnst du normalerweise mit der Arbeit? Bitte antworte im Format",
+        "subscribe_timezone_confirm": "Zeigt deine Uhr gerade dieses Datum und diese Uhrzeit?",
+        "timezone_yes": "Ja",
+        "timezone_no": "Nein",
         "subscribe_timezone": "Bitte gib dein aktuelles Datum und deine aktuelle Uhrzeit ein, im Format",
         "unsubscribe": "Du bist abgemeldet und bekommst keine Umfragen mehr.",
         "survey_reply": "Hier ist dein Umfrage-Link.",
@@ -116,6 +122,12 @@ DEFAULT_REMINDER_MESSAGES: dict[str, str] = {
 }
 
 LANGUAGES = tuple(DEFAULT_TEXTS)
+
+# The format the bot adds to subscribe_timezone. {} stands for the date and time of the computer.
+TIMEZONE_FORMATS: dict[str, str] = {
+    "en": "(DD.MM.YYYY HH:MM, e.g. {})",
+    "de": "(TT.MM.JJJJ HH:MM, z. B. {})",
+}
 
 # The answer to commands in a group. {} stands for the user name of the bot.
 GROUP_COMMAND_ANSWERS: dict[str, str] = {

@@ -123,11 +123,9 @@ class Study:
 
     @staticmethod
     def update(chat_id, text="/subscribe", message_id=None):
+        message = SimpleNamespace(text=text, message_id=message_id or next(INCOMING_MESSAGE_IDS))
         return SimpleNamespace(
-            effective_chat=SimpleNamespace(id=chat_id),
-            message=SimpleNamespace(text=text, message_id=message_id or next(INCOMING_MESSAGE_IDS)),
-            callback_query=None,
-        )
+            effective_chat=SimpleNamespace(id=chat_id), effective_message=message, message=message, callback_query=None)
 
     async def subscribe(self, chat_id):
         return await bot.subscribe(self.update(chat_id), self.context())
@@ -288,7 +286,7 @@ async def test_number_is_drawn_with_the_first_link_of_a_multi_step_subscription(
     assert await bot.subscribe(study.update(101), context) == bot.TIMEZONE_STATE
     assert study.number(101) is None  # an aborted subscription uses up no number
 
-    local_time = datetime.now().strftime("%Y.%m.%d-%H:%M")
+    local_time = datetime.now().strftime("%d.%m.%Y %H:%M")
     assert await bot.subscribe_timezone(study.update(101, local_time), context) == ConversationHandler.END
 
     number = study.number(101)

@@ -82,6 +82,16 @@ class KeyboardBuilder:
         return menu
 
     @staticmethod
+    def generate_choice_markup(choices: dict[str, str]) -> InlineKeyboardMarkup:
+        """
+        Buttons next to each other, one per choice.
+
+        :param choices: the data of each button and its text
+        """
+        return InlineKeyboardMarkup(
+            [[InlineKeyboardButton(text=text, callback_data=data) for data, text in choices.items()]])
+
+    @staticmethod
     def generate_weekday_markup(names: Sequence[str], chosen: Sequence[int], done: str,
                                 prefix: str) -> InlineKeyboardMarkup:
         """

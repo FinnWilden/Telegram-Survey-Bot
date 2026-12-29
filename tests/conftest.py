@@ -58,6 +58,7 @@ def config_dict():
                 "subscribe_already": "Already subscribed",
                 "subscribe_max_participants": "Full",
                 "subscribe_wakeup_time": "Wakeup time?",
+                "subscribe_timezone_confirm": "Same time?",
                 "subscribe_timezone": "Timezone?",
                 "unsubscribe": "Unsubscribed",
                 "survey_reply": "Survey reply",

@@ -931,6 +931,9 @@ class Texts:
     working_days_missing: str
     weekday_names: str
     subscribe_work_start: str
+    subscribe_timezone_confirm: str
+    timezone_yes: str
+    timezone_no: str
     subscribe_timezone: str
     unsubscribe: str
     survey_reply: str
