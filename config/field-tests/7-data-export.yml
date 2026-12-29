@@ -48,7 +48,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  This file needs a version newer than release v3.0.0.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1

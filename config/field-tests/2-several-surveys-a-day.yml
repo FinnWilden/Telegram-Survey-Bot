@@ -19,7 +19,7 @@
 #    - two end surveys with different links
 #    - the name of each survey in the operator console and in the export files
 #
-#  TIME NEEDED:  about 20 minutes, plus a short check 1 hour later (reminders)
+#  TIME NEEDED:  about 25 minutes
 #  TESTERS:      at least 1 person with Telegram on their phone
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -57,9 +57,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  These files need a version of the bot that knows the "surveys" section:
-#  release v3.0.0 or newer, or the source code from the main branch.
-#  Older versions do not start with them.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -95,8 +93,8 @@
 #           time up to 2 minutes earlier or later
 #    10:18  "final" link (1st end survey)
 #    10:20  "followUp" link (2nd end survey, its own link)
-#    11:00  reminder "Have you already filled out the start survey?"
-#    11:02  reminder "Have you already filled out the morning survey?"
+#    10:22  reminder "Have you already filled out the start survey?"
+#    10:24  reminder "Have you already filled out the morning survey?"
 #           -> No:  the link of THAT survey comes again, with its message
 #           -> Yes: the question disappears
 #           Answer one reminder with No and the other one with Yes.
@@ -165,6 +163,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
+
 participantNumberDigits: 4          # length of the personal number in every link, see field test 1
 
 # -----------------------------------------------------------------------------
@@ -179,7 +181,7 @@ surveys:
       url: "https://example.com/start?id={participant}"
       message: "Thank you for subscribing! Please fill out the start survey."
       reminder:                         # start surveys can have a reminder, too:
-        delayHours: 1                   # 1 hour after subscribing
+        delayMinutes: 22                # 22 minutes after subscribing; or e.g. delayHours: 3
         message: "Have you already filled out the start survey?"
 
   daily:
@@ -191,7 +193,7 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 2      # 2 minutes after the wake-up time
       reminder:                         # every survey can have its own reminder
-        delayHours: 1
+        delayMinutes: 22
         message: "Have you already filled out the morning survey?"
 
     # Variant A: ONE survey sent several times a day, always with the same link.

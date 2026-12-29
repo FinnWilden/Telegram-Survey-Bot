@@ -67,9 +67,14 @@ https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Data-Analysis
 Updating from an older version
 ------------------------------
 
+Config files of v3.0.0 still work, except for the settings
+'participantsEnterCondition' and 'uniqueConditions', which no longer exist.
+The bot names them at the start. You can open your old file in the config
+wizard and save it again.
+
 Since the 'surveys' section was introduced, config files of older versions
-(with 'urls', 'daily_times', 'endSurveyReminderEnabled' and so on) are no
-longer read. The bot then does not start and lists the old settings. Rewrite
+(v2.0.0 and older, with 'urls', 'daily_times', 'endSurveyReminderEnabled' and
+so on) are no longer read. The bot then does not start and lists the old settings. Rewrite
 them in the 'surveys' section as shown in the new config/config.yml and in the
 wiki. The database is converted automatically, but survey dates and reminders
 planned by an older version belong to no survey of the new config and are not
