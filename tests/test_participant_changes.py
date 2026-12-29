@@ -9,12 +9,10 @@ from datetime import datetime, time, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from telegram.error import BadRequest, TimedOut
 
 import bot
 from bot_utils.analysis_export import CHANGES_FILE, CODEBOOK_FILE, PARTICIPANTS_FILE, PROMPTS_FILE, AnalysisExporter
 from bot_utils.config import Config, ConfigValidationException, find_unknown_settings
-from bot_utils.config_validator import ConfigValidator
 from bot_utils.config_warnings import find_warnings
 from bot_utils.default_texts import DEFAULT_TEXTS
 from bot_utils.message_types import DAILY, END
@@ -26,7 +24,7 @@ from test_problem_reports import GROUP, PERSON, ProblemStudy
 
 HOUR = 3600
 WAKEUP_QUESTION = f"{DEFAULT_TEXTS['en']['subscribe_wakeup_time']} (HH:MM)"
-ALL_ON = {"wakeupTime": True, "notifyWakeupTime": True, "timeZone": True, "notifyTimeZone": True}
+ALL_ON = {"wakeupTime": True, "timeZone": True}
 
 
 # -- the new dates --------------------------------------------------------------------------------
@@ -98,22 +96,8 @@ def test_what_is_already_over_in_the_new_time_zone_is_skipped_but_not_the_end_su
 
 def test_nothing_can_be_changed_by_default(config_dict):
     config = Config(**config_dict())
-    assert config.participantChanges == ParticipantChanges(False, False, False, False)
+    assert config.participantChanges == ParticipantChanges(False, False)
     assert not config.can_change_wakeup_time
-
-
-@pytest.mark.parametrize("settings, code", [
-    ({"notifyWakeupTime": True}, "E406"), ({"notifyTimeZone": True}, "E406"),
-    ({"timeZone": True, "notifyTimeZone": True}, "E407"),
-    ({"timeZone": True, "notifyTimeZone": True, "problemReports": True}, "E407"),
-    ({"timeZone": True, "notifyTimeZone": True, "problemReports": {"groupId": GROUP}}, None),
-    ({"timeZone": True}, None),
-])
-def test_a_message_to_the_group_needs_a_group(config_dict, settings, code):
-    settings = dict(settings)
-    reports = settings.pop("problemReports", None)
-    errors = ConfigValidator.find_errors(Config(**config_dict(participantChanges=settings, problemReports=reports)))
-    assert [error.code for error in errors] == ([code] if code else [])
 
 
 def test_wrong_values_and_names_are_found(config_dict):
@@ -223,7 +207,7 @@ async def test_change_of_the_wakeup_time(study, caplog):
     # the button of the answered question is gone
     study.telegram.edit_message_reply_markup.assert_awaited_once_with(
         chat_id=PERSON, message_id=question + 1, reply_markup=None)
-    assert study.group_messages() == [f"Participant {study.number(PERSON)} has changed their wake-up time."]
+    assert study.group_messages() == []   # the study team sees it in the log
     assert "changed the wake-up time from 07:00 to 08:30" in caplog.text
     assert study.user_data[PERSON] == {}
 
@@ -232,7 +216,8 @@ async def test_change_of_the_wakeup_time(study, caplog):
 
 
 @pytest.mark.asyncio
-async def test_change_of_the_time_zone(study):
+async def test_change_of_the_time_zone(study, caplog):
+    caplog.set_level(logging.INFO)
     await study.subscribe_person()
     before = study.prompts()
     await study.write("/timezone")
@@ -249,14 +234,14 @@ async def test_change_of_the_time_zone(study):
                     "clock.")
     assert abs(TimeUtil.parse_local_time(new_time) - datetime.now() + timedelta(hours=6)) <= timedelta(minutes=2)
     assert study.moved_minutes(before) == {(name, -offset // 60) for name in ("morning", "evening", "end")}
-    assert study.group_messages() == [f"Participant {study.number(PERSON)} has changed their time zone."]
+
+    assert "changed the time zone from +0 to -36" in caplog.text
 
     # back at home
     await study.write("/timezone")
     await study.press(study.buttons()["Yes"])
     assert study.db_handler.get_time_offset(PERSON) == 0
     assert study.moved_minutes(before) == {(name, 0) for name in ("morning", "evening", "end")}
-    assert len(study.group_messages()) == 2
 
 
 @pytest.mark.asyncio
@@ -297,7 +282,6 @@ async def test_the_same_value_changes_nothing(study):
     await study.press(study.buttons()["Yes"])
     assert study.last.text.startswith("Your date and time have been saved.")
     assert study.prompts() == before
-    assert study.group_messages() == []
     assert study.db_handler.get_analysis_data()[3] == []
 
 
@@ -330,7 +314,6 @@ async def test_other_commands_during_a_change(study):
     await study.write("/unsubscribe")
     await study.write("09:00")
     assert study.last.text == study.config_handler.config.texts.survey_not_subscribed
-    assert study.group_messages() == []
 
 
 @pytest.mark.asyncio
@@ -356,10 +339,6 @@ async def test_commands_that_are_switched_off_do_not_exist(tmp_path, config_dict
     assert study.last.text == study.config_handler.config.texts.unknown_message
     await study.write("/help")
     assert "\n/wakeup - Change your wake-up time" in study.last.text and "/timezone" not in study.last.text
-    await study.write("/wakeup")
-    await study.write("08:00")
-    assert study.group_messages() == []   # notifyWakeupTime is off
-    assert study.db_handler.get_changes_to_report() == []
 
 
 @pytest.mark.asyncio
@@ -374,23 +353,6 @@ async def test_a_study_without_questions_at_the_subscription(tmp_path, config_di
     offset = study.db_handler.get_time_offset(PERSON)
     assert study.last.text.startswith("Dein Datum und deine Uhrzeit sind gespeichert.")
     assert study.moved_minutes(before) == {(name, -offset // 60) for name in ("morning", "evening", "end")}
-
-
-@pytest.mark.asyncio
-async def test_the_group_gets_the_message_later_if_it_is_not_reachable(study):
-    await study.subscribe_person()
-    study.fail(GROUP, TimedOut())
-    await study.write("/wakeup")
-    await study.write("08:00")
-    assert study.last.text.endswith("\n08:00")   # the participant does not notice
-    assert len(study.db_handler.get_changes_to_report()) == 1
-    study.fail(GROUP, BadRequest("Chat not found"))
-    await study.reports.forward_open_reports(study.telegram)
-    assert study.group_messages() == []
-    study.telegram.send_message.side_effect = study.telegram._send_message
-    for _ in range(2):
-        await study.reports.forward_open_reports(study.telegram)
-        assert study.group_messages() == [f"Participant {study.number(PERSON)} has changed their wake-up time."]
 
 
 @pytest.mark.asyncio

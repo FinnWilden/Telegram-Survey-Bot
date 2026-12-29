@@ -643,18 +643,6 @@ The subscription start date is after the subscription deadline.
 
 **How to fix it:** Screenshots are only passed on to the group and not stored. Add the group, or remove the setting.
 
-### E406
-
-'participantChanges.*setting*' needs 'participantChanges.*needed*: true'.
-
-**How to fix it:** Without it, participants cannot change this. Add it, or remove '*setting*'.
-
-### E407
-
-'participantChanges.*setting*' needs 'problemReports.groupId'.
-
-**How to fix it:** The bot sends the message to this Telegram group. Add the group, or remove '*setting*'.
-
 ### E411
 
 'surveys.start' needs at least one survey.

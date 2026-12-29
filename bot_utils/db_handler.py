@@ -1173,27 +1173,24 @@ class DbHandler:
             row = connection.execute(SELECT_WAKEUP_TIME, (chat_id,)).fetchone()
         return datetime.strptime(row["wakeup_time"], "%H:%M").time() if row and row["wakeup_time"] else None
 
-    def change_wakeup_time(self, chat_id: int, old: time | None, new: time, moved: list[MovedPrompt],
-                           to_report: bool) -> None:
+    def change_wakeup_time(self, chat_id: int, old: time | None, new: time, moved: list[MovedPrompt]) -> None:
         """
         Store a new wake-up time together with the new dates of the links.
-
-        :param to_report: True if the group of the study team is to be informed
         """
         self._store_change(
-            chat_id, WAKEUP_TIME, old and old.strftime("%H:%M"), new.strftime("%H:%M"), moved, to_report,
+            chat_id, WAKEUP_TIME, old and old.strftime("%H:%M"), new.strftime("%H:%M"), moved,
             SET_WAKEUP_TIME, (new.strftime("%H:%M"), chat_id))
 
-    def change_time_offset(self, chat_id: int, old: int, new: int, moved: list[MovedPrompt], to_report: bool) -> None:
+    def change_time_offset(self, chat_id: int, old: int, new: int, moved: list[MovedPrompt]) -> None:
         """
         Store a new time zone offset (in seconds) together with the new dates of the links.
         """
         self._store_change(
-            chat_id, TIME_ZONE, str(round(old / 60)), str(round(new / 60)), moved, to_report,
+            chat_id, TIME_ZONE, str(round(old / 60)), str(round(new / 60)), moved,
             INSERT_OFFSET, (chat_id, new))
 
     def _store_change(self, chat_id: int, setting: str, old: str | None, new: str, moved: list[MovedPrompt],
-                      to_report: bool, statement: str, values: tuple) -> None:
+                      statement: str, values: tuple) -> None:
         with self.create_connection() as connection:
             connection.execute(statement, values)
             connection.executemany(MOVE_PROMPT, [
@@ -1201,18 +1198,8 @@ class DbHandler:
                  (DeliveryState.SKIPPED if entry.is_over else DeliveryState.OPEN).value, entry.prompt.id)
                 for entry in moved])
             connection.execute(
-                INSERT_PARTICIPANT_CHANGE, (chat_id, self._timestamp_now(), setting, old, new, to_report))
+                INSERT_PARTICIPANT_CHANGE, (chat_id, self._timestamp_now(), setting, old, new))
             connection.commit()
-
-    def get_changes_to_report(self) -> list[dict]:
-        """
-        The changes about which the group of the study team has not been informed yet, oldest first.
-        """
-        with self.create_connection() as connection:
-            return [dict(row) for row in connection.execute(SELECT_PARTICIPANT_CHANGES) if row["to_report"]]
-
-    def set_change_reported(self, change_id: int) -> None:
-        self._execute(SET_PARTICIPANT_CHANGE_REPORTED, (change_id,))
 
     def insert_time_offset(self, chat_id: int, offset: int) -> None:
         """

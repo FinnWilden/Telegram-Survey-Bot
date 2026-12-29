@@ -42,7 +42,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
-* Participants can change their wake-up time and time zone during the study; the study team can get a message about it
+* Participants can change their wake-up time and time zone during the study
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
 
@@ -580,9 +580,7 @@ line is optional and off by default:
 ```yaml
 participantChanges:
   wakeupTime: true            # the command /wakeup
-  notifyWakeupTime: true      # a message to the group of the study team after every change
   timeZone: true              # the command /timezone
-  notifyTimeZone: true
 ```
 
 * The bot asks the same question as at the subscription. The commands are in the menu and in the answer to `/help`.
@@ -593,9 +591,7 @@ participantChanges:
 * **`/timezone`** moves all surveys: they come at the usual times on the new clock. If this time is already over
   there, a daily survey is skipped, and an end survey comes right away. The command also works without
   `useTimeZoneCalculation`; everybody then starts with the clock of the computer.
-* The message to the group shows the participant number, but not the time. It needs
-  [`problemReports.groupId`](#problem-reports). If the group cannot be reached, it is sent later.
-* All changes are in `changes.csv`, see [Files for the data analysis](#files-for-the-data-analysis).
+* The log shows every change. All changes are also in `changes.csv`, see [Files for the data analysis](#files-for-the-data-analysis).
 
 ---
 

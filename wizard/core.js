@@ -678,12 +678,6 @@ const ConfigWizard = {
         add("E401", "subscription_deadline");
       }
       if (config.problemReports !== undefined && config.help?.helpEnabled === false) add("E404", "problemReports");
-      const changes = config.participantChanges ?? {};
-      for (const [needed, setting] of [["wakeupTime", "notifyWakeupTime"], ["timeZone", "notifyTimeZone"]]) {
-        if (changes[setting] !== true) continue;
-        if (changes[needed] !== true) add("E406", ["participantChanges", setting], { setting, needed });
-        else if (config.problemReports?.groupId === undefined) add("E407", ["participantChanges", setting], { setting });
-      }
       for (const name of ["maxParticipants", "maxSendDelayMinutes", "participantNumberStart", "participantNumberPrefix", "randomisationSeed"]) {
         if (config[name] !== undefined && !accepts(name, config[name])) add(data.rules[name].code, name);
       }
