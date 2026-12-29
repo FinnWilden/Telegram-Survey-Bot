@@ -218,15 +218,18 @@ are only in the file when a study uses them:
 
 ## Config wizard
 
-Open `config/config-wizard.html` in a browser (double-click). The page is available in English and
-German. It guides you through all settings, opens an existing `config.yml`, checks everything like
+Open `config/config-wizard.html` in a browser (double-click), or use the same page online:
+https://finnwilden.github.io/Telegram-Survey-Bot/. It is available in English and German. It guides you through all settings, opens an existing `config.yml`, checks everything like
 the bot, shows an example schedule and example links, and saves a new `config.yml`.
 
 The page is one file that works without the internet. Its content security policy forbids all
-connections, so the bot token cannot leave it. Comments of an opened file are not kept.
+connections, so the bot token cannot leave it, also on the website. Comments of an opened file are
+not kept. The website always belongs to the newest state of the branch `main`; the file fits the
+version it came with.
 
 For developers: the page is built from `wizard/` and from the rules, messages and texts of the bot
-with `python tools/build_config_wizard.py`. Run this again after changing any of them.
+with `python tools/build_config_wizard.py`. Run this again after changing any of them. After a merge
+into `main`, GitHub publishes the page (`.github/workflows/config-wizard-website.yml`).
 
 ## Errors and hints
 
