@@ -84,7 +84,7 @@
 #
 #  Then, with 10:00 as the example:
 #    10:00  "start" link (start survey)
-#    10:02  "morning" link with "Good morning! ..."       variant B
+#    10:02  "morning" link with "MORNING: ..."           variant B
 #    10:04  "ema" link, 1st time                          variant A
 #    10:07  "ema" link, 2nd time (same link), and at the same time the "mood"
 #           link: two surveys are due at 10:07, so both come (in any order)
@@ -93,8 +93,8 @@
 #           time up to 2 minutes earlier or later
 #    10:18  "final" link (1st end survey)
 #    10:20  "followUp" link (2nd end survey, its own link)
-#    10:22  reminder "Have you already filled out the start survey?"
-#    10:24  reminder "Have you already filled out the morning survey?"
+#    10:22  reminder "Have you already filled out the start survey? ..."
+#    10:24  reminder "Have you already filled out the morning survey? ..."
 #           -> No:  the link of THAT survey comes again, with its message
 #           -> Yes: the question disappears
 #           Answer one reminder with No and the other one with Yes.
@@ -179,27 +179,27 @@ surveys:
   start:
     - name: "start"
       url: "https://example.com/start?id={participant}"
-      message: "Thank you for subscribing! Please fill out the start survey."
+      message: "START: thank you for subscribing! This is the survey at the start."
       reminder:                         # start surveys can have a reminder, too:
         delayMinutes: 22                # 22 minutes after subscribing; or e.g. delayHours: 3
-        message: "Have you already filled out the start survey?"
+        message: "Have you already filled out the start survey? (For the test: No sends its link again.)"
 
   daily:
     # Variant B: a survey with its own link, once a day.
     - name: "morning"
       url: "https://example.com/morning?id={participant}"
-      message: "Good morning! Time for the morning survey."
+      message: "MORNING: this survey comes once, 2 minutes after the time you entered."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 2      # 2 minutes after the wake-up time
       reminder:                         # every survey can have its own reminder
         delayMinutes: 22
-        message: "Have you already filled out the morning survey?"
+        message: "Have you already filled out the morning survey? (For the test: No sends its link again.)"
 
     # Variant A: ONE survey sent several times a day, always with the same link.
     - name: "ema"
       url: "https://example.com/ema?id={participant}"
-      message: "How are you right now?"
+      message: "EMA: this survey comes three times in this test."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: [4, 7, 10]   # 3 links a day: 4, 7 and 10 minutes
@@ -209,7 +209,7 @@ surveys:
     # Variant B again: due at the same time as the 2nd "ema" link (+7 minutes).
     - name: "mood"
       url: "https://example.com/mood?id={participant}"
-      message: "One more question about your mood."
+      message: "MOOD: this survey comes together with the second EMA survey."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 7
@@ -217,7 +217,7 @@ surveys:
     # Variant B with a random send time.
     - name: "afternoon"
       url: "https://example.com/afternoon?id={participant}"
-      message: "Time for the afternoon survey."
+      message: "AFTERNOON: this survey comes at a random time, 12 to 16 minutes after the time you entered."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 14
@@ -228,19 +228,24 @@ surveys:
   end:
     - name: "final"
       url: "https://example.com/final?id={participant}"
-      message: "You made it! Here is the final survey."
+      message: "FINAL: this is the first of two surveys at the end."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 18
 
     - name: "followUp"
       url: "https://example.com/follow-up?id={participant}"
-      message: "And one last follow-up survey."
+      message: "FOLLOW-UP: this is the second survey at the end."
       schedule:
         surveyDays: [0]                 # a real study would use e.g. [35]
         delayMinutesAfterWakeup: 20
 
 # Only the texts that differ from the default texts of the bot.
 texts:
-  welcome: "Welcome to field test 2! Send /subscribe to take part."
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  welcome: "Welcome to field test 2! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

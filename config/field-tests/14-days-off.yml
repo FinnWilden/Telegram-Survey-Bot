@@ -75,13 +75,16 @@
 #
 #  Then, the working days:
 #  [ ]  5. Sends /workingdays. -> The question with the buttons of the weekdays.
-#          Chooses two OTHER days and taps "Done".
+#          The days of step 1 have a check mark. Taps both, so the check marks disappear, chooses
+#          two other days instead and taps "Done".
 #          -> "Your new working days have been saved. They apply from tomorrow on."
+#          For today, the days of step 1 still count: the surveys of today stay planned.
 #
-#  Now, today becomes a day without surveys. Do this within 10 minutes after the start of work:
+#  Now, today becomes a day without surveys, although it still counts as a working day. Do this
+#  within 10 minutes after the start of work:
 #  [ ]  6. Stop the bot. In your copy, replace the date below "excludedDates" with TODAY's date
 #          in the same format, e.g. "2026-12-29". Start the bot again and answer y.
-#          -> Within a minute: "Today is a public holiday, so there are no surveys."
+#          -> Within a minute: "For this test, today counts as a public holiday. ..."
 #  [ ]  7. 14 minutes after the start of work (14:19): "SURVEY" does NOT arrive.
 #  [ ]  8. 16 minutes after the start of work (14:21): "FINAL" arrives. Only daily surveys are left
 #          out on an excluded date.
@@ -140,7 +143,7 @@ participantChanges:
 # On these dates, there are no daily surveys. Step 6 puts today's date here.
 excludedDates:
   dates: ["2027-12-24"]                  # e.g. ["2027-12-24", "2027-12-25"]
-  message: "Today is a public holiday, so there are no surveys."
+  message: "For this test, today counts as a public holiday. The daily survey does not come."
   messageDaysBefore: 0                   # 0 = on the same day; default: 1 = the day before
   messageTime: "00:01"                   # so early that it comes right after the restart
 
@@ -157,7 +160,7 @@ surveys:
   daily:
     - name: "s02"
       url: false                         # only a message, without a link
-      message: "TIP: stand up and stretch for a minute."
+      message: "TIP: stand up and stretch for a minute. (This message has no link.)"
       schedule:
         surveyDays: [0]                  # 0 = the day of the subscription
         weekdays: "workingDays"          # only on the days the participant chose
@@ -174,10 +177,17 @@ surveys:
   end:
     - name: "s04"
       url: "https://example.com/s04?id={participant}"
-      message: "FINAL: this was the last survey."
+      message: "FINAL: this is the last survey. It also comes on a public holiday."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWorkStart: 16
 
 texts:
-  welcome: "Welcome to field test 14! Send /subscribe to take part."
+  welcome: "Welcome to field test 14! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  subscribe_working_days: "Normally, this question asks on which days you work. For this test, please choose TODAY and one other day (after /workingdays: two other days instead), then tap Done."
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_work_start: "Normally, this question asks when you start work, to plan the first survey. This is only a test: please enter a time 20 MINUTES FROM NOW (after /workstart: 3 MINUTES FROM NOW), so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  work_start_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

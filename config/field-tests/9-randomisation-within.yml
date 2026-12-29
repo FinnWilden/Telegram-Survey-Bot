@@ -153,7 +153,7 @@ surveys:
   daily:
     # One of two surveys: this one (w=1) or the alternative one (w=0)
     - name: "activity"
-      message: "ACTIVITY: please do the short exercise and answer the questions."
+      message: "ACTIVITY: in a real study, you would do a short exercise now."
       schedule:
         surveyDays: [0]                    # 0 = the day of the subscription
         delayMinutesAfterWakeup: [2, 4, 6]
@@ -164,7 +164,7 @@ surveys:
 
     # This survey (w=1) or nothing (w=0)
     - name: "tip"
-      message: "TIP: take a short break."
+      message: "TIP: in a real study, this would be a tip, e.g. to take a short break."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: [3, 5, 7]
@@ -174,7 +174,7 @@ surveys:
 
     # Always this survey; the survey tool shows the version that belongs to w
     - name: "diary"
-      message: "DIARY: please answer a few questions."
+      message: "DIARY: this link always comes, also without a TIP."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: [3, 5, 7]
@@ -185,9 +185,13 @@ surveys:
   # Surveys that are only sent instead of another one. They need no schedule.
   alternative:
     - name: "control"
-      message: "NO ACTIVITY: please only answer the questions."
+      message: "NO ACTIVITY: in a real study, you would only answer questions now."
 
 texts:
-  welcome: "Welcome to field test 9! Send /subscribe to take part."
+  welcome: "Welcome to field test 9! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

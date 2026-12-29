@@ -65,7 +65,7 @@
 # -----------------------------------------------------------------------------
 #
 #  Tester A works today:
-#  [ ]  1. Sends /subscribe. -> "On which days do you usually work?" with a button for
+#  [ ]  1. Sends /subscribe. -> The question about the working days, with a button for
 #          every weekday.
 #  [ ]  2. Taps "Done" right away. -> "Please choose at least one day."
 #  [ ]  3. Taps today's weekday and two other days, and then one of the two others again.
@@ -139,7 +139,7 @@ surveys:
   daily:
     - name: "work"
       url: "https://example.com/work?id={participant}"
-      message: "WORK: you started work a few minutes ago."
+      message: "WORK: this survey only comes on your working days."
       schedule:
         surveyDays: [0]                      # 0 = the day of the subscription
         weekdays: "workingDays"              # only on the days the participant chose
@@ -147,13 +147,18 @@ surveys:
 
     - name: "monFri"
       url: "https://example.com/monfri?id={participant}"
-      message: "MON-FRI: today is a day from Monday to Friday."
+      message: "MON-FRI: this survey only comes from Monday to Friday."
       schedule:
         surveyDays: [0]
         weekdays: "Mon-Fri"                  # the same days for everybody
         delayMinutesAfterWorkStart: 3
 
 texts:
-  welcome: "Welcome to field test 10! Send /subscribe to take part."
+  welcome: "Welcome to field test 10! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  subscribe_working_days: "Normally, this question asks on which days you work. For this test, please choose the days from the instructions, then tap Done."
   # The bot adds the format to this question: "... Format (HH:MM)".
-  subscribe_work_start: "Please enter the CURRENT time, as if you had just started work. Format"
+  subscribe_work_start: "Normally, this question asks when you start work, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  work_start_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

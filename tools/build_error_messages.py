@@ -68,9 +68,14 @@ SECTIONS = {
 def markdown(text: str) -> str:
     """
     A text of the bot for a wiki page: links in <>, special characters escaped, values in italics.
+    An address in quotes is an example for the config, so it is shown as code and not as a link.
     """
+    def show_address(match: re.Match[str]) -> str:
+        address = match.group(2).replace("\\", "")
+        return f'`"{address}"`' if match.group(1) else f"<{address}>"
+
     text = re.sub(r"([*_\[\]])", r"\\\1", text)
-    text = re.sub(r"https://\S+", lambda match: f"<{match.group().replace(chr(92), '')}>", text)
+    text = re.sub(r'("?)(https://[^\s"]+)\1', show_address, text)
     return re.sub(r"%([a-z\\_]+)%", r"*\1*", text)
 
 

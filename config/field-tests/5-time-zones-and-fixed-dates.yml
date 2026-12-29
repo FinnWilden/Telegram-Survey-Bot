@@ -217,13 +217,13 @@ surveys:
   start:
     - name: "start"
       url: "https://example.com/start"
-      message: "Thank you for subscribing! Please fill out the start survey."
+      message: "START: thank you for subscribing!"
 
   daily:
     # Days after subscribing + minutes after the wake-up time.
     - name: "wakeUp"
       url: "https://example.com/wake-up"
-      message: "Good morning! How did you sleep?"
+      message: "WAKE-UP: this survey comes 3 minutes after the wake-up time you entered."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 3
@@ -231,7 +231,7 @@ surveys:
     # Fixed date + fixed time.
     - name: "fixedTime"
       url: "https://example.com/fixed-time"
-      message: "This survey comes at the same clock time for everyone."
+      message: "FIXED TIME: this survey comes at the same clock time for everyone."
       schedule:
         dates: ["2026-12-09"]           # STEP 1c: the date of the test day
         times: ["10:10"]                # STEP 1c: about 10 minutes after subscribing
@@ -241,16 +241,21 @@ surveys:
     # Days after subscribing + fixed time.
     - name: "final"
       url: "https://example.com/final"
-      message: "You made it! Here is the final survey."
+      message: "FINAL: this is the last survey."
       schedule:
         surveyDays: [0]
         times: ["10:12"]                # STEP 1c: about 12 minutes after subscribing
 
 # Only the texts that differ from the default texts of the bot.
 texts:
-  welcome: "Welcome to field test 5! Send /subscribe to take part."
-  subscribe_wakeup_time: "Please enter the current time on YOUR clock, as if you had just woken up. Format"
-  subscribe_timezone: "Please enter the current date and time on YOUR clock. Format"
+  welcome: "Welcome to field test 5! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the current time on YOUR clock (tester B: minus 10 minutes), so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  subscribe_timezone: "Please enter the current date and time on YOUR clock (tester B: minus 10 minutes). Format"
 
 help:
   helpEnabled: false     # switches /help off (default: true)

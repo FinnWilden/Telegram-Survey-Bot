@@ -96,7 +96,7 @@
 #    10:05  "checkIn" link (2nd time, same link)
 #    10:07  "checkIn" link (3rd time, same link)
 #    10:10  "final" link (end survey)
-#    10:15  reminder "Have you already filled out the final survey?" with the
+#    10:15  reminder "Have you already filled out the final survey? ..." with the
 #           buttons Yes and No
 #           -> No:  the question disappears and the "final" link comes again
 #           -> Yes: the question disappears
@@ -207,17 +207,17 @@ surveys:
   start:
     - name: "consent"
       url: "https://example.com/consent?id={participant}"
-      message: "Thank you for subscribing! First, please confirm the consent form."
+      message: "CONSENT: thank you for subscribing! In a real study, this link opens the consent form."
 
     - name: "baseline"
       url: "https://example.com/baseline?id={participant}"
-      message: "And here is the baseline questionnaire."
+      message: "BASELINE: this is the second survey at the start."
 
   # DAILY SURVEYS: sent on the days and at the times of their schedule.
   daily:
     - name: "checkIn"
       url: "https://example.com/check-in?id={participant}"
-      message: "Time for a short check-in!"
+      message: "CHECK-IN: this is the daily survey. It comes three times in this test."
       schedule:
         surveyDays: [0]                 # days after the subscription, 0 = the same day.
                                         # A real study would use e.g. "1-7"
@@ -230,21 +230,25 @@ surveys:
   end:
     - name: "final"
       url: "https://example.com/final?id={participant}"
-      message: "You made it! Here is the final survey."
+      message: "FINAL: this is the last survey."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 10     # 10 minutes after the wake-up time
       reminder:                         # asks whether the survey was filled out
         delayMinutes: 5                 # 5 minutes after the link; in a study rather delayHours: 3
-        message: "Have you already filled out the final survey?"
+        message: "Have you already filled out the final survey? (For the test: No sends its link again.)"
 
 # Texts the bot sends outside of the surveys. Only the texts you want to change
 # are listed here; for all others, and for /help, the bot uses its default texts.
 # language: "de" would switch the default texts and the operator console to German.
 texts:
-  welcome: "Welcome to field test 1! Send /subscribe to take part."
+  welcome: "Welcome to field test 1! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
   # The answer to messages the bot does not understand. In your own study, tell
   # the participants how to reach you, e.g. with an e-mail address.
   unknown_message: "Sorry, I cannot do anything with this message. If you have any questions, please ask the person who runs this test."

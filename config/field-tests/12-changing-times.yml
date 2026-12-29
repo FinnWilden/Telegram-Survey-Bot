@@ -150,14 +150,14 @@ surveys:
   daily:
     - name: "morning"
       url: "https://example.com/morning?id={participant}"
-      message: "MORNING: good morning!"
+      message: "MORNING: this survey comes 1 minute after the wake-up time."
       schedule:
         surveyDays: [0]                  # 0 = the day of the subscription
         delayMinutesAfterWakeup: 1
 
     - name: "noon"
       url: "https://example.com/noon?id={participant}"
-      message: "NOON: here is the next survey."
+      message: "NOON: this is the second survey of the day."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 18
@@ -165,10 +165,18 @@ surveys:
   end:
     - name: "final"
       url: "https://example.com/final?id={participant}"
-      message: "FINAL: this was the last survey."
+      message: "FINAL: this is the last survey."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 21
 
 texts:
-  welcome: "Welcome to field test 12! Send /subscribe to take part."
+  welcome: "Welcome to field test 12! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter a time 20 MINUTES FROM NOW (after /wakeup: 5 MINUTES FROM NOW), so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  subscribe_timezone_confirm: "Is this the date and time on your clock right now? (For the test: first No, at the end Yes.)"
+  subscribe_timezone: "For this test, please enter today's date and a time 10 MINUTES AHEAD of your clock. Format"
