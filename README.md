@@ -62,7 +62,15 @@ Detailed setup instructions, configuration examples, and user guides are availab
 ➡ **Wiki:**
 https://github.com/FinnWilden/Telegram-Survey-Bot/wiki
 
-The Wiki includes:
+➡ **The same pages with a menu that always stays visible:**
+https://finnwilden.github.io/Telegram-Survey-Bot/wiki/
+
+Are you new here? Begin with the
+[Quick Start](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Quick-Start): a small test study on your phone in
+about 20 minutes. The page [Features](https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Features) shows what the bot
+can do, with an example to try for almost every feature.
+
+The Wiki also includes:
 
 * Installation instructions
 * Bot setup with Telegram BotFather
@@ -73,6 +81,10 @@ The Wiki includes:
 
 The [field tests](config/field-tests) are short example studies with a checklist, for trying out the bot with
 real Telegram before a study.
+
+For developers: the website is made from the wiki with `tools/build_wiki_website.py` and the layout in `website/`.
+GitHub publishes it again after every change of the wiki (`.github/workflows/website.yml`). To change a page, edit the
+wiki.
 
 ---
 
@@ -231,7 +243,7 @@ version it came with.
 
 For developers: the page is built from `wizard/` and from the rules, messages and texts of the bot
 with `python tools/build_config_wizard.py`. Run this again after changing any of them. After a merge
-into `main`, GitHub publishes the page (`.github/workflows/config-wizard-website.yml`).
+into `main`, GitHub publishes the page (`.github/workflows/website.yml`).
 
 ## Errors and hints
 
