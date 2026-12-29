@@ -190,9 +190,13 @@ surveys:
         delayMinutesAfterWakeup: 6
       reminder:
         delayMinutes: 5                # in a real study rather hours, e.g. delayHours: 3
-        message: "Have you already filled out the final survey?"
+        message: "Have you already filled out the final survey? (For the test: No sends its link again.)"
 
 texts:
-  welcome: "Welcome to field test 7! Send /subscribe to take part."
+  welcome: "Welcome to field test 7! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

@@ -205,7 +205,7 @@ surveys:
   start:
     - name: "start"
       url: "https://example.com/start?id={participant}"
-      message: "Thank you for subscribing! This link disappears after 15 minutes."
+      message: "START: thank you for subscribing! This link disappears after 15 minutes."
       linkDeletion:
         deleteAtSubscriptionDeadline: false   # STEP 4c
         deleteDelayMinutes: 15
@@ -214,7 +214,7 @@ surveys:
     # The same link three times; each link disappears when the next one comes.
     - name: "ema"
       url: "https://example.com/ema?id={participant}"
-      message: "How are you right now? (This link disappears when the next one comes.)"
+      message: "EMA: this link disappears when the next EMA link comes, the last one after 10 minutes."
       schedule:
         surveyDays: [0]                 # on the day of subscription
         delayMinutesAfterWakeup: [2, 5, 8]   # 3 links: 2, 5 and 8 minutes after the
@@ -227,7 +227,7 @@ surveys:
 
     - name: "diary"
       url: "https://example.com/diary?id={participant}"
-      message: "Quick diary entry! (This link disappears after 2 minutes.)"
+      message: "DIARY: this link disappears after 2 minutes."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 4
@@ -237,7 +237,7 @@ surveys:
   end:
     - name: "final"
       url: "https://example.com/final?id={participant}"
-      message: "Here is the final survey. (This link disappears after 5 minutes.)"
+      message: "FINAL: this is the last survey. The link disappears after 5 minutes."
       schedule:
         surveyDays: [0]
         delayMinutesAfterWakeup: 12
@@ -246,5 +246,11 @@ surveys:
 
 # Only the texts that differ from the default texts of the bot.
 texts:
-  welcome: "Welcome to field test 3! Send /subscribe to take part."
-  subscribe_wakeup_time: "Please enter the CURRENT time, as if you had just woken up. Format"
+  welcome: "Welcome to field test 3! This is only a test of the bot. The links may open an example page; then there is nothing to fill out. Send /subscribe to take part."
+  # These questions are only right for a test. In your own study, leave them out: the bot then asks
+  # its normal questions.
+  # The bot adds the format to this question: "... Format (HH:MM)".
+  subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
+  # The example below the question. Release v3.0.0 has none. With a newer version, remove the # in
+  # front of the next line. Otherwise, the bot shows an example with 7 o'clock.
+  #wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
