@@ -99,6 +99,9 @@ The current test suite includes:
 * Keyboard generation
 * The config wizard, whose results are compared with those of the bot (needs Node.js, otherwise skipped)
 
+The precompiled packages are also tried out automatically on Windows, Linux and macOS, see
+[docs/precompiled-releases.md](docs/precompiled-releases.md#what-is-checked-automatically).
+
 This helps detect regressions early and improves long-term maintainability and reliability.
 
 ---
