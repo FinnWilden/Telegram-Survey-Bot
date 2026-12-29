@@ -75,10 +75,13 @@
 #
 #  Then, the working days:
 #  [ ]  5. Sends /workingdays. -> The question with the buttons of the weekdays.
-#          Chooses two OTHER days and taps "Done".
+#          The days of step 1 have a check mark. Taps both, so the check marks disappear, chooses
+#          two other days instead and taps "Done".
 #          -> "Your new working days have been saved. They apply from tomorrow on."
+#          For today, the days of step 1 still count: the surveys of today stay planned.
 #
-#  Now, today becomes a day without surveys. Do this within 10 minutes after the start of work:
+#  Now, today becomes a day without surveys, although it still counts as a working day. Do this
+#  within 10 minutes after the start of work:
 #  [ ]  6. Stop the bot. In your copy, replace the date below "excludedDates" with TODAY's date
 #          in the same format, e.g. "2026-12-29". Start the bot again and answer y.
 #          -> Within a minute: "Today is a public holiday, so there are no surveys."
