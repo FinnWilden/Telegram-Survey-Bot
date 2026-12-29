@@ -123,7 +123,7 @@ class ProblemStudy(Study):
                 break
 
     async def write(self, text=None, chat_id=PERSON, chat_type=Chat.PRIVATE, **content):
-        entities = [MessageEntity(MessageEntity.BOT_COMMAND, 0, len(text))] if text and text.startswith("/") else []
+        entities = [MessageEntity(MessageEntity.BOT_COMMAND, 0, len(text.split()[0]))] if text and text.startswith("/") else []
         message = Message(message_id=next(self.message_ids), date=datetime.now(timezone.utc),
                           chat=Chat(id=chat_id, type=chat_type), from_user=User(PERSON, "Secret Name", False),
                           text=text, entities=entities, **content)

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from telegram import Chat
+from telegram import Chat, Message
 from telegram.error import BadRequest, ChatMigrated, Forbidden, NetworkError
 
 import bot
@@ -18,12 +18,20 @@ from bot_utils.config_validator import ConfigValidationException
 from bot_utils.connection import ConnectionWatch
 from bot_utils.operator_texts import STUDY_GROUP_TEXTS
 from bot_utils.problem_reports import ProblemReportSettings
-from bot_utils.study_group import ERRORS, SUMMARY, TOLD_TO_GROUP, StudyGroupSettings
+from bot_utils.study_group import (
+    ERRORS,
+    KEEP_BUTTON,
+    SUMMARY,
+    TOLD_TO_GROUP,
+    UNSUBSCRIBE_BUTTON,
+    StudyGroupSettings,
+)
 from test_participant_number_flow import END_REMINDER
 from test_problem_reports import GROUP, PERSON, ProblemStudy
 
 ONLY_ERRORS = {"groupId": GROUP, "subscriptions": False, "surveys": False, "changes": False, "startAndStop": False}
 NO_START = {"groupId": GROUP, "startAndStop": False}
+CAN_UNSUBSCRIBE = {**NO_START, "unsubscribeParticipants": True}
 
 
 # -- config -------------------------------------------------------------------
@@ -105,6 +113,28 @@ class GroupStudy(ProblemStudy):
                             moved.isoformat(timespec="seconds"), row["row"]))
             connection.commit()
 
+    async def ask(self, text):
+        """
+        A command in the group.
+
+        :return: the answer and the ID of this message
+        """
+        answers = AsyncMock(return_value=SimpleNamespace(message_id=next(self.message_ids)))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Message, "reply_text", answers)
+            await self.write(text, chat_id=GROUP, chat_type=Chat.SUPERGROUP)
+        [call] = answers.await_args_list
+        return call.args[0], answers.return_value.message_id
+
+    async def tap(self, button, question):
+        """
+        :return: what the question was replaced by, or None
+        """
+        self.telegram.edit_message_text = AsyncMock()
+        await self.press(button, chat_id=GROUP, message_id=question)
+        call = self.telegram.edit_message_text.await_args
+        return None if call is None else call.kwargs["text"]
+
     def messages(self):
         return [message.text for message in self.telegram.sent if message.chat_id == GROUP]
 
@@ -113,10 +143,7 @@ class GroupStudy(ProblemStudy):
 def make_study(tmp_path, config_dict, monkeypatch):
     def make(settings=None, reports=None, **overrides):
         return GroupStudy(tmp_path, config_dict, monkeypatch, settings, reports, **overrides)
-    yield make
-    if bot.study_group is not None:
-        logging.getLogger().removeHandler(bot.study_group.log_errors)
-    bot.problem_reports = bot.study_group = None
+    return make
 
 
 @pytest.mark.asyncio
@@ -443,3 +470,112 @@ async def test_the_log_shows_the_id_of_a_new_group(caplog, chat_type, status, lo
         my_chat_member=SimpleNamespace(new_chat_member=SimpleNamespace(status=status)))
     await study_group.log_group_id(update, None)
     assert (f"'Study team' now. Its ID for 'groupId' in the config is {GROUP}" in caplog.text) is logged
+
+
+# -- unsubscribing single participants ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_group_unsubscribes_a_participant(make_study, caplog):
+    caplog.set_level(logging.INFO)
+    study = make_study(CAN_UNSUBSCRIBE)
+    await study.start()
+    for person in (PERSON, 22222222):
+        await study.subscribe(person)
+    number = study.number(PERSON)
+    question, message = await study.ask(f"/unsubscribe {number}")
+    assert question.startswith(f"Unsubscribe participant {number}?") and str(PERSON) not in question
+    assert study.db_handler.is_already_subscribed(PERSON)   # not without the button
+
+    study.telegram.clear()
+    result = await study.tap(UNSUBSCRIBE_BUTTON, message)
+    assert result.startswith(f"Participant {number} is unsubscribed, and the bot told them.")
+    text = study.config_handler.config.texts.unsubscribed_by_team
+    assert study.texts_for(PERSON) == [text]
+    assert f"The study team unsubscribed participant {number} ({PERSON})" in caplog.text
+    assert await study.tap(UNSUBSCRIBE_BUTTON, message) is None   # somebody else taps as well
+
+    await study.send_daily()
+    assert (study.texts_for(PERSON), len(study.texts_for(22222222))) == ([text], 1)
+    [removed], _, _, _ = [
+        [row for row in table if row["chat_id"] == PERSON] for table in study.db_handler.get_analysis_data()]
+    assert removed["status"] == "removed"
+
+    # they cannot subscribe again until the group allows it
+    await study.write("/subscribe")
+    assert study.texts_for(PERSON) == [text, text] and not study.db_handler.is_already_subscribed(PERSON)
+    answer, _ = await study.ask(f"/allow {number}")
+    assert answer.startswith(f"Participant {number} can subscribe again")
+    answer, _ = await study.ask(f"/allow {number}")
+    assert "was not unsubscribed by the study team" in answer
+    await study.write("/subscribe")
+    assert study.db_handler.is_already_subscribed(PERSON) and study.number(PERSON) == number
+    [again], _, _, _ = [
+        [row for row in table if row["chat_id"] == PERSON] for table in study.db_handler.get_analysis_data()]
+    assert again["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_cancel_keeps_the_participant(make_study):
+    study = make_study(CAN_UNSUBSCRIBE)
+    await study.subscribe(PERSON)
+    study.telegram.clear()
+    _, message = await study.ask(f"/unsubscribe {study.number(PERSON)}")
+    assert (await study.tap(KEEP_BUTTON, message)).startswith("Cancelled.")
+    assert await study.tap(UNSUBSCRIBE_BUTTON, message) is None
+    assert study.db_handler.is_already_subscribed(PERSON) and not study.texts_for(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_who_blocked_the_bot_can_be_unsubscribed(make_study):
+    study = make_study(CAN_UNSUBSCRIBE)
+    await study.subscribe(PERSON)
+    study.fail(PERSON, Forbidden(f"bot was blocked by {PERSON}"))
+    _, message = await study.ask(f"/unsubscribe {study.number(PERSON)}")
+    result = await study.tap(UNSUBSCRIBE_BUTTON, message)
+    assert "but the bot could not tell them (Forbidden: bot was blocked by " in result or "could not tell them (bot was" in result
+    assert str(PERSON) not in result
+    assert not study.db_handler.is_already_subscribed(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_wrong_numbers_and_people_who_left(make_study):
+    study = make_study(CAN_UNSUBSCRIBE)
+    assert (await study.ask("/unsubscribe"))[0].endswith("e.g. /unsubscribe 12345")
+    assert (await study.ask("/allow"))[0].endswith("e.g. /allow 12345")
+    assert (await study.ask("/unsubscribe x1"))[0] == "There is no participant with the number x1."
+    await study.subscribe(PERSON)
+    number = study.number(PERSON)
+    _, message = await study.ask(f"/unsubscribe {number}")
+    study.db_handler.unsubscribe(PERSON)   # in the meantime
+    assert await study.tap(UNSUBSCRIBE_BUTTON, message) == f"Participant {number} is not subscribed."
+    assert (await study.ask(f"/unsubscribe {number}"))[0] == f"Participant {number} is not subscribed."
+    assert not study.db_handler.is_blocked(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_a_question_from_before_a_restart(make_study):
+    study = make_study(CAN_UNSUBSCRIBE)
+    await study.subscribe(PERSON)
+    assert await study.tap(UNSUBSCRIBE_BUTTON, 4711) == "This question is too old. Please send the command again."
+    assert study.db_handler.is_already_subscribed(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_unsubscribing_participants_is_off_by_default(make_study):
+    study = make_study()
+    await study.subscribe(PERSON)
+    assert [command.command for command in study.group.commands()] == ["status"]
+    answer, message = await study.ask(f"/unsubscribe {study.number(PERSON)}")
+    assert "private chat" in answer
+    assert study.db_handler.is_already_subscribed(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_participants_cannot_unsubscribe_others(make_study):
+    study = make_study(CAN_UNSUBSCRIBE)
+    for person in (PERSON, 22222222):
+        await study.subscribe(person)
+    await study.write(f"/unsubscribe {study.number(22222222)}")   # in the private chat: only themselves
+    assert not study.db_handler.is_already_subscribed(PERSON)
+    assert study.db_handler.is_already_subscribed(22222222)

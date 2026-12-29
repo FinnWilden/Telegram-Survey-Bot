@@ -123,6 +123,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     groupChanges: ["Summary: changed wake-up times and time zones", "Zusammenfassung: geänderte Aufwachzeiten und Zeitzonen"],
     groupErrors: ["At once: links that did not arrive and other errors", "Sofort: nicht zugestellte Links und andere Fehler"],
     groupStartAndStop: ["At once: the bot was started or stopped", "Sofort: Der Bot wurde gestartet oder beendet"],
+    groupUnsubscribe: ["The group can unsubscribe single participants", "Die Gruppe kann einzelne Teilnehmende abmelden"],
+    groupUnsubscribeHelp: ["With the command /unsubscribe and the participant number. Everybody in the group can do this.",
+      "Mit dem Befehl /unsubscribe und der Teilnehmernummer. Das können alle in der Gruppe."],
     screenshots: ["Allow screenshots", "Screenshots erlauben"], screenshotsHelp: ["They can show personal data.", "Sie können persönliche Daten zeigen."],
     changes: ["Changes during the study", "Änderungen während der Studie"],
     changeWakeup: ["Participants can change their wake-up time", "Teilnehmende können ihre Aufwachzeit ändern"],
@@ -171,6 +174,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     wakeup_time_changed: ["After a change of the wake-up time", "Nach dem Ändern der Aufwachzeit"],
     time_zone_changed: ["After a change of the time zone", "Nach dem Ändern der Zeitzone"],
     change_cancel: ["Button: cancel a change", "Knopf: Änderung abbrechen"], unsubscribe: ["After /unsubscribe", "Nach /unsubscribe"],
+    unsubscribed_by_team: ["Unsubscribed by the study team", "Vom Studienteam abgemeldet"],
     survey_reply: ["Answer to /survey", "Antwort auf /survey"], survey_not_subscribed: ["/survey without a subscription", "/survey ohne Anmeldung"],
     unknown_message: ["Answer to other messages", "Antwort auf andere Nachrichten"], reminderYes: ["Reminder: yes", "Erinnerung: ja"], reminderNo: ["Reminder: no", "Erinnerung: nein"],
     problem_button: ["Button: report a problem", "Knopf: Problem melden"], problem_ask: ["Question: what is wrong", "Frage: Was funktioniert nicht"],
@@ -590,7 +594,9 @@ The page of the config wizard. All content is set as text, never as HTML, and no
         field("groupId", "groupId", { help: t("studyGroupIdHelp"), placeholder: "-1001234567890" }),
         field("statusMinutes", "statusMinutes", { help: t("statusMinutesHelp"), placeholder: String(WIZARD_DATA.studyGroup.statusMinutes) }),
         kind("subscriptions", "groupSubscriptions"), kind("surveys", "groupSurveys"), kind("changes", "groupChanges"),
-        kind("errors", "groupErrors"), kind("startAndStop", "groupStartAndStop")),
+        kind("errors", "groupErrors"), kind("startAndStop", "groupStartAndStop"),
+        check(["studyGroup", "unsubscribeParticipants"], t("groupUnsubscribe"), { help: t("groupUnsubscribeHelp"),
+          checked: group.unsubscribeParticipants === true, change: (on) => change("unsubscribeParticipants", on || undefined) })),
     ];
   }
 

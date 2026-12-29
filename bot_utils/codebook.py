@@ -64,7 +64,7 @@ STATUS_VALUES = {
                    "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
     "skipped": text("was already over when the participant subscribed or changed the time zone",
                     "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei"),
-    "cancelled": text("the participant unsubscribed before", "die Person hat sich vorher abgemeldet"),
+    "cancelled": text("the participant unsubscribed or was unsubscribed before", "die Person war vorher schon abgemeldet"),
     "withheld": text("nothing was sent on purpose, because w = 0 was drawn (mode send_or_skip)",
                      "absichtlich nichts verschickt, weil w = 0 gezogen wurde (Modus send_or_skip)"),
     "unknown": text("not recorded by an older version of the bot",
@@ -86,6 +86,7 @@ PARTICIPANT_COLUMNS = [
         "active": text("subscribed, surveys are still to come", "angemeldet, es stehen noch Umfragen aus"),
         "finished": text("subscribed, all surveys are over", "angemeldet, alle Umfragen sind vorbei"),
         "unsubscribed": text("left the study with /unsubscribe", "hat sich mit /unsubscribe abgemeldet"),
+        "removed": text("was unsubscribed by the study team", "wurde vom Studienteam abgemeldet"),
     }),
     Column("subscriptions", NUMBER, text(
         "How often the participant subscribed (more than 1: unsubscribed and subscribed again)",
@@ -95,8 +96,8 @@ PARTICIPANT_COLUMNS = [
         "Erste Anmeldung; leer, wenn eine ältere Version des Bots sie nicht festgehalten hat")),
     Column("last_subscribed_at", TIME, text("Latest subscription", "Letzte Anmeldung")),
     Column("unsubscribed_at", TIME, text(
-        "Time of /unsubscribe; empty while the participant is subscribed",
-        "Zeitpunkt von /unsubscribe; leer, solange die Person angemeldet ist")),
+        "When the participant left the study or was unsubscribed by the study team; empty while they are subscribed",
+        "Zeitpunkt der Abmeldung durch die Person oder das Studienteam; leer, solange die Person angemeldet ist")),
     Column("condition", NUMBER, CONDITION),
     Column("condition_code", TEXT, text(
         "Code of the condition in the survey links instead of {condition}; empty if no link contains it",

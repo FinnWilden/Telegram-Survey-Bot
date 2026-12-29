@@ -158,6 +158,8 @@ CONFIGS = [
     *(base(studyGroup={"groupId": -5, **more}) for more in (
         {}, {"statusMinutes": 15}, {"statusMinutes": 0}, {"statusMinutes": "x"}, {"statusMinutes": 30, "errors": True},
         {"errors": False}, {"surveys": "x", "changes": 1}, {"subscriptions": False, "startAndStop": False})),
+    base(studyGroup={"groupId": -5, "unsubscribeParticipants": True}), base(studyGroup={"groupId": -5, "unsubscribeParticipants": "x"}),
+    base(studyGroup={"groupId": -5, "unsubscribeParticipants": False}),
     base(studyGroup={"groupId": 5}), base(studyGroup={"groupId": "x", "surveys": False}), base(studyGroup={"errors": False}),
     base(studyGroup=True, problemReports={"groupId": -5}), base(studyGroup=True, problemReports=True),
     base(studyGroup={"errors": False}, problemReports={"groupId": -5, "allowScreenshots": True}),

@@ -942,6 +942,7 @@ class Texts:
     time_zone_changed: str
     change_cancel: str
     unsubscribe: str
+    unsubscribed_by_team: str     # also the answer to /subscribe after that
     survey_reply: str
     survey_not_subscribed: str
     unknown_message: str

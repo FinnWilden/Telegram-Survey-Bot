@@ -299,7 +299,8 @@ def init_handlers(app: Application) -> None:
 
     # before all others, so /status does not count as a command of participants
     study_settings = config_handler.config.studyGroup
-    study_group = None if study_settings is None else StudyGroup(study_settings, config_handler.config, db_handler)
+    study_group = None if study_settings is None else StudyGroup(
+        study_settings, config_handler.config, db_handler, send_tracked_message)
     if study_group is not None:
         study_group.register(app)
     app.add_handler(ChatMemberHandler(log_group_id, ChatMemberHandler.MY_CHAT_MEMBER))
@@ -954,6 +955,15 @@ async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             chat_id,
             SUBSCRIPTION_LATE,
             config_handler.config.texts.subscribe_late,
+        )
+        return ConversationHandler.END
+
+    if db_handler.is_blocked(chat_id):
+        await subscribe_rejected(
+            context,
+            chat_id,
+            SUBSCRIPTION_BLOCKED,
+            config_handler.config.texts.unsubscribed_by_team,
         )
         return ConversationHandler.END
 

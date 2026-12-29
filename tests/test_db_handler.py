@@ -691,3 +691,10 @@ def test_messages_table_from_an_older_version_is_migrated(tmp_path, monkeypatch)
     assert migrated.get_tracked_messages([1], SurveyType.SUBSCRIBE) == [(1, 10, None)]
     migrated.schedule_deletion_for_type(SurveyType.SUBSCRIBE, datetime(2026, 5, 20, 20, 0))
     assert migrated.get_due_message_deletions(datetime(2026, 5, 21)) == [(1, 10, None)]
+
+
+@pytest.mark.parametrize("typed, found", [
+    ("P00042", 1), ("p00042", 1), ("42", 1), ("00042", 1), ("43", None), ("", None), ("4²", None), ("9" * 30, None)])
+def test_numbers_can_be_typed_in_several_ways(db_handler, typed, found):
+    db_handler.assign_participant_number(1, 5, start=42, prefix="P")
+    assert db_handler.find_participant(typed) == (None if found is None else (1, "P00042"))

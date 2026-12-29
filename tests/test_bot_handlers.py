@@ -108,6 +108,7 @@ def mock_db_handler():
     db = Mock()
     db.remove_tracked_message.return_value = None   # the questions of reminders are not remembered
     db.is_already_subscribed.return_value = False
+    db.is_blocked.return_value = False
     db.get_condition.return_value = 1
     db.add_start_prompts.side_effect = lambda chat_id, names, condition: [
         prompt_of(chat_id, name, "START", condition, 10000001 + index) for index, name in enumerate(names)]
@@ -229,6 +230,7 @@ async def test_subscribe_sends_every_start_survey_in_order(
 @pytest.mark.asyncio
 async def test_subscribe_rejects_if_already_subscribed(update, context, mock_db_handler, mock_schedule_util):
     mock_db_handler.is_already_subscribed.return_value = True
+    mock_db_handler.is_blocked.return_value = False
 
     result = await bot.subscribe(update, context)
 
