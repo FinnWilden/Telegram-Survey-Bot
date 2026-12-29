@@ -20,7 +20,7 @@ along with Telegram Survey Bot.  If not, see <http://www.gnu.org/licenses/>.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, time
+from datetime import date, datetime, timedelta, time
 from typing import TYPE_CHECKING
 
 from bot_utils.bot_utils import TimeSettings
@@ -34,6 +34,29 @@ LOCAL_TIME = re.compile(
     r"(?P<date>\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))[\s,-]+"
     r"(?P<hour>\d{1,2})[:.](?P<minute>\d{2})(?:\s*Uhr)?", re.IGNORECASE)
 TELEGRAM_DELETE_LIMIT = timedelta(hours=48)   # bots cannot delete older messages
+TIME_PATTERN = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+def parse_time(value: object) -> time | None:
+    """
+    A time of the config ("HH:MM" in quotes), or None if the value is no such time.
+    """
+    match = TIME_PATTERN.match(value) if isinstance(value, str) else None
+    if match is None or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+        return None
+    return time(int(match.group(1)), int(match.group(2)))
+
+
+def parse_date(value: object) -> datetime | None:
+    """
+    A date of the config ("YYYY-MM-DD", with or without quotes) at midnight, or None if the value is no date.
+    """
+    if isinstance(value, date):   # YAML reads dates without quotes itself
+        return datetime(value.year, value.month, value.day)
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d")
+    except ValueError:
+        return None
 
 
 class TimeUtil:

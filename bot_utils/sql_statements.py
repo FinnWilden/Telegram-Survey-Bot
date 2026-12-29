@@ -359,6 +359,26 @@ AND subscription=(SELECT MAX(number) FROM subscriptions WHERE subscriptions.chat
 ORDER BY date
 """
 
+# The daily links of a period on the clock of the computer, also those that were already skipped, of
+# everybody who is subscribed
+SELECT_DAILY_PROMPTS_IN_PERIOD = f"""
+SELECT {PROMPT_COLUMNS}
+FROM prompts
+WHERE type='DAILY'
+AND (state='open' OR state='skipped' AND date<=:now)
+AND date BETWEEN :start AND :end
+AND EXISTS (
+    SELECT 1 FROM subscriptions
+    WHERE subscriptions.chat_id=prompts.chat_id AND number=prompts.subscription AND unsubscribed_at IS NULL)
+ORDER BY date
+"""
+
+SELECT_RECIPIENTS = """
+SELECT DISTINCT chat_id
+FROM outbound_messages
+WHERE message_type=?
+"""
+
 SELECT_OPEN_REMINDERS = f"""
 SELECT {PROMPT_COLUMNS}, prompts.reminder_date
 FROM prompts
@@ -579,6 +599,13 @@ ORDER BY participant_changes.id
 """
 
 # The answers of a participant to the questions of the subscription, the latest ones after a change
+# What is needed to know which day it is for a participant
+SELECT_CLOCKS = """
+SELECT participants.chat_id, offset, wakeup_time, work_start
+FROM participants
+LEFT JOIN offsets ON offsets.chat_id=participants.chat_id
+"""
+
 SELECT_ANSWERS = """
 SELECT wakeup_time, working_days, work_start
 FROM participants
@@ -993,12 +1020,11 @@ WHERE prompts.reminder_state IN ('failed', 'missed') AND {_in_period('prompts.re
 ORDER BY 3, 2, 7
 """
 
-SELECT_COMING_SURVEYS = """
-SELECT survey, MIN(date) AS first, COUNT(DISTINCT chat_id) AS people
+SELECT_ALL_COMING_PROMPTS = f"""
+SELECT {PROMPT_COLUMNS}
 FROM prompts
 WHERE state='open' AND type IN ('DAILY', 'END') AND date>?
-GROUP BY survey, substr(date, 1, 10)
-ORDER BY MIN(date)
+ORDER BY date, survey
 """
 
 # ============================================================

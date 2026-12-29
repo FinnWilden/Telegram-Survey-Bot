@@ -42,6 +42,7 @@ from bot_utils.default_texts import DEFAULT_LANGUAGE
 from bot_utils.message_types import (
     DAILY,
     END,
+    EXCLUDED_DATE,
     MESSAGE,
     REMINDER,
     START,
@@ -77,6 +78,7 @@ def message_type_label(message_type: str, texts: OperatorTexts) -> str:
         END: texts.end_link,
         REMINDER: texts.reminder,
         MESSAGE: texts.bot_message,
+        EXCLUDED_DATE: texts.excluded_date_message,
     }
     label = labels.get(kind, kind)
     return f"{label} ({survey_name})" if survey_name else label

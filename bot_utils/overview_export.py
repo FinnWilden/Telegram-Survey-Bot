@@ -34,6 +34,7 @@ from bot_utils.default_texts import DEFAULT_LANGUAGE
 from bot_utils.message_types import (
     DAILY,
     END,
+    EXCLUDED_DATE,
     MESSAGE,
     REMINDER,
     START,
@@ -61,6 +62,7 @@ MESSAGE_KINDS = {
     END: "end link",
     REMINDER: "reminder",
     MESSAGE: "bot message",
+    EXCLUDED_DATE: "message about an excluded date",
 }
 
 PARTICIPANT_COLUMNS = [

@@ -43,6 +43,8 @@ MAX_WORK_START_DELAY = 24 * 60 - 1
 
 MAX_SURVEY_DAY_IN_RANGE = 3650
 
+MAX_DAYS_BEFORE = 7   # for the message about an excluded date
+
 # Column separators of the files for the data analysis
 EXPORT_SEPARATORS = (";", ",", "\t")
 
@@ -113,6 +115,8 @@ RULES: dict[str, Rule] = {
     "studyGroup.groupId": Rule("E227", maximum=-1),
     "studyGroup.statusMinutes": Rule("E228", minimum=1),
     "studyGroup.*": Rule("E204", BOOLEAN),       # all other settings of this block
+    "excludedDates.messageDaysBefore": Rule("E237", minimum=0, maximum=MAX_DAYS_BEFORE),
+    "excludedDates.messageTime": Rule("E238", TIME),
     "conditions.count": Rule("E231", minimum=2),
     "conditions.blockSize": Rule("E232", minimum=2),       # and a multiple of the count
     "conditions.codes": Rule("E234", PATTERN, pattern="[A-Za-z0-9_-]{1,20}"),

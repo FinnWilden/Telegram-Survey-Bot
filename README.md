@@ -43,6 +43,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
 * Participants can change their wake-up time, working days, start of work and time zone during the study
+* Dates without surveys, e.g. public holidays, with a message to the participants (`excludedDates`)
 * Status updates in a Telegram group of the study team: summaries, problems at once, and the command `/status`
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
@@ -194,6 +195,7 @@ are only in the file when a study uses them:
 | `conditions` | none | Number of conditions and how the bot assigns them, see [Conditions](#conditions) |
 | `withinCodes` | invented by the bot | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
+| `excludedDates` | none | Dates without daily surveys, e.g. public holidays, see [below](#dates-without-surveys) |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
 | `participantChanges` | off | Participants can change their wake-up time, working days, start of work or time zone, see [below](#changes-by-participants) |
 | `studyGroup` | off | The bot tells a Telegram group of the study team how the study is going, see [below](#status-updates-for-the-study-team) |
@@ -332,6 +334,29 @@ days of each participant:
 * `randomTimeShiftMinutes` must be small enough that surveys cannot change their order or day; otherwise the
   bot explains which value is possible. Schedules without `weekdays` and start of work only get a warning.
 * Holidays, vacation and sick days are not considered.
+
+---
+
+# Dates without surveys
+
+With `excludedDates`, there are no daily surveys on certain dates, e.g. on public holidays:
+
+```yaml
+excludedDates:
+  dates: ["2027-05-01", "2027-12-24", "2027-12-25"]
+  message: "Tomorrow is a holiday, so you will not get any surveys."   # optional
+  messageDaysBefore: 1      # 1 (default): on the day before; 0: on the date itself; at most 7
+  messageTime: "18:00"      # default: 18:00, or 08:00 with messageDaysBefore: 0
+```
+
+* The study does not get longer: the surveys of these dates are left out, and all others stay where they are.
+* Start and end surveys are sent anyway.
+* Without `message`, participants are not told. The message goes only to those who would get a survey on this date,
+  once per date.
+* The date and the time of the message are those of the participant's clock. With `weekdays` and
+  `delayMinutesAfterWorkStart`, a survey after midnight belongs to the day on which the shift started.
+* You can add or remove dates while the study is running: change the config and restart the bot.
+* In the files for the data analysis, the status of these links is `skipped`.
 
 ---
 

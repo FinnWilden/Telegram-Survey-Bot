@@ -72,6 +72,7 @@ def schedule_util(config_dict):
         "end": [survey_entry("end", "end", reminder={"enabled": True, "delayHours": 1, "message": "Done?"})],
     }))
     util = Mock()
+    util.skip_excluded.side_effect = lambda prompts, *_: prompts
     util.config = config
     return util
 

@@ -25,11 +25,14 @@ Survey links are recorded as "<kind>:<survey name>", e.g. "DAILY:morning", remin
 """
 from __future__ import annotations
 
+from datetime import date
+
 START = "START"
 DAILY = "DAILY"
 END = "END"
 REMINDER = "REMINDER"
 MESSAGE = "MESSAGE"
+EXCLUDED_DATE = "EXCLUDED_DATE"   # with the date instead of a survey, e.g. "EXCLUDED_DATE:2027-12-24"
 
 SURVEY_LINK_KINDS = (START, DAILY, END)
 
@@ -49,7 +52,7 @@ def split_message_type(message_type: str) -> tuple[str, str | None]:
     if message_type in _LEGACY_KINDS:
         return _LEGACY_KINDS[message_type], None
     kind, separator, name = message_type.partition(":")
-    if separator and kind in (*SURVEY_LINK_KINDS, REMINDER):
+    if separator and kind in (*SURVEY_LINK_KINDS, REMINDER, EXCLUDED_DATE):
         return kind, name
     return message_type, None
 
@@ -81,3 +84,10 @@ def counts_by_survey(counts: dict[str, int], kind: str) -> dict[str, int]:
         if message_kind == kind and name is not None:
             result[name] = result.get(name, 0) + count
     return dict(sorted(result.items()))
+
+
+def excluded_date_type(day: date) -> str:
+    """
+    The type of the message that tells participants about an excluded date.
+    """
+    return f"{EXCLUDED_DATE}:{day.isoformat()}"

@@ -127,6 +127,18 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     groupUnsubscribeHelp: ["With the command /unsubscribe and the participant number. Everybody in the group can do this.",
       "Mit dem Befehl /unsubscribe und der Teilnehmernummer. Das können alle in der Gruppe."],
     screenshots: ["Allow screenshots", "Screenshots erlauben"], screenshotsHelp: ["They can show personal data.", "Sie können persönliche Daten zeigen."],
+    excludedDates: ["Days without surveys", "Tage ohne Umfragen"],
+    excludedDatesHelp: ["For example public holidays. On these dates, there are no daily surveys; the study does not get longer. Start and end surveys are sent anyway.",
+      "Zum Beispiel Feiertage. An diesen Tagen gibt es keine täglichen Umfragen; die Studie wird dadurch nicht länger. Start- und Endumfragen werden trotzdem gesendet."],
+    excludedDatesList: ["Excluded dates", "Ausgeschlossene Tage"],
+    excludedMessage: ["Message to the participants", "Nachricht an die Teilnehmenden"],
+    excludedMessageHelp: ["Empty: they are not told. Only participants who would get a survey on this day get the message.",
+      "Leer: Sie erfahren es nicht. Nur Teilnehmende, die an dem Tag eine Umfrage bekommen hätten, bekommen die Nachricht."],
+    excludedMessageExample: ["Tomorrow is a public holiday, so you will not get any surveys.", "Morgen ist Feiertag, deshalb bekommst du keine Umfragen."],
+    messageDaysBefore: ["Days before", "Tage vorher"],
+    messageDaysBeforeHelp: ["0: on the day itself", "0: am Tag selbst"],
+    messageTime: ["Time of the message", "Uhrzeit der Nachricht"],
+    messageTimeHelp: ["Empty: 18:00, or 08:00 on the day itself", "Leer: 18:00, oder 08:00 am Tag selbst"],
     changes: ["Changes during the study", "Änderungen während der Studie"],
     changeWakeup: ["Participants can change their wake-up time", "Teilnehmende können ihre Aufwachzeit ändern"],
     changeWakeupHelp: ["With the command /wakeup. The links that depend on it then come earlier or later.", "Mit dem Befehl /wakeup. Die Links, die davon abhängen, kommen dann früher oder später."],
@@ -340,7 +352,18 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     return sections.map((section) => h("section", { "data-path": JSON.stringify(["surveys", section]) },
       h("h3", {}, t(section)), h("p", { class: "help" }, t(`${section}Help`)), h("div", { class: "messages" }),
       (config.surveys[section] ?? []).map((_, index) => surveyCard(section, index)),
-      h("button", { type: "button", onclick: () => addSurvey(section) }, t("addSurvey"))));
+      h("button", { type: "button", onclick: () => addSurvey(section) }, t("addSurvey")))).concat(excludedDatesPart());
+  }
+
+  function excludedDatesPart() {
+    const at = (name) => ["excludedDates", name];
+    return h("section", { "data-path": JSON.stringify(["excludedDates"]) },
+      h("h3", {}, t("excludedDates")), h("p", { class: "help" }, t("excludedDatesHelp")), h("div", { class: "messages" }),
+      textList(at("dates"), t("excludedDatesList"), { help: t("datesHelp") }),
+      text(at("message"), t("excludedMessage"), { long: true, help: t("excludedMessageHelp"), placeholder: t("excludedMessageExample") }),
+      h("div", { class: "row" },
+        number(at("messageDaysBefore"), t("messageDaysBefore"), { help: t("messageDaysBeforeHelp"), placeholder: "1" }),
+        text(at("messageTime"), t("messageTime"), { help: t("messageTimeHelp"), type: "time", short: true, show: (value) => String(value).padStart(5, "0") })));
   }
 
   function freeName(wanted) {
@@ -766,7 +789,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
 
   const STEPS = [["stepStudy", studyStep], ["stepSurveys", surveysStep], ["stepGroups", groupsStep], ["stepTexts", textsStep], ["stepMore", moreStep], ["stepSave", saveStep]];
   const STEP_OF = {
-    api_token: 0, language: 0, subscription_start_date: 0, subscription_deadline: 0, maxParticipants: 0, useTimeZoneCalculation: 0, surveys: 1,
+    api_token: 0, language: 0, subscription_start_date: 0, subscription_deadline: 0, maxParticipants: 0, useTimeZoneCalculation: 0, surveys: 1, excludedDates: 1,
     conditions: 2, withinCodes: 2, participantNumberStart: 2, participantNumberDigits: 2, participantNumberPrefix: 2, urlTemplate: 2, texts: 3,
   };
   const stepOf = (path) => (path.length === 0 ? 0 : path[0] === "help" && path[1] !== "helpEnabled" ? 3 : STEP_OF[path[0]] ?? 4);

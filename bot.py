@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio, logging, os, shutil, sqlite3, sys, warnings
 from asyncio import AbstractEventLoop
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
@@ -75,7 +75,7 @@ from bot_utils.default_texts import (
 from bot_utils.db_handler import DB_FILE, SURVEY_DATE_FORMAT, DbHandler, TrackedMessage
 from bot_utils.emergency_start import EmergencyStart
 from bot_utils.link_codes import complete_link_codes
-from bot_utils.message_types import START, SURVEY_LINK_KINDS, counts_by_survey
+from bot_utils.message_types import START, SURVEY_LINK_KINDS, counts_by_survey, excluded_date_type
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
 from bot_utils.participant_changes import (
@@ -179,15 +179,22 @@ PROBLEM_JOB_ID = "problem-reports"
 PROBLEM_CHECK_SECONDS = 60       # reports that did not reach the group of the study team, old buttons
 STUDY_GROUP_JOB_ID = "study-group"
 STUDY_GROUP_CHECK_SECONDS = 60   # status updates that are due
+EXCLUDED_DATES_JOB_ID = "excluded-dates"
+EXCLUDED_DATES_CHECK_SECONDS = 60     # messages about excluded dates that are due
+EXCLUDED_DATES_ROUND_SECONDS = 600    # so changes of the participants are noticed; then a new round begins
 STOP_MESSAGE_SECONDS = 5         # how long the end of the bot may wait for the message to the group
 # kept when a new survey is started
-BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID, STUDY_GROUP_JOB_ID}
+BACKGROUND_JOB_IDS = {EXPORT_JOB_ID, DELETION_JOB_ID, ANALYSIS_JOB_ID, PROBLEM_JOB_ID, STUDY_GROUP_JOB_ID,
+                      EXCLUDED_DATES_JOB_ID}
 NOTICE_TYPE = "NOTICE"           # short notices such as "already subscribed", deleted after a minute
 NOTICE_DELETE_MINUTES = 1
 # Survey link types of older versions, before survey links were stored as "<type>:<survey name>";
 # deleteOldLinksBeforeNewLink still deletes them. SUBSCRIBE is the type of the subscription questions.
 LEGACY_SURVEY_LINK_TYPES = ("START_LINK", SurveyType.DAILY.name, SurveyType.END.name)
 deletion_lock = asyncio.Lock()
+excluded_dates_lock = asyncio.Lock()
+# (excluded date, chat ID) of messages that need no further attempt, although the database does not know them
+told_about_excluded_dates: set[tuple[date, int]] = set()
 
 # Sending survey links and reminders: participants who could not be reached because of a network
 # problem are tried again until 'maxSendDelayMinutes' is over.
@@ -612,6 +619,18 @@ def schedule_notifications() -> None:
         coalesce=True,
     )
 
+    if config_handler.config.excludedDates.message:
+        scheduler.add_job(
+            tell_about_excluded_dates,
+            "interval",
+            seconds=EXCLUDED_DATES_CHECK_SECONDS,
+            id=EXCLUDED_DATES_JOB_ID,
+            next_run_time=datetime.now(),
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
     if problem_reports is not None:
         scheduler.add_job(
             check_problem_reports,
@@ -737,6 +756,7 @@ def start_new_survey() -> str:
         shutil.rmtree(export_folder, ignore_errors=True)
         raise
 
+    told_about_excluded_dates.clear()
     removed = remove_survey_jobs()
     logging.info(NEW_SURVEY_STARTED.format(archive_file, export_folder, removed))
     export_overview()
@@ -813,6 +833,13 @@ def send_start_links(chat_id: int) -> None:
     Synchronous wrapper used by APScheduler.
     """
     submit_async(send_start_links_async(db_handler.query_open_start_prompts(chat_id)))
+
+
+def tell_about_excluded_dates() -> None:
+    """
+    Synchronous wrapper used by APScheduler.
+    """
+    submit_async(tell_about_excluded_dates_async())
 
 
 def delete_due_messages() -> None:
@@ -1691,7 +1718,8 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
         return
 
     deadline = survey_deadline(datetime.strptime(date_str, SURVEY_DATE_FORMAT), survey, config_handler.config)
-    prompts = db_handler.query_open_prompts(date_str, survey.survey_type, survey.name)
+    prompts = schedule_util.skip_excluded(
+        db_handler.query_open_prompts(date_str, survey.survey_type, survey.name), survey.describe(), date_str)
 
     async def send(prompt: Prompt) -> bool:
         return await send_planned_link(prompt, survey, application.bot)
@@ -1708,6 +1736,34 @@ async def send_notification_broadcast_async(survey_name: str, job_id: str, date_
             waiting, len(prompts), retry_seconds, problem, deadline, survey.describe(), date_str, store_link_state,
             send_notification_broadcast, [survey.name, retry_id, date_str], retry_id,
         )
+
+
+async def tell_about_excluded_dates_async() -> None:
+    """
+    Sends the message of 'excludedDates' to everybody for whom it is due. Those who cannot be reached now are
+    tried again a minute later, until midnight.
+    """
+    if excluded_dates_lock.locked():
+        return   # still at it
+    async with excluded_dates_lock:
+        now = datetime.now()
+        for day, prompts in schedule_util.due_excluded_date_messages(now).items():
+            message_type = excluded_date_type(day)
+
+            async def send(prompt: Prompt) -> None:
+                await send_tracked_message(
+                    application.bot, prompt.chat_id, config_handler.config.excludedDates.message, message_type)
+                told_about_excluded_dates.add((day, prompt.chat_id))   # also if it could not be stored
+
+            def store_state(prompts: list[Prompt], state: DeliveryState, _: str | None = None) -> None:
+                if state == DeliveryState.FAILED:   # e.g. the bot is blocked
+                    told_about_excluded_dates.update((day, prompt.chat_id) for prompt in prompts)
+
+            people = [prompt for prompt in prompts if (day, prompt.chat_id) not in told_about_excluded_dates]
+            sent, *_ = await deliver(people, send, now + timedelta(seconds=EXCLUDED_DATES_ROUND_SECONDS),
+                                     f"the message about the excluded date {day}", store_state)
+            if sent:
+                logging.info(EXCLUDED_DATE_TOLD.format(len(sent), day))
 
 
 async def send_start_links_async(prompts: list[Prompt], bot: Bot | None = None) -> None:

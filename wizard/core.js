@@ -182,7 +182,7 @@ const ConfigWizard = {
           config[name] = config[name].trim().replace("T", " ").replace(/^(\S+ \d{1,2}:\d{2}):\d{2}.*$/, "$1");
         }
       }
-      for (const block of ["texts", "help", "analysisExport", "participantChanges", "conditions"]) {
+      for (const block of ["texts", "help", "analysisExport", "participantChanges", "excludedDates", "conditions"]) {
         if (block in config) {
           config[block] = known(config[block], data.settings[`${block}.`], `${block}.`);
           if (block === "participantChanges") {
@@ -380,8 +380,8 @@ const ConfigWizard = {
 
     // -- example schedule ---------------------------------------------------------------------------
 
-    /** Like TimeUtil.survey_date_times. person: {day, wakeup, workStart, workingDays} */
-    function dateTimes(schedule, person) {
+    /** Like TimeUtil.survey_date_times. person: {day, wakeup, workStart, workingDays}; excluded: days without surveys */
+    function dateTimes(schedule, person, excluded = []) {
       const filter = schedule.weekdays === "workingDays" ? person.workingDays
         : schedule.weekdays === undefined ? null : parseWeekdays(schedule.weekdays);
       const matches = (day) => filter === null || filter.includes(weekday(day));
@@ -401,7 +401,7 @@ const ConfigWizard = {
       const [start, delays] = schedule.delayMinutesAfterWorkStart ? [person.workStart, schedule.delayMinutesAfterWorkStart]
         : schedule.delayMinutesAfterWakeup ? [person.wakeup, schedule.delayMinutesAfterWakeup]
           : [0, schedule.times.map(parseTime)];
-      return days.filter(matches).flatMap((day) => delays.map((delay) => day + start + delay)).sort((a, b) => a - b);
+      return days.filter((day) => matches(day) && !excluded.includes(day)).flatMap((day) => delays.map((delay) => day + start + delay)).sort((a, b) => a - b);
     }
 
     const examplePerson = (day = EXAMPLE_MONDAY) => (
@@ -414,10 +414,11 @@ const ConfigWizard = {
         events.push({ time, section, survey, kind: "link" });
         if (survey.reminder) events.push({ time: time + (survey.reminder.delayMinutes ?? survey.reminder.delayHours * 60), section, survey, kind: "reminder" });
       };
+      const excluded = (config.excludedDates?.dates ?? []).map(moment);
       config.surveys.start.forEach((survey) => add(person.subscribedAt, "start", survey));
       for (const section of ["daily", "end"]) {
         for (const survey of config.surveys[section]) {
-          dateTimes(survey.schedule, person).filter((time) => time > person.subscribedAt)
+          dateTimes(survey.schedule, person, section === "daily" ? excluded : []).filter((time) => time > person.subscribedAt)
             .forEach((time) => add(time, section, survey));
         }
       }
@@ -494,6 +495,7 @@ const ConfigWizard = {
         && exports.adminIds.every((id) => accepts("analysisExport.adminIds", id)))) add("E223", "analysisExport.adminIds");
       checkReports(config, add);
       checkStudyGroup(config, add);
+      checkExcludedDates(config, add);
       for (const name of data.settings["participantChanges."]) {
         if (typeof (config.participantChanges?.[name] ?? false) !== "boolean") {
           add("E204", ["participantChanges", name], { setting: `participantChanges.${name}`, default: "false" });
@@ -546,6 +548,22 @@ const ConfigWizard = {
       }
       const wrong = [group, config.problemReports].some((block) => isObject(block) && "groupId" in block);
       if (!wrong) add("E408", "studyGroup");
+    }
+
+    function checkExcludedDates(config, add) {
+      const excluded = config.excludedDates;
+      if (excluded === undefined) return;
+      if (!isObject(excluded)) return void add("E206", "excludedDates", { setting: "excludedDates", example: "dates" });
+      if (!Array.isArray(excluded.dates) || !excluded.dates.length) add("E229", "dates" in excluded ? "excludedDates.dates" : "excludedDates");
+      else {
+        const bad = excluded.dates.find((day) => typeof day !== "string" || moment(day) === null);
+        if (bad !== undefined) add("E236", "excludedDates.dates", { value: bad });
+      }
+      if (typeof (excluded.message ?? "") !== "string") add("E205", "excludedDates.message", { setting: "excludedDates.message", default: "" });
+      for (const name of ["messageDaysBefore", "messageTime"]) {
+        const rule = `excludedDates.${name}`;
+        if (name in excluded && !accepts(rule, excluded[name])) add(data.rules[rule].code, rule);
+      }
     }
 
     function checkConditions(config, add) {
@@ -887,6 +905,11 @@ const ConfigWizard = {
       }
       if (config.participantChanges?.workStart && !scheduled(config).some(({ survey }) => "delayMinutesAfterWorkStart" in survey.schedule)) {
         add("W307", "participantChanges.workStart");
+      }
+      const excluded = config.excludedDates;
+      if (excluded && !excluded.message?.trim()) {
+        if ((excluded.messageDaysBefore ?? 1) !== 1) add("W308", "excludedDates.messageDaysBefore", { setting: "messageDaysBefore" });
+        if ("messageTime" in excluded) add("W308", "excludedDates.messageTime", { setting: "messageTime" });
       }
     }
 
