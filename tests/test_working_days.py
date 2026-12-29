@@ -333,7 +333,7 @@ async def test_subscription_with_working_days_and_start_of_work(tmp_path, config
 
     assert await person.press("done") == bot.WORK_START_STATE
     assert person.query.edit_message_text.call_args.args[0].endswith("\n✅ Mon, Wed, Fri")
-    assert study.telegram.sent[-1].text.endswith("(HH:MM)")
+    assert study.telegram.sent[-1].text.endswith("(HH:MM)\nLike 09:00")
 
     assert await person.write(bot.subscribe_work_start, "8:15") == ConversationHandler.END
     dates = [datetime.strptime(row["date"], "%Y-%m-%d-%H:%M") for row in study.prompts(101, type="DAILY")]

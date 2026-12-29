@@ -60,7 +60,7 @@ from bot_utils.logging_strings import (
     UNSUBSCRIBED_BY_TEAM_NOT_TOLD,
 )
 from bot_utils.operator_texts import STUDY_GROUP_TEXTS
-from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME
+from bot_utils.participant_changes import CHANGEABLE
 from bot_utils.prompts import SURVEY_DATE_FORMAT
 from bot_utils.telegram_text import split_text
 
@@ -101,7 +101,7 @@ class StudyGroupSettings:
     # what the summary contains
     subscriptions: bool = True    # who subscribed and unsubscribed (only how many)
     surveys: bool = True          # sent links and reminders
-    changes: bool = True          # changed wake-up times and time zones
+    changes: bool = True          # what participants changed themselves, e.g. wake-up times
     # sent at once
     errors: bool = True           # links that did not arrive, interruptions, errors in the log
     startAndStop: bool = True     # the bot was started or stopped
@@ -470,7 +470,7 @@ class StudyGroup:
                       for survey, count in events["reminders"].items()]
         if settings.changes:
             lines += [texts[f"changed_{setting}"].format(self._count(count, "people"))
-                      for setting in (WAKEUP_TIME, TIME_ZONE) if (count := events["changes"].get(setting))]
+                      for setting in CHANGEABLE if (count := events["changes"].get(setting))]
         if not lines:
             return None
         return "\n".join([texts["summary"].format(self._moment(until), self._moment(since)), *lines])

@@ -40,8 +40,8 @@ TIME = text(
 )
 
 CHANGE_FORMAT = text(
-    "wake-up time as HH:MM; time zone as minutes the participant's clock is ahead of the computer's (negative: behind)",
-    "Aufwachzeit als HH:MM; Zeitzone als Minuten, die die Uhr der Person der des Computers voraus ist (negativ: hinterher)",
+    "wake-up time and start of work as HH:MM; working days e.g. as Mon,Tue; time zone as minutes the participant's clock is ahead of the computer's (negative: behind)",
+    "Aufwachzeit und Arbeitsbeginn als HH:MM; Arbeitstage z. B. als Mon,Tue; Zeitzone als Minuten, die die Uhr der Person der des Computers voraus ist (negativ: hinterher)",
 )
 PARTICIPANT_NUMBER = text(
     "Participant number, also in the survey links instead of {participant}. Key to connect the files.",
@@ -62,8 +62,10 @@ STATUS_VALUES = {
                    "wurde aus der Config entfernt"),
     "failed": text("refused by Telegram, e.g. because the participant blocked the bot",
                    "von Telegram abgelehnt, z. B. weil die Person den Bot blockiert hat"),
-    "skipped": text("was already over when the participant subscribed or changed the time zone",
-                    "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei"),
+    "skipped": text("was already over when the participant subscribed or changed the time zone, or was on a day that is no "
+                    "longer a working day after a change",
+                    "war bei der Anmeldung oder beim Ändern der Zeitzone schon vorbei, oder lag auf einem Tag, der nach "
+                    "einer Änderung kein Arbeitstag mehr ist"),
     "cancelled": text("the participant unsubscribed or was unsubscribed before", "die Person war vorher schon abgemeldet"),
     "withheld": text("nothing was sent on purpose, because w = 0 was drawn (mode send_or_skip)",
                      "absichtlich nichts verschickt, weil w = 0 gezogen wurde (Modus send_or_skip)"),
@@ -114,12 +116,15 @@ PARTICIPANT_COLUMNS = [
         "Übliche Aufwachzeit laut Angabe der Person, nach einer Änderung die neueste (siehe changes.csv); leer, wenn "
         "die Studie nicht danach fragt")),
     Column("working_days", text("weekdays, separated by commas", "Wochentage auf Englisch, durch Kommas getrennt"), text(
-        "Days on which the participant usually works, e.g. Mon,Tue,Fri; empty if the study does not ask for them",
-        "Tage, an denen die Person normalerweise arbeitet, z. B. Mon,Tue,Fri; leer, wenn die Studie nicht danach "
-        "fragt")),
+        "Days on which the participant usually works, e.g. Mon,Tue,Fri, the latest ones if they were changed (see "
+        "changes.csv); empty if the study does not ask for them",
+        "Tage, an denen die Person normalerweise arbeitet, z. B. Mon,Tue,Fri, nach einer Änderung die neuesten (siehe "
+        "changes.csv); leer, wenn die Studie nicht danach fragt")),
     Column("work_start", text("time HH:MM on the participant's clock", "Uhrzeit HH:MM auf der Uhr der Person"), text(
-        "Usual start of work the participant entered; empty if the study does not ask for it",
-        "Üblicher Arbeitsbeginn laut Angabe der Person; leer, wenn die Studie nicht danach fragt")),
+        "Usual start of work the participant entered, the latest one if it was changed (see changes.csv); empty if the "
+        "study does not ask for it",
+        "Üblicher Arbeitsbeginn laut Angabe der Person, nach einer Änderung der neueste (siehe changes.csv); leer, wenn "
+        "die Studie nicht danach fragt")),
     Column("time_offset_minutes", NUMBER, text(
         "Participant's clock minus the clock of the computer running the bot, in minutes. Add it to a time "
         "of prompts.csv to get the participant's local time. If the participant changed the time zone, this is the "
@@ -252,6 +257,8 @@ CHANGE_COLUMNS = [
         "Wann die Person es geändert hat. Links, die da noch ausstanden, haben in prompts.csv den neuen Termin.")),
     Column("setting", TEXT, text("What the participant changed", "Was die Person geändert hat"), {
         "wakeup_time": text("wake-up time (command /wakeup)", "Aufwachzeit (Befehl /wakeup)"),
+        "working_days": text("working days (command /workingdays)", "Arbeitstage (Befehl /workingdays)"),
+        "work_start": text("start of work (command /workstart)", "Arbeitsbeginn (Befehl /workstart)"),
         "time_zone": text("time zone (command /timezone)", "Zeitzone (Befehl /timezone)")}),
     Column("old_value", CHANGE_FORMAT, text("The value before", "Der Wert davor")),
     Column("new_value", CHANGE_FORMAT, text("The value afterwards", "Der Wert danach")),

@@ -15,7 +15,7 @@ from bot_utils.analysis_export import CHANGES_FILE, CODEBOOK_FILE, PARTICIPANTS_
 from bot_utils.config import Config, ConfigValidationException, find_unknown_settings
 from bot_utils.config_warnings import find_warnings
 from bot_utils.message_types import DAILY, END
-from bot_utils.participant_changes import ParticipantChanges, move_to_time_zone, move_to_wakeup_time
+from bot_utils.participant_changes import ParticipantChanges, move_to_time_zone, move_to_day_start
 from bot_utils.prompts import SURVEY_DATE_FORMAT, Prompt
 from bot_utils.time_util import TimeUtil
 from test_participant_number_flow import DAILY_URL, END_URL, START_URL
@@ -55,9 +55,9 @@ def at(text):
 ])
 def test_a_new_wakeup_time_counts_from_the_next_time_the_person_wakes_up(now, old, new, expected):
     prompts = [prompt("2027-03-02-08:00"), prompt("2027-03-03-08:00"), prompt("2027-03-03-20:00", "evening")]
-    moved = move_to_wakeup_time(prompts, ["morning"], time.fromisoformat(old), time.fromisoformat(new), 0, at(now))
+    moved = move_to_day_start(prompts, ["morning"], time.fromisoformat(old), time.fromisoformat(new), 0, at(now))
     assert dates(moved) == expected
-    assert not any(entry.is_over for entry in moved)
+    assert not any(entry.is_skipped for entry in moved)
 
 
 def test_the_wakeup_time_is_on_the_clock_of_the_participant():
@@ -65,13 +65,13 @@ def test_the_wakeup_time_is_on_the_clock_of_the_participant():
     prompts = [prompt("2027-03-01-23:00"), prompt("2027-03-02-23:00")]   # one hour after waking up at 07:00
     for now, expected in (("2027-03-01-22:30", ["2027-03-03-00:00"]),
                           ("2027-03-01-21:30", ["2027-03-02-00:00", "2027-03-03-00:00"])):
-        assert dates(move_to_wakeup_time(prompts, ["morning"], time(7), time(8), 9 * HOUR, at(now))) == expected
+        assert dates(move_to_day_start(prompts, ["morning"], time(7), time(8), 9 * HOUR, at(now))) == expected
 
 
 def test_a_night_shift_keeps_the_links_of_the_running_day():
     prompts = [prompt("2027-03-03-01:00"), prompt("2027-03-04-01:00")]   # 3 hours after waking up at 22:00
     for now in ("2027-03-02-23:00", "2027-03-03-00:30"):
-        moved = move_to_wakeup_time(prompts, ["morning"], time(22), time(21), 0, at(now))
+        moved = move_to_day_start(prompts, ["morning"], time(22), time(21), 0, at(now))
         assert dates(moved) == ["2027-03-04-00:00"]
 
 
@@ -87,7 +87,7 @@ def test_in_a_new_time_zone_the_links_come_at_the_usual_times():
 def test_what_is_already_over_in_the_new_time_zone_is_skipped_but_not_the_end_survey():
     prompts = [prompt("2027-03-02-13:00"), prompt("2027-03-02-20:00", "end", END), prompt("2027-03-03-13:00")]
     moved = move_to_time_zone(prompts, 0, 9 * HOUR, at("2027-03-02-12:00"))
-    assert [entry.is_over for entry in moved] == [True, False, False]
+    assert [entry.is_skipped for entry in moved] == [True, False, False]
     assert dates(moved)[1:] == ["2027-03-02-12:01", "2027-03-03-04:00"]
 
 
@@ -96,7 +96,7 @@ def test_what_is_already_over_in_the_new_time_zone_is_skipped_but_not_the_end_su
 
 def test_nothing_can_be_changed_by_default(config_dict):
     config = Config(**config_dict())
-    assert config.participantChanges == ParticipantChanges(False, False)
+    assert config.participantChanges == ParticipantChanges(False, False, False, False)
     assert not config.can_change_wakeup_time
 
 

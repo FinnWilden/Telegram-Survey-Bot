@@ -28,7 +28,7 @@ DEFAULT_LANGUAGE = "en"
 
 # The bot adds the expected format to subscribe_wakeup_time, subscribe_work_start and
 # subscribe_timezone, e.g. " (HH:MM)", its own date and time to subscribe_timezone_confirm, and the
-# new values to wakeup_time_changed and time_zone_changed.
+# new values to wakeup_time_changed, working_days_changed, work_start_changed and time_zone_changed.
 # weekday_names are the buttons below subscribe_working_days, from Monday to Sunday.
 DEFAULT_TEXTS: dict[str, dict[str, str]] = {
     "en": {
@@ -44,11 +44,14 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "working_days_missing": "Please choose at least one day.",
         "weekday_names": "Mon, Tue, Wed, Thu, Fri, Sat, Sun",
         "subscribe_work_start": "At what time do you usually start work? Please answer in the format",
+        "work_start_example": "If you start work at 9 o'clock, for example, please write 09:00.",
         "subscribe_timezone_confirm": "Is this the date and time on your clock right now?",
         "timezone_yes": "Yes",
         "timezone_no": "No",
         "subscribe_timezone": "Please tell me your current date and time in the format",
         "wakeup_time_changed": "Your new wake-up time has been saved. It applies from the next time you wake up.",
+        "working_days_changed": "Your new working days have been saved. They apply from tomorrow on.",
+        "work_start_changed": "Your new start of work has been saved. It applies from the next time you start work.",
         "time_zone_changed": "Your date and time have been saved. From now on, the surveys come at the usual times on "
                              "your clock.",
         "change_cancel": "Cancel",
@@ -85,12 +88,16 @@ DEFAULT_TEXTS: dict[str, dict[str, str]] = {
         "working_days_missing": "Bitte wähle mindestens einen Tag aus.",
         "weekday_names": "Mo, Di, Mi, Do, Fr, Sa, So",
         "subscribe_work_start": "Um wie viel Uhr beginnst du normalerweise mit der Arbeit? Bitte antworte im Format",
+        "work_start_example": "Wenn du zum Beispiel um 9 Uhr anfängst zu arbeiten, schreibe bitte 09:00.",
         "subscribe_timezone_confirm": "Zeigt deine Uhr gerade dieses Datum und diese Uhrzeit?",
         "timezone_yes": "Ja",
         "timezone_no": "Nein",
         "subscribe_timezone": "Bitte gib dein aktuelles Datum und deine aktuelle Uhrzeit ein, im Format",
         "wakeup_time_changed": "Deine neue Aufwachzeit ist gespeichert. Sie gilt ab dem nächsten Mal, wenn du "
                                "aufwachst.",
+        "working_days_changed": "Deine neuen Arbeitstage sind gespeichert. Sie gelten ab morgen.",
+        "work_start_changed": "Dein neuer Arbeitsbeginn ist gespeichert. Er gilt ab dem nächsten Mal, wenn du anfängst "
+                              "zu arbeiten.",
         "time_zone_changed": "Dein Datum und deine Uhrzeit sind gespeichert. Die Umfragen kommen ab jetzt zu den "
                              "gewohnten Zeiten auf deiner Uhr.",
         "change_cancel": "Abbrechen",
@@ -163,6 +170,8 @@ COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "subscribe": "Take part in the study",
         "survey": "Get a survey link",
         "wakeup": "Change your wake-up time",
+        "workingdays": "Change your working days",
+        "workstart": "Change your start of work",
         "timezone": "Change your time zone",
         "problem": "Report a technical problem",
         "help": "Show all commands",
@@ -172,6 +181,8 @@ COMMAND_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "subscribe": "Zur Studie anmelden",
         "survey": "Umfrage-Link anfordern",
         "wakeup": "Aufwachzeit ändern",
+        "workingdays": "Arbeitstage ändern",
+        "workstart": "Arbeitsbeginn ändern",
         "timezone": "Zeitzone ändern",
         "problem": "Technisches Problem melden",
         "help": "Alle Befehle anzeigen",

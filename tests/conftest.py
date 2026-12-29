@@ -67,6 +67,7 @@ def config_dict():
                 "subscribe_timezone": "Timezone?",
                 "unsubscribe": "Unsubscribed",
                 "survey_reply": "Survey reply",
+                "work_start_example": "Like 09:00",
                 "unsubscribed_by_team": "The study team ended your participation.",
                 "survey_not_subscribed": "You are not subscribed yet. Please send /subscribe first.",
                 "reminderYes": "Yes",

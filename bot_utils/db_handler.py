@@ -23,8 +23,9 @@ import logging
 import random
 import sqlite3
 
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import TypedDict
 
@@ -32,11 +33,12 @@ from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.conditions import generate_code
 from bot_utils.config import MAX_PARTICIPANT_NUMBER_DIGITS
 from bot_utils.db_migration import SubscribersConversion, has_old_table
-from bot_utils.message_types import START
-from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME, MovedPrompt
+from bot_utils.message_types import DAILY, START
+from bot_utils.participant_changes import TIME_ZONE, WAKEUP_TIME, WORK_START, WORKING_DAYS, MovedPrompt
 from bot_utils.prompts import FIRST_PROMPT_ID, LAST_PROMPT_ID, REQUEST, SURVEY_DATE_FORMAT, Prompt
 from bot_utils.randomisation import draw_within
 from bot_utils.sql_statements import *
+from bot_utils.weekdays import format_weekdays, parse_weekdays
 
 from bot_utils.logging_strings import *
 
@@ -333,24 +335,29 @@ class DbHandler:
 
         :param entries: (survey name, date, state) of each prompt
         """
-        prompts = []
         with self.create_connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            subscription = self._running_subscription(connection, chat_id, condition)
-            known: dict[str, set[str]] = {}
-            for survey_name, date_str, state in entries:
-                if kind != REQUEST:
-                    if survey_name not in known:
-                        rows = connection.execute(SELECT_PROMPT_DATES, (chat_id, subscription, kind, survey_name))
-                        known[survey_name] = {row["date"] for row in rows}
-                    if date_str in known[survey_name]:
-                        continue
-                    known[survey_name].add(date_str)
-                prompt = Prompt(self._new_prompt_id(connection), chat_id, kind, survey_name, condition, date_str)
-                connection.execute(INSERT_PROMPT, (
-                    prompt.id, chat_id, subscription, kind, survey_name, condition, date_str, state.value))
-                prompts.append(prompt)
+            prompts = self._add_prompts(connection, chat_id, kind, entries, condition)
             connection.commit()
+        return prompts
+
+    def _add_prompts(self, connection: sqlite3.Connection, chat_id: int, kind: str,
+                     entries: list[tuple[str, str, DeliveryState]], condition: int) -> list[Prompt]:
+        prompts = []
+        subscription = self._running_subscription(connection, chat_id, condition)
+        known: dict[str, set[str]] = {}
+        for survey_name, date_str, state in entries:
+            if kind != REQUEST:
+                if survey_name not in known:
+                    rows = connection.execute(SELECT_PROMPT_DATES, (chat_id, subscription, kind, survey_name))
+                    known[survey_name] = {row["date"] for row in rows}
+                if date_str in known[survey_name]:
+                    continue
+                known[survey_name].add(date_str)
+            prompt = Prompt(self._new_prompt_id(connection), chat_id, kind, survey_name, condition, date_str)
+            connection.execute(INSERT_PROMPT, (
+                prompt.id, chat_id, subscription, kind, survey_name, condition, date_str, state.value))
+            prompts.append(prompt)
         return prompts
 
     def insert_survey_dates(
@@ -1262,19 +1269,47 @@ class DbHandler:
     # Changes by participants
     # ------------------------------------------------------------------
 
-    def query_coming_prompts(self, chat_id: int, now: datetime) -> list[Prompt]:
+    def query_coming_prompts(self, chat_id: int, now: datetime,
+                             state: DeliveryState = DeliveryState.OPEN) -> list[Prompt]:
         """
         The planned links of a participant whose date is still to come. A link that is due but could not
         be sent yet is not one of them.
         """
         with self.create_connection() as connection:
-            rows = connection.execute(SELECT_COMING_PROMPTS, (chat_id, now.strftime(SURVEY_DATE_FORMAT))).fetchall()
+            rows = connection.execute(
+                SELECT_COMING_PROMPTS, (state.value, chat_id, now.strftime(SURVEY_DATE_FORMAT))).fetchall()
         return [Prompt.from_row(row) for row in rows]
 
-    def get_wakeup_time(self, chat_id: int) -> time | None:
+    def _get_answer(self, chat_id: int, column: str) -> str | None:
         with self.create_connection() as connection:
-            row = connection.execute(SELECT_WAKEUP_TIME, (chat_id,)).fetchone()
-        return datetime.strptime(row["wakeup_time"], "%H:%M").time() if row and row["wakeup_time"] else None
+            row = connection.execute(SELECT_ANSWERS, (chat_id,)).fetchone()
+        return row[column] or None if row else None
+
+    def get_wakeup_time(self, chat_id: int) -> time | None:
+        answer = self._get_answer(chat_id, "wakeup_time")
+        return answer and datetime.strptime(answer, "%H:%M").time()
+
+    def get_work_start(self, chat_id: int) -> time | None:
+        answer = self._get_answer(chat_id, "work_start")
+        return answer and datetime.strptime(answer, "%H:%M").time()
+
+    def get_working_days(self, chat_id: int) -> list[int] | None:
+        """
+        The working days of a participant (0 = Monday), or None if they were not asked.
+        """
+        answer = self._get_answer(chat_id, "working_days")
+        return answer and parse_weekdays(answer)
+
+    def get_subscription_day(self, chat_id: int) -> datetime | None:
+        """
+        When the running subscription began, on the participant's clock at that time. Day 0 of the study.
+        """
+        with self.create_connection() as connection:
+            row = connection.execute(SELECT_SUBSCRIPTION_START, (chat_id,)).fetchone()
+        if row is None or row["subscribed_at"] is None:
+            return None
+        offset = self.get_time_offset(chat_id) if row["former_offset"] is None else int(row["former_offset"]) * 60
+        return datetime.fromisoformat(row["subscribed_at"]).astimezone().replace(tzinfo=None) + timedelta(seconds=offset)
 
     def change_wakeup_time(self, chat_id: int, old: time | None, new: time, moved: list[MovedPrompt]) -> None:
         """
@@ -1283,6 +1318,27 @@ class DbHandler:
         self._store_change(
             chat_id, WAKEUP_TIME, old and old.strftime("%H:%M"), new.strftime("%H:%M"), moved,
             SET_WAKEUP_TIME, (new.strftime("%H:%M"), chat_id))
+
+    def change_work_start(self, chat_id: int, old: time | None, new: time, moved: list[MovedPrompt]) -> None:
+        """
+        Store a new start of work together with the new dates of the links.
+        """
+        self._store_change(
+            chat_id, WORK_START, old and old.strftime("%H:%M"), new.strftime("%H:%M"), moved,
+            SET_WORK_START, (new.strftime("%H:%M"), chat_id))
+
+    def change_working_days(self, chat_id: int, old: list[int] | None, new: list[int], moved: list[MovedPrompt],
+                            added: dict[str, list[datetime]]) -> None:
+        """
+        Store new working days together with the new dates of the links.
+
+        :param added: the dates that need a new prompt, for each daily survey
+        """
+        self._store_change(
+            chat_id, WORKING_DAYS, old and format_weekdays(old), format_weekdays(new), moved,
+            SET_WORKING_DAYS, (format_weekdays(new), chat_id), [
+                (survey, moment.strftime(SURVEY_DATE_FORMAT), DeliveryState.OPEN)
+                for survey, moments in added.items() for moment in moments])
 
     def change_time_offset(self, chat_id: int, old: int, new: int, moved: list[MovedPrompt]) -> None:
         """
@@ -1293,13 +1349,17 @@ class DbHandler:
             INSERT_OFFSET, (chat_id, new))
 
     def _store_change(self, chat_id: int, setting: str, old: str | None, new: str, moved: list[MovedPrompt],
-                      statement: str, values: tuple) -> None:
+                      statement: str, values: tuple, added: Sequence[tuple[str, str, DeliveryState]] = ()) -> None:
+        condition = self.get_condition(chat_id) if added else 0
         with self.create_connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute(statement, values)
             connection.executemany(MOVE_PROMPT, [
                 (entry.date.strftime(SURVEY_DATE_FORMAT),
-                 (DeliveryState.SKIPPED if entry.is_over else DeliveryState.OPEN).value, entry.prompt.id)
+                 (DeliveryState.SKIPPED if entry.is_skipped else DeliveryState.OPEN).value, entry.prompt.id)
                 for entry in moved])
+            if added:
+                self._add_prompts(connection, chat_id, DAILY, list(added), condition)
             connection.execute(
                 INSERT_PARTICIPANT_CHANGE, (chat_id, self._timestamp_now(), setting, old, new))
             connection.commit()

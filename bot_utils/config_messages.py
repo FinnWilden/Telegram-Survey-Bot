@@ -942,6 +942,22 @@ MESSAGES: dict[str, dict[str, MessageText]] = {
          "Teilnehmende sehen den Befehl /wakeup nicht. Entferne die Einstellung, oder verwende "
          "'delayMinutesAfterWakeup' in einer Umfrage."),
     ),
+    "W306": _message(
+        ("'participantChanges.workingDays' has no effect, because no survey depends on the working days.",
+         "Participants do not see the command /workingdays. Remove the setting, or use 'weekdays: \"workingDays\"' in a "
+         "survey."),
+        ("'participantChanges.workingDays' hat keine Wirkung, weil keine Umfrage von den Arbeitstagen abhängt.",
+         "Teilnehmende sehen den Befehl /workingdays nicht. Entferne die Einstellung, oder verwende "
+         "'weekdays: \"workingDays\"' in einer Umfrage."),
+    ),
+    "W307": _message(
+        ("'participantChanges.workStart' has no effect, because no survey depends on the start of work.",
+         "Participants do not see the command /workstart. Remove the setting, or use 'delayMinutesAfterWorkStart' in a "
+         "survey."),
+        ("'participantChanges.workStart' hat keine Wirkung, weil keine Umfrage vom Arbeitsbeginn abhängt.",
+         "Teilnehmende sehen den Befehl /workstart nicht. Entferne die Einstellung, oder verwende "
+         "'delayMinutesAfterWorkStart' in einer Umfrage."),
+    ),
 }
 
 # What the bot inserts for a placeholder in the links, for E451

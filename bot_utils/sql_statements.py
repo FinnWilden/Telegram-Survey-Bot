@@ -158,8 +158,8 @@ CREATE TABLE IF NOT EXISTS participant_changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id INTEGER NOT NULL,
     changed_at TEXT NOT NULL,
-    setting TEXT NOT NULL,       -- 'wakeup_time' or 'time_zone'
-    old_value TEXT,              -- wake-up time "HH:MM", or minutes the participant's clock is ahead
+    setting TEXT NOT NULL,       -- 'wakeup_time', 'working_days', 'work_start' or 'time_zone'
+    old_value TEXT,              -- "HH:MM", "Mon,Tue", or minutes the participant's clock is ahead
     new_value TEXT NOT NULL
 );
 """
@@ -352,9 +352,10 @@ SELECT_COMING_PROMPTS = f"""
 SELECT {PROMPT_COLUMNS}
 FROM prompts
 WHERE type IN ('DAILY', 'END')
-AND state='open'
+AND state=?
 AND chat_id=?
 AND date>?
+AND subscription=(SELECT MAX(number) FROM subscriptions WHERE subscriptions.chat_id=prompts.chat_id)
 ORDER BY date
 """
 
@@ -577,15 +578,45 @@ LEFT JOIN participant_numbers ON participant_numbers.chat_id=participant_changes
 ORDER BY participant_changes.id
 """
 
-SELECT_WAKEUP_TIME = """
-SELECT wakeup_time
+# The answers of a participant to the questions of the subscription, the latest ones after a change
+SELECT_ANSWERS = """
+SELECT wakeup_time, working_days, work_start
 FROM participants
 WHERE chat_id=?
+"""
+
+# The start of the running subscription, and how many minutes the participant's clock was ahead at that
+# time, if they have changed the time zone since then
+SELECT_SUBSCRIPTION_START = """
+SELECT
+    subscribed_at,
+    (SELECT old_value FROM participant_changes
+        WHERE participant_changes.chat_id=subscriptions.chat_id
+        AND setting='time_zone'
+        AND changed_at>=subscribed_at
+        ORDER BY id
+        LIMIT 1) AS former_offset
+FROM subscriptions
+WHERE chat_id=?
+ORDER BY number DESC
+LIMIT 1
 """
 
 SET_WAKEUP_TIME = """
 UPDATE participants
 SET wakeup_time=?
+WHERE chat_id=?
+"""
+
+SET_WORK_START = """
+UPDATE participants
+SET work_start=?
+WHERE chat_id=?
+"""
+
+SET_WORKING_DAYS = """
+UPDATE participants
+SET working_days=?
 WHERE chat_id=?
 """
 

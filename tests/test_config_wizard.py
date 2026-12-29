@@ -170,6 +170,9 @@ CONFIGS = [
         None, {}, {"wakeupTime": True}, {"timeZone": True}, {"wakeupTime": False, "timeZone": False},
         {"timeZone": "x"}, {"wakeupTime": True, "timeZone": True}, {"wakeupTime": "x", "timeZone": True})),
     {**schedule(**DAYS, delayMinutesAfterWakeup=[30]), "participantChanges": {"wakeupTime": True}},
+    base(participantChanges={"workingDays": True, "workStart": True}), base(participantChanges={"workStart": "x"}),
+    {**schedule(**DAYS, weekdays="workingDays", times=["10:00"]), "participantChanges": {"workingDays": True, "workStart": True}},
+    {**schedule(**DAYS, delayMinutesAfterWorkStart=5), "participantChanges": {"workingDays": True, "workStart": True}},
     base(analysisExport={"dailyTime": "03:00", "separator": ",", "adminIds": [5]}),
     base(analysisExport={"dailyTime": "3", "separator": "|", "adminIds": [-5]}), base(analysisExport={"adminIds": 5}),
     # conditions

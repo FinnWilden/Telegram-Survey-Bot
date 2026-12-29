@@ -128,6 +128,10 @@ LINKS_TOO_OLD_TO_DELETE = (
 )
 
 WAKEUP_TIME_CHANGED = "{} changed the wake-up time from {} to {}: moved {} planned survey link(s)"
+WORK_START_CHANGED = "{} changed the start of work from {} to {}: moved {} planned survey link(s)"
+WORKING_DAYS_CHANGED = (
+    "{} changed the working days from {} to {}: moved or added {} planned survey link(s), skipped {}"
+)
 TIME_ZONE_CHANGED = (
     "{} changed the time zone from {:+d} to {:+d} minutes: moved {} planned survey link(s), skipped {} whose time is "
     "already over there"

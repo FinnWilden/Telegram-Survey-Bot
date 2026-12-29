@@ -42,7 +42,7 @@ The project is written in Python and supports Windows, Linux, and macOS.
 * All errors of a config at once, each with a [code](docs/Error-Messages.md), its line and how to fix it
 * Default texts in English and German (`language`)
 * Participants can report technical problems with a button; the study team gets and answers them in a Telegram group, without names
-* Participants can change their wake-up time and time zone during the study
+* Participants can change their wake-up time, working days, start of work and time zone during the study
 * Status updates in a Telegram group of the study team: summaries, problems at once, and the command `/status`
 * All commands of the study appear in the Telegram menu
 * Answer to messages the bot does not understand, with a text of your choice (`unknown_message`)
@@ -195,7 +195,7 @@ are only in the file when a study uses them:
 | `withinCodes` | invented by the bot | Codes for the result of the [randomisation within the person](#randomisation-within-the-person) in the links |
 | `maxParticipants` | no limit | Nobody else can subscribe after this many participants |
 | `problemReports` | off | Participants can report technical problems, see [below](#problem-reports) |
-| `participantChanges` | off | Participants can change their wake-up time or time zone, see [below](#changes-by-participants) |
+| `participantChanges` | off | Participants can change their wake-up time, working days, start of work or time zone, see [below](#changes-by-participants) |
 | `studyGroup` | off | The bot tells a Telegram group of the study team how the study is going, see [below](#status-updates-for-the-study-team) |
 | `useTimeZoneCalculation` | `false` | Asks whether the participant's clock shows the same time as the computer, otherwise for their date and time, and sends surveys on their clock |
 | `deleteOldLinksBeforeNewLink` | `false` | Deletes all older survey links right before a new one, so only the newest is visible |
@@ -624,14 +624,21 @@ line is optional and off by default:
 ```yaml
 participantChanges:
   wakeupTime: true            # the command /wakeup
+  workingDays: true           # the command /workingdays
+  workStart: true             # the command /workstart
   timeZone: true              # the command /timezone
 ```
 
 * The bot asks the same question as at the subscription. The commands are in the menu and in the answer to `/help`.
 * Only links that are still to come move. Their prompt IDs, the days of the study and the breaks between the
-  surveys stay the same. Reminders that are already planned stay as well.
+  surveys stay the same (except for new working days). Reminders that are already planned stay as well.
 * **`/wakeup`** moves the surveys with `delayMinutesAfterWakeup`. A new wake-up time counts from the next time the
   person wakes up. If the old or the new time is already over today, today stays as it is.
+* **`/workstart`** does the same for the surveys with `delayMinutesAfterWorkStart`.
+* **`/workingdays`** changes the surveys with `weekdays: "workingDays"` from the next day on. With
+  `countOnlyMatchingDays: true`, the coming surveys move to the next working days, and nobody loses one. Otherwise the
+  days of the study stay: surveys on days that are no working days any more are skipped, and new working days get
+  theirs. An end survey on a fixed day of the study always stays.
 * **`/timezone`** moves all surveys: they come at the usual times on the new clock. If this time is already over
   there, a daily survey is skipped, and an end survey comes right away. The command also works without
   `useTimeZoneCalculation`; everybody then starts with the clock of the computer.
@@ -649,7 +656,7 @@ participants are identified only by their participant number.
 | `participants.csv` | One row per participant: status, condition, answers of the subscription, number of prompts |
 | `prompts.csv` | One row per prompt: prompt ID, participant number, survey, planned and actual time, [randomisation](#randomisation-within-the-person), status, error text, complete link, deletion and reminder |
 | `problem_reports.csv` | One row per [problem report](#problem-reports), only if the study has them |
-| `changes.csv` | One row per [change of a wake-up time or time zone](#changes-by-participants), only if the study allows them |
+| `changes.csv` | One row per [change by a participant](#changes-by-participants), only if the study allows them |
 | `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
 
 There are three ways to get them:
