@@ -927,6 +927,7 @@ class Texts:
     subscribe_already: str
     subscribe_max_participants: str
     subscribe_wakeup_time: str
+    wakeup_time_example: str      # below the question for the wake-up time; "" leaves it out
     subscribe_working_days: str
     working_days_done: str
     working_days_missing: str

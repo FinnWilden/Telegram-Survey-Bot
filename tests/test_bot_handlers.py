@@ -257,7 +257,7 @@ async def test_subscribe_asks_for_wakeup_time_when_time_calculation_enabled(
     assert context.user_data["subscribe_state"] == bot.TIME_STATE
     context.bot.send_message.assert_called_once_with(
         chat_id=123,
-        text="Wakeup time? (HH:MM)",
+        text="Wakeup time? (HH:MM)\nLike 07:00",
     )
     mock_db_handler.insert_message_id.assert_called_once_with(
         123,
@@ -314,7 +314,7 @@ async def test_all_questions_are_asked_before_anything_is_planned(
     chat_id, condition, _, wakeup_time, *_ = mock_schedule_util.add_new_subscriber.call_args.args
     assert (chat_id, condition, wakeup_time.strftime("%H:%M")) == (123, 1, "06:30")
     assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
-        f"Same time?\n{asked}", "Wakeup time? (HH:MM)", "start message"]
+        f"Same time?\n{asked}", "Wakeup time? (HH:MM)\nLike 07:00", "start message"]
 
 
 @pytest.mark.asyncio
@@ -324,7 +324,8 @@ async def test_a_wrong_answer_asks_the_same_question_again(update, context, asks
 
     assert await bot.subscribe_wakeup_time_fallback(update, context) == bot.TIME_STATE
 
-    assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == ["Wakeup time? (HH:MM)"] * 2
+    assert [call.kwargs["text"] for call in context.bot.send_message.call_args_list] == [
+        "Wakeup time? (HH:MM)\nLike 07:00"] * 2
 
 
 def reminder_answer(update, data):

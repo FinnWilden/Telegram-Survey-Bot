@@ -149,6 +149,7 @@ The page of the config wizard. All content is set as text, never as HTML, and no
     welcome: ["Greeting after /start", "Begrüßung nach /start"], subscribe_early: ["Subscription too early", "Anmeldung zu früh"],
     subscribe_late: ["Subscription too late", "Anmeldung zu spät"], subscribe_already: ["Already subscribed", "Schon angemeldet"],
     subscribe_max_participants: ["Study is full", "Studie ist voll"], subscribe_wakeup_time: ["Question: wake-up time", "Frage: Aufwachzeit"],
+    wakeup_time_example: ["Example below this question", "Beispiel unter dieser Frage"],
     subscribe_working_days: ["Question: working days", "Frage: Arbeitstage"], working_days_done: ["Button: done", "Knopf: fertig"],
     working_days_missing: ["No working day chosen", "Kein Arbeitstag gewählt"], weekday_names: ["Buttons for the 7 weekdays", "Knöpfe für die 7 Wochentage"],
     subscribe_work_start: ["Question: start of work", "Frage: Arbeitsbeginn"],
