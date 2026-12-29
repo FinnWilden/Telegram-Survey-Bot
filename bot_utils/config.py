@@ -934,11 +934,14 @@ class Texts:
     working_days_missing: str
     weekday_names: str
     subscribe_work_start: str
+    work_start_example: str       # below the question for the start of work; "" leaves it out
     subscribe_timezone_confirm: str
     timezone_yes: str
     timezone_no: str
     subscribe_timezone: str
     wakeup_time_changed: str
+    working_days_changed: str
+    work_start_changed: str
     time_zone_changed: str
     change_cancel: str
     unsubscribe: str
@@ -1213,6 +1216,14 @@ class Config:
     @property
     def can_change_wakeup_time(self) -> bool:
         return self.participantChanges.wakeupTime and self.asks_wakeup_time
+
+    @property
+    def can_change_working_days(self) -> bool:
+        return self.participantChanges.workingDays and self.surveys.uses_working_days
+
+    @property
+    def can_change_work_start(self) -> bool:
+        return self.participantChanges.workStart and self.surveys.uses_work_start
 
 
 def survey_path(surveys: Surveys, survey: Survey, setting: str = "") -> tuple[str | int, ...]:

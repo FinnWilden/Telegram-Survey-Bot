@@ -836,3 +836,15 @@ Some survey links contain {prompt}, but not those of *names*. The answers to the
 'participantChanges.wakeupTime' has no effect, because no survey depends on the wake-up time.
 
 **How to fix it:** Participants do not see the command /wakeup. Remove the setting, or use 'delayMinutesAfterWakeup' in a survey.
+
+### W306
+
+'participantChanges.workingDays' has no effect, because no survey depends on the working days.
+
+**How to fix it:** Participants do not see the command /workingdays. Remove the setting, or use 'weekdays: "workingDays"' in a survey.
+
+### W307
+
+'participantChanges.workStart' has no effect, because no survey depends on the start of work.
+
+**How to fix it:** Participants do not see the command /workstart. Remove the setting, or use 'delayMinutesAfterWorkStart' in a survey.

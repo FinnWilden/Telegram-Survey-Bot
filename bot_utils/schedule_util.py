@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from random import uniform
 from collections.abc import Callable
@@ -28,10 +29,20 @@ from collections.abc import Callable
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.date import DateTrigger
 
+from bot_utils.bot_enums import DeliveryState, SurveyType
 from bot_utils.config import Config, Survey
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
-from bot_utils.participant_changes import MovedPrompt, move_to_time_zone, move_to_wakeup_time
+from bot_utils.participant_changes import (
+    MovedPrompt,
+    day_of,
+    move_to_day_start,
+    move_to_time_zone,
+    move_to_working_days,
+    replan_days,
+)
+from bot_utils.prompts import Prompt
 from bot_utils.time_util import SAME_TIME_ZONE_SECONDS, TimeUtil
+from bot_utils.weekdays import format_weekdays
 from bot_utils.logging_strings import *
 
 
@@ -240,24 +251,107 @@ class ScheduleUtil:
 
     def change_wakeup_time(self, chat_id: int, new: time, exec_function: Callable) -> None:
         """
-        Moves the coming surveys of a participant to a new wake-up time, see move_to_wakeup_time().
+        Moves the coming surveys of a participant to a new wake-up time, see move_to_day_start().
 
         :param exec_function: The execution function (send_notification_broadcast)
         """
-        old = self.db_handler.get_wakeup_time(chat_id)
+        self._change_day_start(
+            chat_id, self.db_handler.get_wakeup_time(chat_id), new, self.db_handler.change_wakeup_time, WAKEUP_TIME_CHANGED,
+            [survey for survey in self.config.surveys.scheduled() if survey.schedule.useTimeCalculation], exec_function)
+
+    def change_work_start(self, chat_id: int, new: time, exec_function: Callable) -> None:
+        """
+        Moves the coming surveys of a participant to a new start of work, see move_to_day_start().
+
+        :param exec_function: The execution function (send_notification_broadcast)
+        """
+        self._change_day_start(
+            chat_id, self.db_handler.get_work_start(chat_id), new, self.db_handler.change_work_start, WORK_START_CHANGED,
+            [survey for survey in self.config.surveys.scheduled() if survey.schedule.uses_work_start], exec_function)
+
+    def _change_day_start(self, chat_id: int, old: time | None, new: time, store: Callable, log_msg: str,
+                          surveys: list[Survey], exec_function: Callable) -> None:
         if new == old:
             return
         moved: list[MovedPrompt] = []
+        resting: list[MovedPrompt] = []
         if old is not None:
             now = datetime.now()
-            surveys = [survey.name for survey in self.config.surveys.scheduled() if survey.schedule.useTimeCalculation]
-            moved = move_to_wakeup_time(
-                self.db_handler.query_coming_prompts(chat_id, now), surveys, old, new,
-                self.db_handler.get_time_offset(chat_id), now)
-        self.db_handler.change_wakeup_time(chat_id, old, new, moved)
-        self.logger.info(WAKEUP_TIME_CHANGED.format(
+            moved, resting = self._move_coming(chat_id, now, lambda prompts: move_to_day_start(
+                prompts, [survey.name for survey in surveys], old, new, self.db_handler.get_time_offset(chat_id), now))
+        store(chat_id, old, new, moved + resting)
+        self.logger.info(log_msg.format(
             chat_id, old.strftime("%H:%M") if old else "-", new.strftime("%H:%M"), len(moved)))
         self._add_moved_jobs(moved, exec_function)
+
+    def _move_coming(self, chat_id: int, now: datetime,
+                     move: Callable[[list[Prompt]], list[MovedPrompt]]) -> tuple[list[MovedPrompt], list[MovedPrompt]]:
+        """
+        Move all prompts that are still to come. Those on days that are no working days any more move as
+        well, but stay skipped: they are used again if the participant takes the days back.
+
+        :return: the changes of open prompts and of skipped ones
+        """
+        moved = move(self.db_handler.query_coming_prompts(chat_id, now))
+        resting = move(self.db_handler.query_coming_prompts(chat_id, now, DeliveryState.SKIPPED))
+        return moved, [replace(entry, is_skipped=True) for entry in resting]
+
+    def change_working_days(self, chat_id: int, new: list[int], exec_function: Callable) -> None:
+        """
+        Plans the coming surveys of a participant for new working days. They count from tomorrow on, on the
+        participant's clock.
+
+        :param new: The new working days (0 = Monday)
+        :param exec_function: The execution function (send_notification_broadcast)
+        """
+        old = self.db_handler.get_working_days(chat_id)
+        if new == old:
+            return
+        moved: list[MovedPrompt] = []
+        added: dict[str, list[datetime]] = {}
+        if old is not None:
+            for survey in self.config.surveys.scheduled():
+                if survey.schedule.workingDays:
+                    changed, dates = self._replan_working_days(chat_id, survey, old, new)
+                    moved += changed
+                    if dates:
+                        added[survey.name] = dates
+        self.db_handler.change_working_days(chat_id, old, new, moved, added)
+        skipped = sum(entry.is_skipped for entry in moved)
+        self.logger.info(WORKING_DAYS_CHANGED.format(
+            chat_id, format_weekdays(old) if old else "-", format_weekdays(new),
+            len(moved) - skipped + sum(map(len, added.values())), skipped))
+        self._add_moved_jobs(moved, exec_function)
+        for name, dates in added.items():
+            self.add_jobs_from_list(dates, exec_function, self.config.surveys.get(name))
+
+    def _replan_working_days(self, chat_id: int, survey: Survey, old: list[int],
+                             new: list[int]) -> tuple[list[MovedPrompt], list[datetime]]:
+        """
+        :return: the changed prompts of a survey, and the dates that need a new prompt
+        """
+        now = datetime.now()
+        offset = self.db_handler.get_time_offset(chat_id)
+        first = (now + timedelta(seconds=offset)).date() + timedelta(days=1)
+        schedule = survey.schedule
+        wakeup_time = self.db_handler.get_wakeup_time(chat_id)
+        work_start = self.db_handler.get_work_start(chat_id)
+        day_start = work_start if schedule.uses_work_start else wakeup_time if schedule.useTimeCalculation else None
+
+        def coming(state: DeliveryState) -> dict:
+            return {prompt: day_of(prompt, day_start, offset)
+                    for prompt in self.db_handler.query_coming_prompts(chat_id, now, state) if prompt.survey == survey.name}
+
+        if schedule.countOnlyMatchingDays:
+            return move_to_working_days(coming(DeliveryState.OPEN), old, new, first), []
+        subscribed_at = self.db_handler.get_subscription_day(chat_id)
+        # an end survey is too important to be left out because of a change
+        if survey.survey_type == SurveyType.END or subscribed_at is None and schedule.useDayCalculation:
+            return [], []
+        days = {day.date(): day for day in TimeUtil.survey_days(schedule, subscribed_at, new)}
+        return replan_days(
+            coming(DeliveryState.OPEN), coming(DeliveryState.SKIPPED), days,
+            lambda day: TimeUtil.survey_times_on(schedule, [days[day]], wakeup_time, offset, work_start), first)
 
     def change_time_offset(self, chat_id: int, new: int, exec_function: Callable) -> None:
         """
@@ -270,9 +364,9 @@ class ScheduleUtil:
         if abs(new - old) <= SAME_TIME_ZONE_SECONDS:
             return
         now = datetime.now()
-        moved = move_to_time_zone(self.db_handler.query_coming_prompts(chat_id, now), old, new, now)
-        self.db_handler.change_time_offset(chat_id, old, new, moved)
-        skipped = sum(entry.is_over for entry in moved)
+        moved, resting = self._move_coming(chat_id, now, lambda prompts: move_to_time_zone(prompts, old, new, now))
+        self.db_handler.change_time_offset(chat_id, old, new, moved + resting)
+        skipped = sum(entry.is_skipped for entry in moved)
         self.logger.info(TIME_ZONE_CHANGED.format(
             chat_id, round(old / 60), round(new / 60), len(moved) - skipped, skipped))
         self._add_moved_jobs(moved, exec_function)
@@ -284,7 +378,7 @@ class ScheduleUtil:
         """
         for entry in moved:
             survey = self.config.surveys.get(entry.prompt.survey)
-            if survey is not None and not entry.is_over:
+            if survey is not None and not entry.is_skipped:
                 self.add_jobs_from_list([entry.date], exec_function, survey)
 
     @staticmethod

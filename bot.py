@@ -78,7 +78,17 @@ from bot_utils.link_codes import complete_link_codes
 from bot_utils.message_types import START, SURVEY_LINK_KINDS, counts_by_survey
 from bot_utils.operator_texts import OPERATOR_TEXTS
 from bot_utils.overview_export import EXPORT_FOLDER, OverviewExporter
-from bot_utils.participant_changes import TIME_ZONE, TIMEZONE_COMMAND, WAKEUP_COMMAND, WAKEUP_TIME
+from bot_utils.participant_changes import (
+    CHANGE_COMMANDS,
+    TIME_ZONE,
+    TIMEZONE_COMMAND,
+    WAKEUP_COMMAND,
+    WAKEUP_TIME,
+    WORK_START,
+    WORK_START_COMMAND,
+    WORKING_DAYS,
+    WORKING_DAYS_COMMAND,
+)
 from bot_utils.problem_reports import PROBLEM_COMMAND, ProblemReports
 from bot_utils.prompts import Prompt
 from bot_utils.randomisation import format_probability
@@ -346,6 +356,10 @@ def init_handlers(app: Application) -> None:
         change_handlers = []
         if can_change_wakeup_time:
             change_handlers.append(CommandHandler(WAKEUP_COMMAND, change_wakeup_time))
+        if config_handler.config.can_change_working_days:
+            change_handlers.append(CommandHandler(WORKING_DAYS_COMMAND, change_working_days))
+        if config_handler.config.can_change_work_start:
+            change_handlers.append(CommandHandler(WORK_START_COMMAND, change_work_start))
         if can_change_time_zone:
             change_handlers.append(CommandHandler(TIMEZONE_COMMAND, change_time_zone))
         if change_handlers:
@@ -453,6 +467,8 @@ def available_commands() -> list[str]:
     conditions = {
         "survey": config.surveys.survey_command is not None,
         WAKEUP_COMMAND: config.can_change_wakeup_time,
+        WORKING_DAYS_COMMAND: config.can_change_working_days,
+        WORK_START_COMMAND: config.can_change_work_start,
         TIMEZONE_COMMAND: config.participantChanges.timeZone,
         "problem": config.problemReports is not None,
         "help": config.help.helpEnabled,
@@ -1006,6 +1022,7 @@ def forget_questions(context: ContextTypes.DEFAULT_TYPE) -> dict[int, object]:
     context.user_data.pop("subscribe_state", None)
     context.user_data.pop(CHANGED_SETTING, None)
     context.user_data.pop(CHANGE_QUESTION, None)
+    context.user_data.pop(CHOSEN_WORKING_DAYS, None)
     return context.user_data.pop(SUBSCRIPTION_ANSWERS, {})
 
 
@@ -1069,7 +1086,7 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
         TIMEZONE_INPUT_STATE: (SUBSCRIPTION_TIMEZONE, f"{texts.subscribe_timezone} {timezone_format}"),
         TIME_STATE: (SUBSCRIPTION_TIME_CALC, f"{texts.subscribe_wakeup_time} (HH:MM)\n{texts.wakeup_time_example}".rstrip()),
         WORKING_DAYS_STATE: (SUBSCRIPTION_WORKING_DAYS, texts.subscribe_working_days),
-        WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)"),
+        WORK_START_STATE: (SUBSCRIPTION_WORK_START, f"{texts.subscribe_work_start} (HH:MM)\n{texts.work_start_example}".rstrip()),
     }[state]
     context.user_data["subscribe_state"] = state
     buttons = None
@@ -1079,7 +1096,7 @@ async def ask_question(context: ContextTypes.DEFAULT_TYPE, chat_id: int, state: 
     elif state == TIMEZONE_STATE:
         choices[f"{TIMEZONE_DATA}yes_{int(asked_at.timestamp())}"] = texts.timezone_yes
         choices[f"{TIMEZONE_DATA}no_{int(asked_at.timestamp())}"] = texts.timezone_no
-    if CHANGED_SETTING in context.user_data:
+    if CHANGED_SETTING in context.user_data and state != WORKING_DAYS_STATE:
         choices[CHANGE_CANCEL] = texts.change_cancel
     if choices:
         buttons = KeyboardBuilder.generate_choice_markup(choices)
@@ -1102,12 +1119,16 @@ def working_days_markup(context: ContextTypes.DEFAULT_TYPE) -> InlineKeyboardMar
     The buttons for the working days, with a check mark at the days chosen so far.
     """
     texts = config_handler.config.texts
-    return KeyboardBuilder.generate_weekday_markup(
+    markup = KeyboardBuilder.generate_weekday_markup(
         split_weekday_names(texts.weekday_names),
         context.user_data.get(CHOSEN_WORKING_DAYS, ()),
         texts.working_days_done,
         WORKING_DAYS_DATA,
     )
+    if CHANGED_SETTING not in context.user_data:
+        return markup
+    return InlineKeyboardMarkup([
+        *markup.inline_keyboard, [InlineKeyboardButton(texts.change_cancel, callback_data=CHANGE_CANCEL)]])
 
 
 async def subscribe_rejected(
@@ -1312,14 +1333,17 @@ async def edit_question(query: CallbackQuery, text: str | None = None,
 async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
     Handles a button of a subscription that is not running any more, e.g. because the bot was
-    restarted: the subscription begins again, or the question for a new time zone is asked again.
+    restarted: the subscription begins again, or the question for a new value is asked again.
     After the subscription, nothing happens; a button was tapped twice then.
     """
     await confirm_tap(update.callback_query)
     if db_handler.is_already_subscribed(update.effective_chat.id):
-        if config_handler.config.participantChanges.timeZone and was_asked_before_restart(update.callback_query):
+        is_time_zone = update.callback_query.data.startswith(TIMEZONE_DATA)
+        config = config_handler.config
+        can_change = config.participantChanges.timeZone if is_time_zone else config.can_change_working_days
+        if can_change and was_asked_before_restart(update.callback_query):
             await edit_question(update.callback_query, reply_markup=None)
-            return await change_time_zone(update, context)
+            return await (change_time_zone if is_time_zone else change_working_days)(update, context)
         return ConversationHandler.END
     await edit_question(update.callback_query, reply_markup=None)
     return await subscribe(update, context)
@@ -1327,10 +1351,11 @@ async def restart_subscription(update: Update, context: ContextTypes.DEFAULT_TYP
 
 def was_asked_before_restart(query: CallbackQuery) -> bool:
     """
-    True for a button of the question for the time zone that the bot asked before it was started.
+    True for a button of a question that the bot asked before it was started.
     """
-    return (query.data.startswith(TIMEZONE_DATA)
-            and int(query.data.rpartition("_")[2]) < int(BOT_STARTED_AT.timestamp()))
+    is_time_zone = query.data.startswith(TIMEZONE_DATA)
+    asked_at = int(query.data.rpartition("_")[2]) if is_time_zone else query.message.date.timestamp()
+    return asked_at < int(BOT_STARTED_AT.timestamp())
 
 
 async def ignore_old_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1408,6 +1433,20 @@ async def change_wakeup_time(update: Update, context: ContextTypes.DEFAULT_TYPE)
     return await start_change(update, context, WAKEUP_TIME, TIME_STATE)
 
 
+async def change_working_days(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles /workingdays.
+    """
+    return await start_change(update, context, WORKING_DAYS, WORKING_DAYS_STATE)
+
+
+async def change_work_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    Handles /workstart.
+    """
+    return await start_change(update, context, WORK_START, WORK_START_STATE)
+
+
 async def change_time_zone(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """
     Handles /timezone.
@@ -1428,6 +1467,8 @@ async def start_change(update: Update, context: ContextTypes.DEFAULT_TYPE, setti
         return ConversationHandler.END
     context.user_data[CHANGED_SETTING] = setting
     context.user_data[SUBSCRIPTION_ANSWERS] = {}
+    if setting == WORKING_DAYS:   # the present days already have a check mark
+        context.user_data[CHOSEN_WORKING_DAYS] = set(db_handler.get_working_days(chat_id) or ())
     return await ask_question(context, chat_id, state)
 
 
@@ -1470,6 +1511,14 @@ async def complete_change(context: ContextTypes.DEFAULT_TYPE, chat_id: int) -> N
         wakeup_time: time = answers[TIME_STATE]
         schedule_util.change_wakeup_time(chat_id, wakeup_time, send_notification_broadcast)
         text = f"{texts.wakeup_time_changed}\n{wakeup_time.strftime('%H:%M')}"
+    elif setting == WORK_START:
+        work_start: time = answers[WORK_START_STATE]
+        schedule_util.change_work_start(chat_id, work_start, send_notification_broadcast)
+        text = f"{texts.work_start_changed}\n{work_start.strftime('%H:%M')}"
+    elif setting == WORKING_DAYS:
+        working_days: list[int] = answers[WORKING_DAYS_STATE]
+        schedule_util.change_working_days(chat_id, working_days, send_notification_broadcast)
+        text = f"{texts.working_days_changed}\n{format_weekdays(working_days, split_weekday_names(texts.weekday_names), ', ')}"
     else:
         schedule_util.change_time_offset(chat_id, answers[TIMEZONE_STATE], send_notification_broadcast)
         local_time = TimeUtil.participant_now(db_handler.get_time_offset(chat_id))
@@ -1522,7 +1571,7 @@ async def send_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     if config.surveys.survey_command is not None:
         help_text += config.help.surveyCommandHelp
-    for command in (WAKEUP_COMMAND, TIMEZONE_COMMAND):
+    for command in CHANGE_COMMANDS:
         if command in available_commands():
             help_text += f"\n/{command} - {COMMAND_DESCRIPTIONS[config.language][command]}"
     if problem_reports is not None:

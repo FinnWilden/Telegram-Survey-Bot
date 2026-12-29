@@ -30,6 +30,7 @@ import csv
 import io
 import os
 import re
+from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 
@@ -136,7 +137,7 @@ class AnalysisExporter:
         }
         if self.config.problemReports is not None or reports:
             tables[PROBLEM_REPORTS_FILE] = (PROBLEM_REPORT_COLUMNS, [self._problem_report(row) for row in reports])
-        if self.config.participantChanges.wakeupTime or self.config.participantChanges.timeZone or changes:
+        if any(asdict(self.config.participantChanges).values()) or changes:
             tables[CHANGES_FILE] = (CHANGE_COLUMNS, [self._change(row) for row in changes])
         return {
             **{file: self._csv(columns, rows) for file, (columns, rows) in tables.items()},

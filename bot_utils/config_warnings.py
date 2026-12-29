@@ -105,3 +105,7 @@ def _seed(config: Config) -> Iterator[ConfigProblem]:
 def _changes(config: Config) -> Iterator[ConfigProblem]:
     if config.participantChanges.wakeupTime and not config.asks_wakeup_time:
         yield ConfigProblem("W305", ("participantChanges", "wakeupTime"))
+    if config.participantChanges.workingDays and not config.surveys.uses_working_days:
+        yield ConfigProblem("W306", ("participantChanges", "workingDays"))
+    if config.participantChanges.workStart and not config.surveys.uses_work_start:
+        yield ConfigProblem("W307", ("participantChanges", "workStart"))

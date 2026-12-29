@@ -882,6 +882,12 @@ const ConfigWizard = {
       if (config.participantChanges?.wakeupTime && !scheduled(config).some(({ survey }) => "delayMinutesAfterWakeup" in survey.schedule)) {
         add("W305", "participantChanges.wakeupTime");
       }
+      if (config.participantChanges?.workingDays && !scheduled(config).some(({ survey }) => survey.schedule.weekdays === "workingDays")) {
+        add("W306", "participantChanges.workingDays");
+      }
+      if (config.participantChanges?.workStart && !scheduled(config).some(({ survey }) => "delayMinutesAfterWorkStart" in survey.schedule)) {
+        add("W307", "participantChanges.workStart");
+      }
     }
 
     /** The message for a problem, like ConfigProblem.describe */

@@ -205,12 +205,19 @@ class TimeUtil:
         :param working_days: the participant's working days; required with weekdays: "workingDays"
         :return: the list of datetimes
         """
+        dates = TimeUtil.survey_days(schedule, today or TimeUtil.participant_now(offset), working_days)
+        return TimeUtil.survey_times_on(schedule, dates, wakeup_time, offset, work_start)
+
+    @staticmethod
+    def survey_days(schedule: SurveySchedule, today: datetime, working_days: list[int] | None = None) -> list[datetime]:
+        """
+        The days of a daily or end survey for a participant who subscribes today, on their clock.
+        """
         weekdays = working_days if schedule.workingDays else schedule.weekdays
         if schedule.workingDays and weekdays is None:
             raise ValueError("The working days are required with weekdays: \"workingDays\".")
 
         if schedule.useDayCalculation:
-            today = today or TimeUtil.participant_now(offset)
             if schedule.countOnlyMatchingDays:
                 dates = TimeUtil.generate_matching_date_list(schedule.surveyDays, today, weekdays)
             else:
@@ -221,7 +228,14 @@ class TimeUtil:
         # its wake-up time or start of work was on that day.
         if weekdays is not None:
             dates = [date for date in dates if date.weekday() in weekdays]
+        return dates
 
+    @staticmethod
+    def survey_times_on(schedule: SurveySchedule, dates: list[datetime], wakeup_time: time | None = None, offset: int = 0,
+                        work_start: time | None = None) -> list[datetime]:
+        """
+        When a survey is sent on these days, on the server's clock and in chronological order.
+        """
         if schedule.uses_work_start:
             if work_start is None:
                 raise ValueError("The start of work is required with delayMinutesAfterWorkStart.")
