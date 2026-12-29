@@ -51,6 +51,19 @@ the executable. Relative paths passed as arguments are resolved from the
 current working directory. Start the bot from the extracted folder so its
 database and logs are also stored there.
 
+Getting the data
+----------------
+
+Windows: double-click Export-Data.bat
+macOS:   double-click Export-Data.command
+Linux:   run ./export-data.sh in a terminal
+
+This writes the files for the data analysis into the folder "analysis", also
+while the bot is running. They contain no Telegram IDs. If your config file is
+not config/config.yml, drag it onto Export-Data.bat, or name it after the
+command on macOS and Linux. The wiki explains the files:
+https://github.com/FinnWilden/Telegram-Survey-Bot/wiki/Data-Analysis
+
 Updating from an older version
 ------------------------------
 

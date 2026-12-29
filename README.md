@@ -616,6 +616,7 @@ studyGroup:
   errors: true                # at once: links that did not arrive and other problems
   startAndStop: true          # at once: the bot was started or stopped
   unsubscribeParticipants: false   # the group can unsubscribe single participants
+  dataExport: false           # the group can request the study data with /export
 ```
 
 A summary looks like this:
@@ -685,19 +686,25 @@ participants are identified only by their participant number.
 | `problem_reports.csv` | One row per [problem report](#problem-reports), only if the study has them |
 | `changes.csv` | One row per [change by a participant](#changes-by-participants), only if the study allows them |
 | `codebook.csv` | Meaning, format and possible values of every column, in the language of the setting `language` |
+| `study_data.xlsx` | All tables as sheets of one Excel file, only with `analysisExport.excel` |
 
 There are three ways to get them:
 
 * **Any time**, also while the bot is running: `python bot.py --export <folder>`, with your own
   config file `python bot.py config/local-study.yml --export <folder>`. The bot token is not needed.
+  In the precompiled version, a double-click on `Export-Data.bat` (Windows) or `Export-Data.command`
+  (macOS) does the same, on Linux `./export-data.sh`. The files are then in the folder `analysis`.
 * **Every day**, into `export/analysis/<date>/`: setting `analysisExport.dailyTime`.
-* **In Telegram** with `/export`, only for the people named in `analysisExport.adminIds`. The files
-  are then transferred through Telegram.
+* **In Telegram** with `/export`: the bot sends a ZIP file. Only the people named in
+  `analysisExport.adminIds` can do this, and with `dataExport: true` everybody in the
+  [group of the study team](#status-updates-for-the-study-team). The files are then transferred
+  through Telegram and stay in the chat, so check your data protection concept first.
 
 ```yaml
 analysisExport:              # optional, and so is every line in it
   dailyTime: "03:00"
   separator: ";"             # default; or "," or "\t" (tab)
+  excel: true                # also one Excel file with all tables; default: false
   adminIds: [123456789]      # Telegram IDs
 ```
 

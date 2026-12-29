@@ -105,7 +105,7 @@ from bot_utils.startup_errors import (
     report_problems,
     wait_before_window_closes,
 )
-from bot_utils.study_group import TOLD_TO_GROUP, StudyGroup, log_group_id
+from bot_utils.study_group import EXPORT_COMMAND, TOLD_TO_GROUP, StudyGroup, log_group_id
 from bot_utils.time_util import MAX_TIME_OFFSET_SECONDS, TELEGRAM_DELETE_LIMIT, TimeUtil
 from bot_utils.weekdays import format_weekdays, split_weekday_names
 from bot_utils.logging_strings import *
@@ -321,6 +321,8 @@ def init_handlers(app: Application) -> None:
         study_settings, config_handler.config, db_handler, send_tracked_message)
     if study_group is not None:
         study_group.register(app)
+        if study_settings.dataExport:
+            app.add_handler(CommandHandler(EXPORT_COMMAND, send_analysis_files, filters=study_group.from_group))
     app.add_handler(ChatMemberHandler(log_group_id, ChatMemberHandler.MY_CHAT_MEMBER))
 
     settings = config_handler.config.problemReports
@@ -351,7 +353,7 @@ def init_handlers(app: Application) -> None:
     admin_ids = config_handler.config.analysisExport.adminIds
     if admin_ids:
         app.add_handler(CommandHandler(
-            "export", send_analysis_files, filters=filters.ChatType.PRIVATE & filters.User(user_id=admin_ids)))
+            EXPORT_COMMAND, send_analysis_files, filters=filters.ChatType.PRIVATE & filters.User(user_id=admin_ids)))
 
     can_change_wakeup_time = config_handler.config.can_change_wakeup_time
     can_change_time_zone = config_handler.config.participantChanges.timeZone
@@ -1644,15 +1646,15 @@ async def send_survey(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 async def send_analysis_files(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
-    Handles /export of the people named in 'analysisExport.adminIds': sends them the files for the
-    data analysis.
+    Handles /export of the people named in 'analysisExport.adminIds', and in the group of the study team
+    with 'studyGroup.dataExport': sends the files for the data analysis as a ZIP file.
     """
     chat_id = update.effective_chat.id
     logging.info(ANALYSIS_EXPORT_REQUESTED.format(chat_id))
     # in a thread, so the bot stays responsive while a large study is read
-    files = await asyncio.to_thread(AnalysisExporter(db_handler, config_handler.config).contents)
-    for name, content in files.items():
-        await context.bot.send_document(chat_id=chat_id, document=content, filename=name)
+    name = f"study-data_{datetime.now():%Y-%m-%d_%H-%M}.zip"
+    content = await asyncio.to_thread(AnalysisExporter(db_handler, config_handler.config).zip_file)
+    await context.bot.send_document(chat_id=chat_id, document=content, filename=name)
 
 
 async def handle_reminder_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

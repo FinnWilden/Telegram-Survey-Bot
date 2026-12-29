@@ -974,6 +974,7 @@ class AnalysisExport:
     """
     dailyTime: time | None = None      # time of the automatic daily export; None: no daily export
     separator: str = DEFAULT_EXPORT_SEPARATOR
+    excel: bool = False                # also one Excel file with all tables
     adminIds: list[int] = field(default_factory=list)   # Telegram IDs that may use /export; empty: no command
 
 
@@ -996,6 +997,10 @@ def parse_analysis_export(block: object, errors: list[ConfigProblem]) -> Analysi
         result.separator = block["separator"]
         if not RULES["analysisExport.separator"].accepts(result.separator):
             errors.append(ConfigProblem("E222", "analysisExport.separator"))
+    if "excel" in block:
+        result.excel = block["excel"]
+        if not RULES["analysisExport.excel"].accepts(result.excel):
+            errors.append(ConfigProblem("E204", "analysisExport.excel", setting="analysisExport.excel", default="false"))
     if "adminIds" in block:
         ids = block["adminIds"]
         if not isinstance(ids, list) or not all(map(RULES["analysisExport.adminIds"].accepts, ids)):

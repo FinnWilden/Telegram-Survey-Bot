@@ -33,6 +33,7 @@ import re
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from bot_utils.bot_enums import DeliveryState
 from bot_utils.codebook import (
@@ -45,6 +46,7 @@ from bot_utils.codebook import (
 )
 from bot_utils.config import Config
 from bot_utils.db_handler import SURVEY_DATE_FORMAT, DbHandler
+from bot_utils.excel_file import excel_file
 from bot_utils.message_types import DAILY, END, START
 from bot_utils.overview_export import CSV_ENCODING, EXPORT_FOLDER, OVERVIEW_FILE
 from bot_utils.prompts import REQUEST
@@ -55,6 +57,7 @@ PROMPTS_FILE = "prompts.csv"
 CODEBOOK_FILE = "codebook.csv"
 PROBLEM_REPORTS_FILE = "problem_reports.csv"   # only if participants can report problems
 CHANGES_FILE = "changes.csv"                   # only if participants can change their times
+EXCEL_FILE = "study_data.xlsx"                 # all tables in one file, only with 'analysisExport.excel'
 CODEBOOK_COLUMNS = ["file", "column", "meaning", "format", "values"]
 
 PROMPT_TYPE_NAMES = {START: "start", DAILY: "daily", END: "end", REQUEST: "request"}
@@ -139,20 +142,29 @@ class AnalysisExporter:
             tables[PROBLEM_REPORTS_FILE] = (PROBLEM_REPORT_COLUMNS, [self._problem_report(row) for row in reports])
         if any(asdict(self.config.participantChanges).values()) or changes:
             tables[CHANGES_FILE] = (CHANGE_COLUMNS, [self._change(row) for row in changes])
-        return {
-            **{file: self._csv(columns, rows) for file, (columns, rows) in tables.items()},
-            CODEBOOK_FILE: self._codebook({file: columns for file, (columns, _) in tables.items()}),
-        }
+        # file -> rows, the first one with the names of the columns
+        cells = {file: [[column.name for column in columns], *([row[column.name] for column in columns] for row in rows)]
+                 for file, (columns, rows) in tables.items()}
+        cells[CODEBOOK_FILE] = self._codebook({file: columns for file, (columns, _) in tables.items()})
+        files = {file: self._csv(rows) for file, rows in cells.items()}
+        if self.config.analysisExport.excel:
+            files[EXCEL_FILE] = excel_file({Path(file).stem: rows for file, rows in cells.items()})
+        return files
 
-    def _csv(self, columns: list[Column], rows: list[dict[str, object]]) -> bytes:
-        return self._encode([column.name for column in columns],
-                            [[row[column.name] for column in columns] for row in rows])
+    def zip_file(self) -> bytes:
+        """
+        All files in one ZIP file, to send them.
+        """
+        buffer = io.BytesIO()
+        with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+            for name, content in self.contents().items():
+                archive.writestr(name, content)
+        return buffer.getvalue()
 
-    def _encode(self, header: list[str], rows: list[list[object]]) -> bytes:
+    def _csv(self, rows: list[list[object]]) -> bytes:
         buffer = io.StringIO()
-        writer = csv.writer(buffer, delimiter=self.separator, lineterminator="\r\n")
-        writer.writerow(header)
-        writer.writerows(rows)   # writes None as an empty cell
+        # None becomes an empty cell
+        csv.writer(buffer, delimiter=self.separator, lineterminator="\r\n").writerows(rows)
         return buffer.getvalue().encode(CSV_ENCODING)
 
     def _participant(self, row: dict) -> dict[str, object]:
@@ -228,13 +240,13 @@ class AnalysisExporter:
             "new_value": row["new_value"],
         }
 
-    def _codebook(self, tables: dict[str, list[Column]]) -> bytes:
-        rows: list[list[object]] = []
+    def _codebook(self, tables: dict[str, list[Column]]) -> list[list[object]]:
+        rows: list[list[object]] = [CODEBOOK_COLUMNS]
         for file, columns in tables.items():
             for column in columns:
                 rows.append([file, column.name, column.meaning[self.language], column.format[self.language],
                              self._possible_values(column)])
-        return self._encode(CODEBOOK_COLUMNS, rows)
+        return rows
 
     def _possible_values(self, column: Column) -> str:
         surveys = self.config.surveys

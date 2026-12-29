@@ -12,6 +12,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def add_export_script(package_root: Path, platform: str) -> None:
+    """
+    The script that writes the files for the data analysis after a double-click. Git can change the
+    line endings, but both systems only understand their own.
+    """
+    is_windows = platform == "windows"
+    source = ROOT / "packaging" / ("Export-Data.bat" if is_windows else "export-data.sh")
+    # macOS starts files with the ending .command after a double-click
+    target = package_root / ("Export-Data.command" if platform == "macos" else source.name)
+    text = source.read_text(encoding="utf-8")   # with \n only
+    target.write_text(text, encoding="utf-8", newline="\r\n" if is_windows else "\n")
+    target.chmod(0o755)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--platform", required=True)
@@ -41,6 +55,7 @@ def main() -> None:
         shutil.copy2(ROOT / "config" / "config-wizard.html", package_root / "config" / "config-wizard.html")
         (package_root / "db").mkdir()
         (package_root / "log").mkdir()
+        add_export_script(package_root, platform)
         shutil.copy2(ROOT / "LICENSE", package_root / "LICENSE")
         shutil.copy2(
             ROOT / "packaging" / "PRECOMPILED-README.txt",

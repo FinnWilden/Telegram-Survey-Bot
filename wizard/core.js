@@ -492,6 +492,9 @@ const ConfigWizard = {
       const exports = config.analysisExport ?? {};
       if ("dailyTime" in exports && !accepts("analysisExport.dailyTime", exports.dailyTime)) add("E221", "analysisExport.dailyTime");
       if ("separator" in exports && !accepts("analysisExport.separator", exports.separator)) add("E222", "analysisExport.separator");
+      if ("excel" in exports && !accepts("analysisExport.excel", exports.excel)) {
+        add("E204", "analysisExport.excel", { setting: "analysisExport.excel", default: "false" });
+      }
       if ("adminIds" in exports && !(Array.isArray(exports.adminIds)
         && exports.adminIds.every((id) => accepts("analysisExport.adminIds", id)))) add("E223", "analysisExport.adminIds");
       checkReports(config, add);
