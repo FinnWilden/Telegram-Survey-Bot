@@ -17,7 +17,7 @@ packages of the current `main` work.
 The workflow does **not** create or publish a GitHub Release. No precompiled
 release is published until a maintainer creates one manually.
 
-The macOS package is built for the architecture of GitHub's `macos-latest`
+The macOS package is built for the architecture of GitHub's `macos-15`
 runner. It is not code-signed or notarized. Test it on the target macOS
 version before distributing it; Gatekeeper may warn or block it. Supporting
 both Intel and Apple silicon, or distributing without Gatekeeper warnings,
