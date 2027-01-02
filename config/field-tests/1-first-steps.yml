@@ -8,12 +8,12 @@
 #    - how participants subscribe and enter their wake-up time
 #    - two start surveys that are sent right after subscribing, in a fixed order
 #    - one daily survey that is sent three times, always with the same link
-#    - one end survey and, one hour later, a reminder with Yes/No buttons
+#    - one end survey and, 5 minutes later, a reminder with Yes/No buttons
 #    - a personal participant number in every link
 #    - the commands /start, /help, /survey, /subscribe and /unsubscribe
 #    - the operator console and the overview files on the computer running the bot
 #
-#  TIME NEEDED:  about 15 minutes, plus a short check 1 hour later (reminder)
+#  TIME NEEDED:  about 20 minutes
 #  TESTERS:      at least 1 person with Telegram on their phone
 #
 #  Lines starting with # are comments; the bot ignores them. They explain the
@@ -52,9 +52,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  These files need a version of the bot that knows the "surveys" section:
-#  release v3.0.0 or newer, or the source code from the main branch.
-#  Older versions do not start with them.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -82,7 +80,7 @@
 #          -> Welcome message (text "welcome" below).
 #  [ ]  3. Sends /help.
 #          -> The list of commands, including /survey (because a survey has
-#             "surveyCommand: true").
+#             "surveyCommand: true") and /problem.
 #  [ ]  4. Sends /survey before subscribing.
 #          -> "You are not subscribed yet. ..."
 #  [ ]  5. Sends /subscribe.
@@ -98,7 +96,7 @@
 #    10:05  "checkIn" link (2nd time, same link)
 #    10:07  "checkIn" link (3rd time, same link)
 #    10:10  "final" link (end survey)
-#    11:10  reminder "Have you already filled out the final survey? ..." with the
+#    10:15  reminder "Have you already filled out the final survey? ..." with the
 #           buttons Yes and No
 #           -> No:  the question disappears and the "final" link comes again
 #           -> Yes: the question disappears
@@ -129,7 +127,7 @@
 #      Press v: every sent message, e.g. "Daily link (checkIn)" = daily link of
 #      the survey "checkIn". Press d to return to the dashboard.
 #  [ ] The log names every survey that is sent, e.g.
-#      "Sent daily survey 'checkIn' to 123456789" ("Send ..." in v3.0.0).
+#      "Sent daily survey 'checkIn' to 123456789".
 #  [ ] The folder "export" next to the config folder contains overview.txt,
 #      participants.csv and deliveries.csv, updated every minute. Open
 #      deliveries.csv in Excel: the column "survey" names the survey of each link.
@@ -152,7 +150,7 @@
 #       - misspell a setting outside of the surveys, e.g. "participantNumberDigit"
 #         -> "Unknown setting 'participantNumberDigit' (did you mean
 #            'participantNumberDigits'?) ..."
-#     Newer versions than v3.0.0 also show a code, e.g. E201, and the line.
+#     Every message has a code, e.g. E201, and the line in the file.
 #
 #  b) Subscription not open yet: set subscription_start_date to tomorrow and
 #     restart the bot. /subscribe -> "Sorry, the survey has not started yet."
@@ -184,6 +182,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 # People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
+
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
 
 # Participant numbers: every participant gets a random number that nobody else
 # has. It replaces {participant} in all links of that participant and never
@@ -233,7 +235,7 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 10     # 10 minutes after the wake-up time
       reminder:                         # asks whether the survey was filled out
-        delayHours: 1                   # 1 hour after the link (newer than v3.0.0: or delayMinutes: 5)
+        delayMinutes: 5                 # 5 minutes after the link; in a study rather delayHours: 3
         message: "Have you already filled out the final survey? (For the test: No sends its link again.)"
 
 # Texts the bot sends outside of the surveys. Only the texts you want to change
@@ -245,9 +247,8 @@ texts:
   # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
-  # The example below the question. Release v3.0.0 has none. With a newer version, remove the # in
-  # front of the next line. Otherwise, the bot shows an example with 7 o'clock.
-  #wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
   # The answer to messages the bot does not understand. In your own study, tell
   # the participants how to reach you, e.g. with an e-mail address.
   unknown_message: "Sorry, I cannot do anything with this message. If you have any questions, please ask the person who runs this test."

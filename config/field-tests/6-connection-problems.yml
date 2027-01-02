@@ -18,7 +18,7 @@
 #         the log says so ("maxSendDelayMinutes")
 #    - D: a participant who unsubscribes gets no reminder
 #
-#  TIME NEEDED:  about 30 minutes, plus a short check 1 hour later (part D)
+#  TIME NEEDED:  about 35 minutes
 #  TESTERS:      at least 1 person with Telegram on their phone. With 2 or more, part D
 #                also shows that the others still get their reminder.
 #                One person sits at the computer running the bot and does the steps
@@ -58,9 +58,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  These files need a version of the bot that knows the "surveys" section:
-#  release v3.0.0 or newer, or the source code from the main branch.
-#  Older versions do not start with them.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -101,8 +99,6 @@
 #  [ ]  4. COMPUTER: the log says "No connection to Telegram since ..." and, at 10:05,
 #          that the link of 'outage' "could not be sent to 1 of 1 participant(s) yet".
 #          The bot tries again every 30 seconds without writing this every time.
-#          (v3.0.0 writes several lines for every attempt, also lines such as
-#          "Update None caused error httpx.ConnectError". They mean the same.)
 #  [ ]  5. COMPUTER, at 10:07: switch the internet connection on again.
 #          -> "The connection to Telegram is back after ...", and the "outage" link
 #             arrives within about one minute, exactly once.
@@ -129,10 +125,10 @@
 #          -> The "tooLate" link never arrives.
 #
 #  D) UNSUBSCRIBING BEFORE A REMINDER
-#    10:28  "final" link. Its reminder is planned for 11:28.
-#  [ ] 10. One tester sends /unsubscribe before 11:28. The others do nothing.
-#  [ ] 11. COMPUTER: let the bot run until after 11:28, without a restart.
-#    11:28  The tester who unsubscribed gets NO reminder. The log shows a line that
+#    10:28  "final" link. Its reminder is planned for 10:33.
+#  [ ] 10. One tester sends /unsubscribe before 10:33. The others do nothing.
+#  [ ] 11. COMPUTER: let the bot run until after 10:33, without a restart.
+#    10:33  The tester who unsubscribed gets NO reminder. The log shows a line that
 #           begins with "No reminder of end survey 'final' for".
 #           The others get "Have you already filled out the final survey?".
 #
@@ -196,6 +192,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
 
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
+
 # How many minutes late a survey link or reminder may still be sent. Without this
 # line: 15. This test uses 5, so that part C does not take so long. In your own
 # study, choose the time after which an answer is no longer useful.
@@ -249,7 +249,7 @@ surveys:
         surveyDays: [0]
         delayMinutesAfterWakeup: 28
       reminder:                         # part D
-        delayHours: 1                   # 1 hour after the link (newer than v3.0.0: or delayMinutes: 5)
+        delayMinutes: 5                 # 5 minutes after the link
         message: "Have you already filled out the final survey?"
 
 texts:
@@ -258,6 +258,5 @@ texts:
   # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
-  # The example below the question. Release v3.0.0 has none. With a newer version, remove the # in
-  # front of the next line. Otherwise, the bot shows an example with 7 o'clock.
-  #wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

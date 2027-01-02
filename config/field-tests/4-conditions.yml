@@ -56,7 +56,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  This file needs a version newer than release v3.0.0.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -144,6 +144,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 # People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
+
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
 
 # The bot assigns everybody to one of two conditions. In every block of 2 people,
 # each condition occurs once; a real study needs larger blocks, e.g. 4 or 6, so

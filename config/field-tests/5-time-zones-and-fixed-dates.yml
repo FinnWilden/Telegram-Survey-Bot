@@ -67,9 +67,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  These files need a version of the bot that knows the "surveys" section:
-#  release v3.0.0 or newer, or the source code from the main branch.
-#  Older versions do not start with them.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -118,8 +116,6 @@
 #            -> The bot asks for the wake-up time (HH:MM).
 #            Send it within the same minute: the bot compares it with its own
 #            clock when it receives the message.
-#          Release v3.0.0 has no buttons: it asks everyone for the date and time,
-#          in the format YYYY.MM.DD-HH:MM (tester A: 2026.12.09-10:00).
 #  [ ]  5. Types the wake-up time, as the current time on THEIR clock:
 #            tester A:  10:00
 #            tester B:  09:50
@@ -257,9 +253,8 @@ texts:
   # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the current time on YOUR clock (tester B: minus 10 minutes), so we do not have to wait until tomorrow. Format"
-  # The example below the question. Release v3.0.0 has none. With a newer version, remove the # in
-  # front of the next line. Otherwise, the bot shows an example with 7 o'clock.
-  #wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
   subscribe_timezone: "Please enter the current date and time on YOUR clock (tester B: minus 10 minutes). Format"
 
 help:

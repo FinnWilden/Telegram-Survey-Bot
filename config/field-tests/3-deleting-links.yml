@@ -58,9 +58,7 @@
 #  STEP 2: START THE BOT
 # -----------------------------------------------------------------------------
 #
-#  These files need a version of the bot that knows the "surveys" section:
-#  release v3.0.0 or newer, or the source code from the main branch.
-#  Older versions do not start with them.
+#  This file needs release v4.0.0 or newer, or the source code from the main branch.
 #
 #  Open a terminal in the folder of the bot and start it with your copy:
 #    Source code, Windows:        .\.venv\Scripts\Activate.ps1
@@ -119,8 +117,8 @@
 #  past misses the links whose times are already over. In that case:
 #  /unsubscribe, /subscribe, enter the current time.
 #
-#  On the computer running the bot: the log shows every deletion (in versions
-#  newer than v3.0.0), e.g. "Deleted 1 survey link(s) from the chat: 'diary' (1)".
+#  On the computer running the bot: the log shows every deletion,
+#  e.g. "Deleted 1 survey link(s) from the chat: 'diary' (1)".
 #
 #  Telegram only lets bots delete messages within 48 hours after sending.
 #  In a real study, a deleteDelayMinutes of 2880 (48 hours) or more therefore
@@ -178,6 +176,10 @@ api_token: "YOUR_TELEGRAM_BOT_TOKEN"     # STEP 1b: the token from @BotFather
 # People can subscribe only in this period. Format: "YYYY-MM-DD HH:MM".
 subscription_start_date: "2026-12-01 00:00"
 subscription_deadline: "2027-12-31 23:59"
+
+# Testers can report what does not work with /problem or the button below /help. The bot
+# stores the reports; field test 11 shows how to get them in a Telegram group.
+problemReports: true
 
 participantNumberDigits: 4          # length of the personal number in every link, see field test 1
 
@@ -251,6 +253,5 @@ texts:
   # its normal questions.
   # The bot adds the format to this question: "... Format (HH:MM)".
   subscribe_wakeup_time: "Normally, this question asks when you get up, to plan the first survey. This is only a test: please enter the CURRENT time, so we do not have to wait until tomorrow. Format"
-  # The example below the question. Release v3.0.0 has none. With a newer version, remove the # in
-  # front of the next line. Otherwise, the bot shows an example with 7 o'clock.
-  #wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."
+  # The example below the question.
+  wakeup_time_example: "If it is 2:15 in the afternoon, for example, please write 14:15."

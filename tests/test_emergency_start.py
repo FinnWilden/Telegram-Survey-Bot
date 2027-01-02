@@ -203,15 +203,16 @@ def test_reminders_are_skipped_when_the_survey_has_no_reminder(db_handler, answe
 
 def test_dates_of_surveys_that_are_not_in_the_config_are_reported_and_skipped(
         db_handler, answers, schedule_util, caplog):
-    add_survey(db_handler, 1, minutes(30), name="renamed")
-    add_survey(db_handler, 2, minutes(30), name="renamed")
+    renamed, daily = minutes(30), minutes(40)  # once, because the minute can change during the test
+    add_survey(db_handler, 1, renamed, name="renamed")
+    add_survey(db_handler, 2, renamed, name="renamed")
     add_reminder(db_handler, [1], minutes(90), name="")
-    add_survey(db_handler, 1, minutes(40))
+    add_survey(db_handler, 1, daily)
     answers.set("y")
 
     EmergencyStart(schedule_util, db_handler, broadcast, reminder, start_links)
 
-    schedule_util.add_job.assert_called_once_with(minutes(40), broadcast, survey(schedule_util, "daily"))
+    schedule_util.add_job.assert_called_once_with(daily, broadcast, survey(schedule_util, "daily"))
     schedule_util.schedule_reminder_at.assert_not_called()
     warning = next(record.getMessage() for record in caplog.records if "not in the config" in record.getMessage())
     assert warning.startswith("2 stored survey date(s) or reminder(s) belong to surveys that are not in the config")
