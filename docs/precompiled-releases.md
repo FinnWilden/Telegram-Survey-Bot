@@ -7,17 +7,45 @@ GitHub-hosted runners; they are not cross-compiled.
 
 ## Current status
 
-The workflow only runs when a version tag matching `v*.*.*` is pushed. It
-runs the test suite first, then builds one package per operating system.
-Successful runs upload temporary GitHub Actions artifacts for 30 days.
+The workflow runs when a version tag matching `v*.*.*` is pushed. It runs the
+test suite first, then builds one package per operating system and tries it
+out (see below). Successful runs upload temporary GitHub Actions artifacts for
+30 days. It also runs for pull requests that change the workflow, its scripts,
+`packaging/` or the requirements, and by hand: **Actions > Build precompiled
+packages > Run workflow**. Use this before a release to see whether the
+packages of the current `main` work.
 The workflow does **not** create or publish a GitHub Release. No precompiled
 release is published until a maintainer creates one manually.
 
-The macOS package is built for the architecture of GitHub's `macos-latest`
+The macOS package is built for the architecture of GitHub's `macos-26`
 runner. It is not code-signed or notarized. Test it on the target macOS
 version before distributing it; Gatekeeper may warn or block it. Supporting
 both Intel and Apple silicon, or distributing without Gatekeeper warnings,
 requires additional runner/build and Apple signing setup.
+
+## What is checked automatically
+
+`.github/scripts/check_package.py` uses every package like a researcher would,
+on Windows, Linux and macOS:
+
+- unpack the ZIP file and start the bot without a token and with an unknown
+  one (this contacts the real Telegram)
+- take part in a small study with a stand-in for Telegram: subscribe, get the
+  start survey and a daily survey at its time
+- look at the operator console (only on Linux and macOS, where the test can
+  provide a terminal)
+- stop the bot, start it again and go on with the study
+- write the files for the data analysis with the double-click script
+
+To run it on your own computer (needs `openssl`):
+
+```bash
+python .github/scripts/check_package.py dist/Telegram-Survey-Bot-windows-x64.zip
+```
+
+It cannot check what the system does with downloaded files: warnings of
+Windows SmartScreen or macOS Gatekeeper, and a double-click in the file
+manager.
 
 ## Before the first public build
 
@@ -26,9 +54,8 @@ requires additional runner/build and Apple signing setup.
 2. Review `config/config.yml` and make sure it contains only the placeholder
    bot token. Never package a live token, study configuration, or database.
 3. Run the tests and inspect the packaging workflow on GitHub Actions.
-4. Test the resulting packages on clean target machines for each supported
-   operating system. Verify startup, configuration loading, Telegram
-   connection, logging, database creation, and shutdown.
+4. If possible, also test the resulting packages on real computers, especially
+   what the automatic check cannot see (warnings about downloaded files).
 5. Decide whether the unsigned macOS build is acceptable. If not, configure
    Apple code signing and notarization before publishing a macOS download.
 
@@ -73,8 +100,9 @@ create a new version tag for each release.
 ## Package contents and user data
 
 Each ZIP contains the PyInstaller application directory, `config/config.yml`
-with a placeholder token, empty `db` and `log` directories, the license, and
-a packaged README. It intentionally excludes `config/test.*`, the working
+with a placeholder token, the config wizard, a double-click script for the
+data export, empty `db` and `log` directories, the license, and a packaged
+README. It intentionally excludes `config/test.*`, the working
 database, local logs, virtual environments, and the developer's configuration.
 The YAML file is copied into the archive as a separate editable file; it is
 not bundled into the executable.

@@ -1,9 +1,22 @@
 name: Build precompiled packages
 
+# Builds the packages and tries them out on every system. For a version tag, and to find problems before a
+# release: when something changes that the packages depend on, and by hand ("Run workflow" on GitHub).
 on:
   push:
     tags:
       - "v*.*.*"
+  pull_request:
+    paths:
+      - ".github/workflows/build-precompiled.yml"
+      - ".github/scripts/**"
+      - "packaging/**"
+      - "requirements*.txt"
+  workflow_dispatch:
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,7 +52,7 @@ jobs:
             platform: windows
           - os: ubuntu-22.04
             platform: linux
-          - os: macos-latest
+          - os: macos-26
             platform: macos
 
     runs-on: ${{ matrix.os }}
@@ -66,6 +79,11 @@ jobs:
           python .github/scripts/package_precompiled.py
           --platform "${{ matrix.platform }}"
           --architecture "${{ runner.arch }}"
+
+      - name: Try out the package
+        shell: bash
+        timeout-minutes: 15
+        run: python .github/scripts/check_package.py dist/Telegram-Survey-Bot-*.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v6
