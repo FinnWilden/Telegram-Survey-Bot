@@ -93,6 +93,13 @@ Inspect the archive contents and test each package before publishing.
 6. Update the wiki's precompiled-download page to link directly to the new
    release assets and describe any platform-specific warnings.
 
+If GitHub has no Mac available, the macOS job is cancelled after 15 minutes
+with "The job was not acquired by Runner of type hosted". Use **Re-run failed
+jobs** in the same workflow run (possible for 30 days); nights in Europe work
+best. If this takes too long, publish the Windows and Linux packages, say in
+the release notes and the wiki that the macOS package follows, and add it to
+the release later.
+
 Publishing is deliberately a manual step: merging a branch does not create
 or publish a release. Do not move or reuse a version tag after publishing;
 create a new version tag for each release.
